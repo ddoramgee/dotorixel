@@ -49,7 +49,7 @@
 		{/each}
 		<a
 			class="github-link"
-			href="https://github.com/siluat/dotorixel"
+			href="https://github.com/ddoramgee/dotorixel"
 			target="_blank"
 			rel="noopener noreferrer"
 			aria-label="GitHub repository"
