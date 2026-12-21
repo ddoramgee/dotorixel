@@ -6,9 +6,10 @@ None.
 
 ## Last Completed
 
-[300 — Web initial session tab persistence verification](../issues/300-web-initial-session-tab-persistence.md):
-Two untouched tabs survive the first save and reopen without manual dirty
-notifications. Production code unchanged; shared-state document rewrites remain open.
+[301 — Web unsaved inactive-frame protection on tab close](../issues/301-web-unsaved-inactive-frame-protection.md):
+Closing an unsaved tab now shows the save dialog when the drawing is on an inactive
+frame. The blank check scans every frame of every Pixel Layer, hidden layers
+included.
 
 ## Next Up
 
