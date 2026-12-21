@@ -67,11 +67,25 @@ describe('openSession', () => {
 		const PICKED_FOREGROUND: Color = { r: 12, g: 34, b: 56, a: 255 };
 		const PICKED_BACKGROUND: Color = { r: 200, g: 100, b: 50, a: 255 };
 
+		const SAMPLE_FOREGROUND_AT = { x: 2, y: 0 };
+		const SAMPLE_BACKGROUND_AT = { x: 3, y: 0 };
+		const INITIAL_FOREGROUND: Color = { r: 0, g: 0, b: 0, a: 255 };
+		const INITIAL_BACKGROUND: Color = { r: 255, g: 255, b: 255, a: 255 };
+
+		/**
+		 * Two saved documents: the older one (active) carries sampling targets —
+		 * PICKED_FOREGROUND and PICKED_BACKGROUND pixels — and the shared colors
+		 * start as black on white.
+		 */
 		async function openWithTwoSavedDocuments() {
 			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
 			vi.setSystemTime(OLDER_SAVE_TIME);
-			const { workspace, session } = await openSession({});
+			const { workspace, input, session } = await openSession({});
 			const olderId = workspace.activeTab.documentId;
+			setPixel(workspace.activeTab, SAMPLE_FOREGROUND_AT.x, SAMPLE_FOREGROUND_AT.y, PICKED_FOREGROUND);
+			setPixel(workspace.activeTab, SAMPLE_BACKGROUND_AT.x, SAMPLE_BACKGROUND_AT.y, PICKED_BACKGROUND);
+			workspace.setForegroundColor(INITIAL_FOREGROUND);
+			workspace.setBackgroundColor(INITIAL_BACKGROUND);
 			await session.flush();
 			await session.saveDocumentAs(olderId, 'Older');
 
@@ -82,7 +96,7 @@ describe('openSession', () => {
 
 			workspace.setActiveTab(0);
 			vi.setSystemTime(EDIT_TIME);
-			return { workspace, session, olderId, newerId };
+			return { workspace, input, session, olderId, newerId };
 		}
 
 		function changeEverySharedSetting(workspace: Workspace) {
@@ -154,6 +168,120 @@ describe('openSession', () => {
 				expect(restored.shared.foregroundColor).toEqual(PICKED_FOREGROUND);
 				expect(restored.shared.backgroundColor).toEqual(PICKED_BACKGROUND);
 				expect(restored.shared.activeTool).toBe('line');
+			} finally {
+				restoredSession.dispose();
+			}
+		});
+
+		function pickWithEyedropperTool(tab: TabState, at: { x: number; y: number }, button: number) {
+			tab.shared.activeTool = 'eyedropper';
+			tab.drawStart(button, 'mouse');
+			tab.draw(at, null);
+			tab.drawEnd();
+		}
+
+		async function expectPickedColorsRestored(olderId: string) {
+			const { workspace: restored, session: restoredSession } = await openSession({});
+			try {
+				expect(restored.activeTab.documentId).toBe(olderId);
+				expect(restored.shared.foregroundColor).toEqual(PICKED_FOREGROUND);
+				expect(restored.shared.backgroundColor).toEqual(PICKED_BACKGROUND);
+			} finally {
+				restoredSession.dispose();
+			}
+		}
+
+		const UNCHANGED_ORDER = (olderId: string, newerId: string) => [
+			{ id: newerId, updatedAt: NEWER_SAVE_TIME.getTime() },
+			{ id: olderId, updatedAt: OLDER_SAVE_TIME.getTime() }
+		];
+
+		it('keeps both modification times and the list order when the Eyedropper tool only picks colors from the older document', async () => {
+			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			try {
+				pickWithEyedropperTool(workspace.activeTab, SAMPLE_FOREGROUND_AT, 0);
+				pickWithEyedropperTool(workspace.activeTab, SAMPLE_BACKGROUND_AT, 2);
+				vi.advanceTimersByTime(3000);
+				await session.flush();
+
+				expect(await savedListOrder(session)).toEqual(UNCHANGED_ORDER(olderId, newerId));
+			} finally {
+				session.dispose();
+			}
+			await expectPickedColorsRestored(olderId);
+		});
+
+		it('keeps both modification times and the list order when the Alt temporary eyedropper only picks colors', async () => {
+			const { workspace, input, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			workspace.setActiveTool('pencil');
+			await session.flush();
+			const altDown = new KeyboardEvent('keydown', { code: 'AltLeft' });
+			const altUp = new KeyboardEvent('keyup', { code: 'AltLeft' });
+			try {
+				for (const [at, button] of [
+					[SAMPLE_FOREGROUND_AT, 0],
+					[SAMPLE_BACKGROUND_AT, 2]
+				] as const) {
+					input.handleKeyDown(altDown);
+					expect(workspace.shared.activeTool).toBe('eyedropper');
+					input.handleDrawStart(button, 'mouse');
+					input.handleDraw(at, null);
+					input.handleDrawEnd();
+					input.handleKeyUp(altUp);
+				}
+				expect(workspace.shared.activeTool).toBe('pencil');
+				vi.advanceTimersByTime(3000);
+				await session.flush();
+
+				expect(await savedListOrder(session)).toEqual(UNCHANGED_ORDER(olderId, newerId));
+			} finally {
+				session.dispose();
+			}
+			await expectPickedColorsRestored(olderId);
+		});
+
+		it('keeps both modification times and the list order when a touch long-press only samples colors', async () => {
+			const { workspace, input, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			workspace.setActiveTool('pencil');
+			await session.flush();
+			try {
+				expect(input.handleSampleStart(SAMPLE_FOREGROUND_AT, 0, 'touch')).toBe(true);
+				input.handleSampleEnd();
+				expect(input.handleSampleStart(SAMPLE_BACKGROUND_AT, 2, 'touch')).toBe(true);
+				input.handleSampleEnd();
+				vi.advanceTimersByTime(3000);
+				await session.flush();
+
+				expect(await savedListOrder(session)).toEqual(UNCHANGED_ORDER(olderId, newerId));
+			} finally {
+				session.dispose();
+			}
+			await expectPickedColorsRestored(olderId);
+		});
+
+		it('keeps a drawing and an eyedropper pick made in the same save cycle, and refreshes only the drawn document', async () => {
+			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			const drawColor: Color = { r: 255, g: 0, b: 0, a: 255 };
+			try {
+				setPixel(workspace.activeTab, 0, 0, drawColor);
+				pickWithEyedropperTool(workspace.activeTab, SAMPLE_FOREGROUND_AT, 0);
+				pickWithEyedropperTool(workspace.activeTab, SAMPLE_BACKGROUND_AT, 2);
+				await session.flush();
+
+				expect(await savedListOrder(session)).toEqual([
+					{ id: olderId, updatedAt: EDIT_TIME.getTime() },
+					{ id: newerId, updatedAt: NEWER_SAVE_TIME.getTime() }
+				]);
+			} finally {
+				session.dispose();
+			}
+
+			const { workspace: restored, session: restoredSession } = await openSession({});
+			try {
+				const pixels = restored.tabs[0].document.composite();
+				expect(Array.from(pixels.slice(0, 4))).toEqual([255, 0, 0, 255]);
+				expect(restored.shared.foregroundColor).toEqual(PICKED_FOREGROUND);
+				expect(restored.shared.backgroundColor).toEqual(PICKED_BACKGROUND);
 			} finally {
 				restoredSession.dispose();
 			}

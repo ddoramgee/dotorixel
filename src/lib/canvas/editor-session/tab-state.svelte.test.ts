@@ -1753,7 +1753,35 @@ describe('TabState — effect dispatcher', () => {
 
 		expect(shared.foregroundColor).toEqual(WHITE);
 		expect(shared.recentColors.length).toBeGreaterThan(0);
-		expect(notifier.dirtyCalls).toEqual(['doc-test']);
+		expect(notifier.dirtyCalls).toEqual([]);
+		expect(notifier.workspaceDirtyCount).toBe(1);
+	});
+
+	it('an Eyedropper tool pick changes only shared colors and marks only workspace state dirty', () => {
+		const { tab, notifier, shared } = makeTab();
+		shared.foregroundColor = WHITE;
+		shared.activeTool = 'pencil';
+		tab.drawStart(0, 'mouse');
+		tab.draw({ x: 3, y: 3 }, null);
+		tab.drawEnd();
+		shared.foregroundColor = BLACK;
+		shared.backgroundColor = BLACK;
+		shared.activeTool = 'eyedropper';
+		const pixelsBefore = Array.from(tab.document.composite());
+		notifier.reset();
+
+		tab.drawStart(0, 'mouse');
+		tab.draw({ x: 3, y: 3 }, null);
+		tab.drawEnd();
+		tab.drawStart(2, 'mouse');
+		tab.draw({ x: 3, y: 3 }, null);
+		tab.drawEnd();
+
+		expect(shared.foregroundColor).toEqual(WHITE);
+		expect(shared.backgroundColor).toEqual(WHITE);
+		expect(Array.from(tab.document.composite())).toEqual(pixelsBefore);
+		expect(notifier.dirtyCalls).toEqual([]);
+		expect(notifier.workspaceDirtyCount).toBe(2);
 	});
 });
 
@@ -1867,7 +1895,8 @@ describe('TabState — sample gating', () => {
 		expect(tab.samplingSession.isActive).toBe(false);
 		expect(shared.foregroundColor).toEqual(RED);
 		expect(shared.recentColors).toEqual(['#ff0000']);
-		expect(notifier.dirtyCalls).toEqual(['doc-test']);
+		expect(notifier.dirtyCalls).toEqual([]);
+		expect(notifier.workspaceDirtyCount).toBe(1);
 	});
 
 	it('builds the Reference loupe grid in source-image coordinates, not document pixels', () => {
@@ -1987,11 +2016,12 @@ describe('TabState — active-layer editability enforcement', () => {
 describe('TabState — reference sampling integration', () => {
 	const blob = new Blob([new Uint8Array([0])], { type: 'image/png' });
 
-	it('a full reference-sampling cycle propagates effects through #applyEffects (foregroundColor, recentColors, markDirty)', async () => {
+	it('a full reference-sampling cycle propagates effects through #applyEffects (foregroundColor, recentColors, workspace dirty)', async () => {
 		// Lifecycle and race coverage live in `reference-sampling-session.svelte.test.ts`.
 		// This test only verifies the wiring: the new module's commit effects
 		// reach `shared.foregroundColor`, `shared.recentColors`, and
-		// `notifier.markDirty` via `TabState`'s effect dispatcher.
+		// `notifier.markWorkspaceDirty` via `TabState`'s effect dispatcher —
+		// without rewriting the document the reference belongs to.
 		const SAMPLED: Color = { r: 12, g: 34, b: 56, a: 255 };
 		mockedDecodeReferenceBlob.mockResolvedValueOnce(decodedImageBy(9, 9, () => SAMPLED));
 		const { tab, shared, notifier } = makeTab({ documentId: 'doc-ref' });
@@ -2004,7 +2034,8 @@ describe('TabState — reference sampling integration', () => {
 
 		expect(shared.foregroundColor).toEqual(SAMPLED);
 		expect(shared.recentColors).toEqual(['#0c2238']);
-		expect(notifier.dirtyCalls).toContain('doc-ref');
+		expect(notifier.dirtyCalls).toEqual([]);
+		expect(notifier.workspaceDirtyCount).toBeGreaterThan(0);
 	});
 });
 
