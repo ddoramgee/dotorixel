@@ -6,11 +6,12 @@ created: 2026-12-21
 
 ## Problem Statement
 
-Closing an unsaved web tab could silently discard animation work. A user drew on
-the first frame of a new, unsaved document, added an empty second frame (which
-becomes active, per [192](192-frame-operations-ui.md)), and closed the tab while
-another tab was open. The save dialog from [043](043-save-dialog-tab-close.md)
-did not appear, and the tab closed with the first frame's drawing lost.
+An isolated test reproduction showed a risk of losing unsaved animation work. With
+another tab open, the reproduction drew on the first frame of a new, unsaved
+document and added an empty second frame (which becomes active, per
+[192](192-frame-operations-ui.md)). It then closed the work tab. The save dialog
+from [043](043-save-dialog-tab-close.md) did not appear and the tab closed, so
+the first frame's drawing was at risk of being discarded.
 
 ## Cause
 
@@ -46,7 +47,10 @@ unchanged. No Rust, binding, or close-handler changes.
 ## Out of Scope
 
 Apple behavior, modified-time policy, the shared-state document rewrite, and
-performance on very large documents (the check copies every cel once per close).
+performance on very large documents. The check runs only for unsaved documents
+and returns at the first non-blank cel. Every cel is copied only in the worst
+case: an unsaved document that is blank or whose content is on the last cel
+checked.
 
 ## Results
 
@@ -56,7 +60,7 @@ performance on very large documents (the check copies every cel once per close).
 | `src/lib/canvas/editor-session/tab-state.svelte.test.ts` | Four `isDocumentBlank` cases: all-empty, inactive frame, hidden layer, hidden + inactive |
 | `e2e/editor/workspace.test.ts` | Close-with-empty-active-frame regression covering dialog, Cancel, Save, and reopen |
 
-Delivered in PR #392 via
+Changes proposed in [PR #392](https://github.com/ddoramgee/dotorixel/pull/392):
 [`7b52224`](https://github.com/ddoramgee/dotorixel/commit/7b522249fe60c9c7566bd9b74fb3512ea3edd579)
 (fix and tests) and
 [`42a294f`](https://github.com/ddoramgee/dotorixel/commit/42a294fe8b2a09ef3371c76232dcb15c652501bb)
@@ -93,9 +97,10 @@ it).
   and the full local Playwright suite passed (111). `/verify` on the dev server
   confirmed the dialog, Cancel, Save, and reopen flow.
 - CI E2E run #336 on `7b52224`: 111 passed.
-- CI E2E run #337 on `42a294f`: 109 passed on the first attempt. Two unrelated
+- CI E2E run #337 on `42a294f`: 109 passed on the first attempt. Two
   page-refresh tests (`frames.test.ts` refresh survival and `pixel-perfect.test.ts`
-  reload persistence) passed on retry. The new regression test passed on its first
+  reload persistence) passed on retry; the cause of their first-attempt failures
+  was not investigated. The new regression test passed on its first
   attempt.
 
 ### Notes
