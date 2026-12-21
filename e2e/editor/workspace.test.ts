@@ -117,6 +117,9 @@ test.describe('Workspace (Tabs)', () => {
 
 		// Draw on frame 1, then add a blank frame 2 and leave it active.
 		await canvas.clickCanvas();
+		await expect
+			.poll(async () => canvas.pixelEquals(await canvas.readPixelAtCenter(), blank))
+			.toBe(false);
 		const drawn = await canvas.readPixelAtCenter();
 		await page.locator('[data-add-frame]').click();
 		await expect(ruler).toHaveCount(2);
