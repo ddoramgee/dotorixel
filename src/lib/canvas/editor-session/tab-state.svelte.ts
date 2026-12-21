@@ -278,17 +278,21 @@ export class TabState {
 	}
 
 	/**
-	 * True when every layer's pixel buffer is fully transparent. Unlike
-	 * `compositeBuffer.pixels()` this iterates every layer (including hidden
-	 * ones), so painted-then-hidden content still counts as non-blank — the
-	 * tab-close save prompt won't silently discard it.
+	 * True when every Pixel Layer's cel on every frame is fully transparent.
+	 * Unlike `compositeBuffer.pixels()` this iterates every layer (including
+	 * hidden ones) and every frame (not just the active one), so painted-then-
+	 * hidden content and drawings on inactive frames still count as non-blank —
+	 * the tab-close save prompt won't silently discard them.
 	 */
 	isDocumentBlank(): boolean {
 		const doc = this.document;
+		const frameIds = doc.frames_metadata().map((frame) => frame.id);
 		for (let i = 0; i < doc.layer_count(); i++) {
-			const pixels = doc.layer_pixels_at(i);
-			if (pixels && !isBlankCanvas(pixels)) {
-				return false;
+			for (const frameId of frameIds) {
+				const pixels = doc.cel_pixels_at(i, frameId);
+				if (pixels && !isBlankCanvas(pixels)) {
+					return false;
+				}
 			}
 		}
 		return true;

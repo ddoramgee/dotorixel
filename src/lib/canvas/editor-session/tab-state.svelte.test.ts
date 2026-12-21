@@ -296,6 +296,42 @@ describe('TabState — multi-frame snapshot', () => {
 	});
 });
 
+describe('TabState — isDocumentBlank', () => {
+	it('is blank when no frame of any layer holds pixels', () => {
+		const { tab } = makeTab();
+		tab.addFrame();
+
+		expect(tab.isDocumentBlank()).toBe(true);
+	});
+
+	it('is not blank when only a non-active frame holds pixels', () => {
+		const { tab, shared } = makeTab();
+		paintActiveFrame(tab, shared, RED, 0, 0);
+		tab.addFrame();
+
+		expect(tab.isDocumentBlank()).toBe(false);
+	});
+
+	it('is not blank when painted content sits on a hidden layer', () => {
+		const { tab, shared } = makeTab();
+		paintActiveFrame(tab, shared, RED, 0, 0);
+		const layerId = tab.document.layers_metadata()[0].id;
+		tab.setLayerVisibility(layerId, false);
+
+		expect(tab.isDocumentBlank()).toBe(false);
+	});
+
+	it('is not blank when a hidden layer holds pixels only on a non-active frame', () => {
+		const { tab, shared } = makeTab();
+		paintActiveFrame(tab, shared, RED, 0, 0);
+		const layerId = tab.document.layers_metadata()[0].id;
+		tab.setLayerVisibility(layerId, false);
+		tab.addFrame();
+
+		expect(tab.isDocumentBlank()).toBe(false);
+	});
+});
+
 describe('TabState — ownership', () => {
 	it('owns its own document and viewport; two tabs do not share them', () => {
 		const { tab: a } = makeTab({ documentId: 'a' });
