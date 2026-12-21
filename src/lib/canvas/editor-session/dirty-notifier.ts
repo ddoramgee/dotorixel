@@ -10,8 +10,13 @@ import type { AutoSave } from '$lib/session/auto-save';
  * Test adapter: `createFakeDirtyNotifier()` from `./fake-dirty-notifier.ts`.
  */
 export interface DirtyNotifier {
-	/** A document's persistable state changed. */
+	/** A document's persistable state changed; its record must be rewritten. */
 	markDirty(documentId: string): void;
+	/**
+	 * Workspace-level persistable state (shared tool and color settings) changed.
+	 * No document record is rewritten, so document modification times stay intact.
+	 */
+	markWorkspaceDirty(): void;
 	/** A document was removed; flush any pending state for it. */
 	notifyTabRemoved(documentId: string): void;
 }
@@ -23,6 +28,7 @@ export interface DirtyNotifier {
 export function createAutoSaveDirtyNotifier(autoSave: AutoSave): DirtyNotifier {
 	return {
 		markDirty: (documentId) => autoSave.markDirty(documentId),
+		markWorkspaceDirty: () => autoSave.markWorkspaceDirty(),
 		notifyTabRemoved: (documentId) => autoSave.notifyTabRemoved(documentId)
 	};
 }

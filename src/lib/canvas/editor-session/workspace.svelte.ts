@@ -76,10 +76,11 @@ function copySelectionClipboard(
  * by reference — mutating it is immediately visible everywhere.
  *
  * Auto-emits `DirtyNotifier` calls on tab lifecycle events (`addTab`,
- * `openDocument`, `closeTab`) and on shared-state setter methods
- * (`setActiveTool`, `setForegroundColor`, `setBackgroundColor`,
- * `togglePixelPerfect`, `swapColors`). Hydration from a saved snapshot does
- * NOT emit — restoring is not a user mutation.
+ * `openDocument`, `closeTab`). Shared-setting setters (`setActiveTool`,
+ * `setForegroundColor`, `setBackgroundColor`, `togglePixelPerfect`,
+ * `swapColors`) emit `markWorkspaceDirty` only, so they never rewrite a
+ * document record or refresh its modification time. Hydration from a saved
+ * snapshot does NOT emit — restoring is not a user mutation.
  */
 export class Workspace {
 	readonly shared: SharedState;
@@ -227,29 +228,29 @@ export class Workspace {
 			this.activeTab.commitFloatingSelection();
 		}
 		this.shared.activeTool = tool;
-		this.#notifier.markDirty(this.activeTab.documentId);
+		this.#notifier.markWorkspaceDirty();
 	}
 
 	setForegroundColor(color: Color): void {
 		this.shared.foregroundColor = color;
-		this.#notifier.markDirty(this.activeTab.documentId);
+		this.#notifier.markWorkspaceDirty();
 	}
 
 	setBackgroundColor(color: Color): void {
 		this.shared.backgroundColor = color;
-		this.#notifier.markDirty(this.activeTab.documentId);
+		this.#notifier.markWorkspaceDirty();
 	}
 
 	togglePixelPerfect(): void {
 		this.shared.pixelPerfect = !this.shared.pixelPerfect;
-		this.#notifier.markDirty(this.activeTab.documentId);
+		this.#notifier.markWorkspaceDirty();
 	}
 
 	swapColors(): void {
 		const temp = this.shared.foregroundColor;
 		this.shared.foregroundColor = this.shared.backgroundColor;
 		this.shared.backgroundColor = temp;
-		this.#notifier.markDirty(this.activeTab.documentId);
+		this.#notifier.markWorkspaceDirty();
 	}
 
 	setSelectionClipboard(value: SelectionClipboardData | null): void {

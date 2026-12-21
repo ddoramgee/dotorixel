@@ -447,6 +447,7 @@ describe('TabState — effect dispatcher', () => {
 					if (!tab) throw new Error('Expected TabState to be initialized');
 					dirtySnapshots.push(tab.toSnapshot().marquee);
 				},
+				markWorkspaceDirty() {},
 				notifyTabRemoved() {}
 			},
 			documentId: 'doc-test',
@@ -482,6 +483,7 @@ describe('TabState — effect dispatcher', () => {
 					if (!tab) throw new Error('Expected TabState to be initialized');
 					dirtySnapshots.push(tab.toSnapshot().marquee);
 				},
+				markWorkspaceDirty() {},
 				notifyTabRemoved() {}
 			},
 			documentId: 'doc-test',

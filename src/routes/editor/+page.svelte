@@ -51,7 +51,7 @@
 
 	// Transient defaults that `openSession` replaces once IDB restore resolves.
 	const initialSession = createEditorSession({
-		notifier: { markDirty() {}, notifyTabRemoved() {} },
+		notifier: { markDirty() {}, markWorkspaceDirty() {}, notifyTabRemoved() {} },
 		initialForegroundColor: { r: 0, g: 0, b: 0, a: 255 },
 		gridColor: '#ECE5D9'
 	});

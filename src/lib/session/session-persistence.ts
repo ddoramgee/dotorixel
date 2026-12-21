@@ -144,6 +144,12 @@ export class SessionPersistence {
 		this.#storage = storage;
 	}
 
+	/**
+	 * Writes the workspace record and the document records named in
+	 * `dirtyDocIds`. An empty set writes the workspace record only; omitting the
+	 * set rewrites every open document. Rewritten documents get a fresh
+	 * `updatedAt`, so callers should only name documents whose content changed.
+	 */
 	async save(snapshot: WorkspaceSnapshot, dirtyDocIds?: Set<string>): Promise<void> {
 		const oldWs = await this.#storage.getWorkspace();
 		const oldDocIds = new Set(oldWs?.tabOrder ?? []);

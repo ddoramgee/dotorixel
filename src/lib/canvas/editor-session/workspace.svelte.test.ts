@@ -1509,37 +1509,63 @@ describe('Workspace — dirty notifications', () => {
 		expect(workspace.tabs).toHaveLength(1);
 	});
 
-	it('setActiveTool emits markDirty for the active tab', () => {
+	it('setActiveTool marks only workspace state dirty, not the active document', () => {
 		const { workspace, notifier } = makeWorkspace();
 		notifier.reset();
 
 		workspace.setActiveTool('line');
 
 		expect(workspace.shared.activeTool).toBe('line');
-		expect(notifier.dirtyCalls).toEqual([workspace.activeTab.documentId]);
+		expect(notifier.dirtyCalls).toEqual([]);
+		expect(notifier.workspaceDirtyCount).toBe(1);
 	});
 
-	it('setForegroundColor emits markDirty for the active tab', () => {
+	it('setActiveTool still marks the document dirty when it commits a Floating Selection', () => {
+		const source = new Uint8Array(5 * 5 * 4);
+		source.set(rgba([255, 0, 0, 255]), (1 * 5 + 1) * 4);
+		const { workspace, notifier } = makeWorkspace();
+		const tab = workspace.openDocument({
+			id: 'tool-commit-doc',
+			name: 'Tool Commit',
+			width: 5,
+			height: 5,
+			pixels: source
+		});
+		workspace.setActiveTool('selection');
+		tab.document.set_marquee(marqueeRegionFromDrag(1, 1, 1, 1));
+		tab.nudgeMarquee(1, 0);
+		notifier.reset();
+
+		workspace.setActiveTool('pencil');
+
+		expect(pixelAt(tab.document, 2, 1)).toEqual([255, 0, 0, 255]);
+		expect(notifier.dirtyCalls).toContain('tool-commit-doc');
+		expect(notifier.workspaceDirtyCount).toBe(1);
+	});
+
+	it('setForegroundColor marks only workspace state dirty, not the active document', () => {
 		const { workspace, notifier } = makeWorkspace();
 		notifier.reset();
 
 		workspace.setForegroundColor({ r: 10, g: 20, b: 30, a: 255 });
 
 		expect(workspace.shared.foregroundColor).toEqual({ r: 10, g: 20, b: 30, a: 255 });
-		expect(notifier.dirtyCalls).toEqual([workspace.activeTab.documentId]);
+		expect(notifier.dirtyCalls).toEqual([]);
+		expect(notifier.workspaceDirtyCount).toBe(1);
 	});
 
-	it('setBackgroundColor emits markDirty for the active tab', () => {
+	it('setBackgroundColor marks only workspace state dirty, not the active document', () => {
 		const { workspace, notifier } = makeWorkspace();
 		notifier.reset();
 
 		workspace.setBackgroundColor({ r: 200, g: 200, b: 200, a: 255 });
 
 		expect(workspace.shared.backgroundColor).toEqual({ r: 200, g: 200, b: 200, a: 255 });
-		expect(notifier.dirtyCalls).toEqual([workspace.activeTab.documentId]);
+		expect(notifier.dirtyCalls).toEqual([]);
+		expect(notifier.workspaceDirtyCount).toBe(1);
 	});
 
-	it('togglePixelPerfect emits markDirty for the active tab', () => {
+	it('togglePixelPerfect marks only workspace state dirty, not the active document', () => {
 		const { workspace, notifier } = makeWorkspace();
 		const initial = workspace.shared.pixelPerfect;
 		notifier.reset();
@@ -1547,10 +1573,11 @@ describe('Workspace — dirty notifications', () => {
 		workspace.togglePixelPerfect();
 
 		expect(workspace.shared.pixelPerfect).toBe(!initial);
-		expect(notifier.dirtyCalls).toEqual([workspace.activeTab.documentId]);
+		expect(notifier.dirtyCalls).toEqual([]);
+		expect(notifier.workspaceDirtyCount).toBe(1);
 	});
 
-	it('swapColors emits markDirty for the active tab', () => {
+	it('swapColors marks only workspace state dirty, not the active document', () => {
 		const { workspace, notifier } = makeWorkspace();
 		const fg = workspace.shared.foregroundColor;
 		const bg = workspace.shared.backgroundColor;
@@ -1560,7 +1587,8 @@ describe('Workspace — dirty notifications', () => {
 
 		expect(workspace.shared.foregroundColor).toEqual(bg);
 		expect(workspace.shared.backgroundColor).toEqual(fg);
-		expect(notifier.dirtyCalls).toEqual([workspace.activeTab.documentId]);
+		expect(notifier.dirtyCalls).toEqual([]);
+		expect(notifier.workspaceDirtyCount).toBe(1);
 	});
 
 	it('setActiveTab does NOT emit markDirty', () => {
