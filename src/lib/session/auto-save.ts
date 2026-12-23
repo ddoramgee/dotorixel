@@ -3,9 +3,9 @@ import type { SessionPersistence } from './session-persistence';
 
 /**
  * Decides when the workspace reaches storage. Ordinary changes wait for a
- * debounce; a committed stroke saves at once. Saves never overlap: whatever
- * asks for one while another is running shares a single follow-up save, which
- * snapshots the workspace only when it starts and so records the latest state.
+ * debounce; a committed stroke saves at once. Normally, requests
+ * during a save share a single follow-up. On exit, IndexedDB itself orders the
+ * pending write behind the running transaction without waiting for callbacks.
  *
  * A failed save keeps its changes pending for the next save.
  */
@@ -20,6 +20,7 @@ export class AutoSave {
 	#timer: ReturnType<typeof setTimeout> | null = null;
 	#runningSave: Promise<void> | null = null;
 	#followUpSave: Promise<void> | null = null;
+	#exitWrites: Promise<void>[] = [];
 
 	constructor(
 		persistence: SessionPersistence,
@@ -90,12 +91,26 @@ export class AutoSave {
 	 * Save everything pending without waiting for the debounce. Resolves once
 	 * the state at the time of the call is stored; rejects if that save fails.
 	 */
-	flush(): Promise<void> {
+	flush(reason?: 'exit'): Promise<void> {
 		this.#clearTimer();
-		if (this.#followUpSave) return this.#followUpSave;
+		if (this.#followUpSave) {
+			// A committed stroke already requested a follow-up, but the page can
+			// disappear before it runs. Both transactions cover the same stores
+			// and writeSession calls commit synchronously, preserving write order.
+			if (reason === 'exit' && this.#dirtyDocIds.size > 0) {
+				const write = this.#save().catch((error) => {
+					console.error('Exit save failed; retrying in the queued save:', error);
+				});
+				this.#exitWrites.push(write);
+			}
+			return this.#followUpSave;
+		}
 		if (!this.#runningSave) return this.#startSave();
 
-		const startFollowUp = () => {
+		const startFollowUp = async () => {
+			// The page may stay open. Wait for failures to restore dirty IDs and
+			// include edits made while hidden before resolving flush or disposing.
+			while (this.#exitWrites.length) await this.#exitWrites.shift();
 			this.#followUpSave = null;
 			return this.#startSave();
 		};

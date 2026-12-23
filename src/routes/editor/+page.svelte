@@ -135,7 +135,7 @@
 	}
 
 	function flushSession() {
-		session?.flush();
+		void session?.flush('exit').catch((error) => console.error('Session flush failed:', error));
 	}
 
 	function handleVisibilityChange() {
@@ -561,7 +561,7 @@
 
 		return () => {
 			trackSessionEnd((Date.now() - sessionStart) / 1000);
-			void session?.flush();
+			flushSession();
 			session?.dispose();
 			document.removeEventListener('visibilitychange', handleVisibilityChange);
 		};

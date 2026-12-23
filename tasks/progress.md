@@ -7,8 +7,9 @@ None.
 ## Last Completed
 
 [304 — Web stroke auto-save](../issues/304-web-stroke-autosave.md)
-stores a finished stroke at once instead of after the debounce; saves never
-overlap. Undo, clear, and other non-stroke edits still wait for the debounce.
+saves finished strokes immediately and hands queued changes to IndexedDB
+on exit in transaction order. Undo, clear, and other non-stroke edits still
+use the debounce.
 
 ## Next Up
 

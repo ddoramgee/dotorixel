@@ -296,6 +296,79 @@ describe('AutoSave', () => {
 			expect(maxRunning()).toBe(1);
 		});
 
+		it('queues the latest stroke in IndexedDB before the exit handler returns', async () => {
+			const pixels = new Uint8Array([0, 0, 0, 255]);
+			currentSnapshot = makeSnapshot({}, [tabSnapshotFixture({ id: 'doc-1', pixels })]);
+			autoSave.commitStroke('doc-1');
+			pixels[0] = 255;
+			autoSave.commitStroke('doc-1');
+
+			const exiting = autoSave.flush('exit');
+			// Queue a read now, before a completion callback can start another write.
+			const queued = await storage.getDocument('doc-1');
+			await exiting;
+			expect(queued?.layers[0]).toMatchObject({ cels: [{ pixels }] });
+			expect(await storage.getDocument('doc-1')).toEqual(queued);
+		});
+
+		it('repeated exits drain queued writes and preserve later edits if the page stays open', async () => {
+			const { saves } = holdSaves();
+			autoSave.commitStroke('doc-1');
+			autoSave.commitStroke('doc-2');
+			const exiting = autoSave.flush('exit');
+			autoSave.markStrokeInProgress('cancelled');
+			autoSave.discardStroke('cancelled');
+			const hidden = autoSave.flush('exit');
+			expect(saves.map((save) => save.documentIds)).toEqual([['doc-1'], ['doc-2']]);
+
+			saves[0].finish();
+			await vi.advanceTimersByTimeAsync(0);
+			setSnapshotTool('eraser');
+			autoSave.commitStroke('doc-3');
+			expect(saves).toHaveLength(2);
+			saves[1].finish();
+			await vi.waitFor(() => expect(saves).toHaveLength(3));
+			expect(saves[2]).toMatchObject({ activeTool: 'eraser', documentIds: ['doc-3'] });
+			saves[2].finish();
+			await Promise.all([exiting, hidden, autoSave.whenIdle()]);
+			expect(saves).toHaveLength(3);
+		});
+
+		it('retries failed writes with the latest snapshot after an exit is interrupted', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const { saves } = holdSaves();
+			autoSave.commitStroke('doc-1');
+			autoSave.commitStroke('doc-2');
+			const exiting = autoSave.flush('exit');
+			saves[0].fail(new Error('first write failed'));
+			setSnapshotTool('rectangle');
+			saves[1].fail(new Error('exit write failed'));
+
+			await vi.waitFor(() => expect(saves).toHaveLength(3));
+			expect(saves[2].activeTool).toBe('rectangle');
+			expect(saves[2].documentIds.sort()).toEqual(['doc-1', 'doc-2']);
+			saves[2].finish();
+			await exiting;
+		});
+
+		it('keeps exit changes pending if both the exit write and its follow-up fail', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const { saves } = holdSaves();
+			autoSave.commitStroke('doc-1');
+			autoSave.commitStroke('doc-2');
+			const exiting = autoSave.flush('exit');
+			saves[0].finish();
+			saves[1].fail(new Error('exit write failed'));
+			await vi.waitFor(() => expect(saves).toHaveLength(3));
+			saves[2].fail(new Error('retry failed'));
+			await expect(exiting).rejects.toThrow('retry failed');
+
+			const retry = autoSave.flush();
+			expect(saves[3].documentIds).toEqual(['doc-2']);
+			saves[3].finish();
+			await retry;
+		});
+
 		it('a stroke that ends during the follow-up save gets a save of its own', async () => {
 			const { saves, maxRunning } = holdSaves();
 			autoSave.commitStroke('doc-1');

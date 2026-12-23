@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, waitForSessionRestored } from './fixtures';
+import { test, expect, readArtGeometry, waitForSessionRestored } from './fixtures';
 
 const AUTO_SAVE_DEBOUNCE_MS = 3_000;
 
@@ -72,6 +72,35 @@ test.describe('Stroke auto-save', () => {
 		await expect
 			.poll(async () => canvas.pixelEquals(await canvas.readPixelAtCenter(), blank))
 			.toBe(false);
+	});
+
+	test('reload preserves a burst even before the first write reports completion', async ({
+		editorPage
+	}) => {
+		const { canvas, page } = editorPage;
+		const box = (await canvas.canvasLocator.boundingBox())!;
+		await page.evaluate(() => {
+			// Let IndexedDB commit normally, but simulate the page going away
+			// before any write completion callback gets a turn.
+			const transaction = IDBDatabase.prototype.transaction;
+			IDBDatabase.prototype.transaction = function (...args) {
+				const tx = transaction.apply(this, args);
+				if (tx.mode === 'readwrite') {
+					tx.addEventListener('complete', (event) => event.stopImmediatePropagation());
+				}
+				return tx;
+			};
+		});
+
+		const art = await page.evaluate(readArtGeometry);
+		const y = (art.artTop + 6.5 * art.pixelSize) * (art.cssHeight / art.canvasHeight);
+		for (const column of [8, 10, 12]) {
+			const x = (art.artLeft + (column + 0.5) * art.pixelSize) * (art.cssWidth / art.canvasWidth);
+			await page.mouse.click(box.x + x, box.y + y);
+		}
+		await page.reload();
+		await waitForSessionRestored(page);
+		expect(await page.evaluate(readStoredActiveDocument)).toMatchObject({ paintedPixelCount: 3 });
 	});
 
 	test('pointer moves write nothing until the stroke ends', async ({ editorPage }) => {

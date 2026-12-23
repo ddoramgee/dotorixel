@@ -27,8 +27,11 @@ export interface SessionHandle {
 	 * orchestration code that closes tabs outside the workspace.
 	 */
 	notifyTabClosed(documentId: string): void;
-	/** Immediately persist all pending changes. No-ops when nothing is dirty. */
-	flush(): Promise<void>;
+	/**
+	 * Persist pending changes. Use 'exit' when the page may disappear before
+	 * the current save can start a queued stroke write.
+	 */
+	flush(reason?: 'exit'): Promise<void>;
 	/** Check whether a document has been explicitly saved by the user. */
 	isDocumentSaved(documentId: string): Promise<boolean>;
 	/** Mark a document as saved with a new name. */
@@ -97,7 +100,7 @@ export async function openSession(
 		const session: SessionHandle = {
 			markDirty: (docId) => autoSave.markDirty(docId),
 			notifyTabClosed: (docId) => autoSave.notifyTabRemoved(docId),
-			flush: () => autoSave.flush(),
+			flush: (reason) => autoSave.flush(reason),
 			isDocumentSaved: (docId) => persistence.isDocumentSaved(docId),
 			saveDocumentAs: (docId, name) => persistence.saveDocumentAs(docId, name),
 			deleteDocument: (docId) => persistence.deleteDocument(docId),
