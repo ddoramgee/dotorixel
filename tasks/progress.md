@@ -6,9 +6,9 @@ None.
 
 ## Last Completed
 
-[303 — Web center guides](../issues/303-center-guides.md)
-support per-tab visibility and axes, with line style and color shared
-across tabs. Changing guides preserves artwork modification times.
+[304 — Web stroke auto-save](../issues/304-web-stroke-autosave.md)
+stores a finished stroke at once instead of after the debounce; saves never
+overlap. Undo, clear, and other non-stroke edits still wait for the debounce.
 
 ## Next Up
 
