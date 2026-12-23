@@ -6,10 +6,9 @@ None.
 
 ## Last Completed
 
-[301 — Web unsaved inactive-frame protection on tab close](../issues/301-web-unsaved-inactive-frame-protection.md):
-Closing an unsaved tab now shows the save dialog when the drawing is on an inactive
-frame. The blank check scans every frame of every Pixel Layer, hidden layers
-included.
+[303 — Web center guides](../issues/303-center-guides.md)
+support per-tab visibility and axes, with line style and color shared
+across tabs. Changing guides preserves artwork modification times.
 
 ## Next Up
 
