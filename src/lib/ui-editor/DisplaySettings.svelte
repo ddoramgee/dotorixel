@@ -52,19 +52,6 @@
 		solid: m.centerGuideLineStyle_solid,
 		dashed: m.centerGuideLineStyle_dashed
 	};
-	// Keys that operate a focused control here. The editor binds them to pan,
-	// nudge, and clear at the window, and cancels Space, which would keep
-	// buttons from activating.
-	const CONTROL_KEYS: ReadonlySet<string> = new Set([
-		' ',
-		'Enter',
-		'Delete',
-		'Backspace',
-		'ArrowUp',
-		'ArrowDown',
-		'ArrowLeft',
-		'ArrowRight'
-	]);
 
 	const hexHintId = $props.id();
 	/** Text being typed, or `null` when the field simply mirrors the current color. */
@@ -84,10 +71,6 @@
 	function handleReset(): void {
 		hexDraft = null;
 		onCenterGuideAppearanceReset();
-	}
-
-	function keepControlKeysFromEditor(event: KeyboardEvent): void {
-		if (CONTROL_KEYS.has(event.key)) event.stopPropagation();
 	}
 </script>
 
@@ -111,8 +94,7 @@
 	</div>
 {/snippet}
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="display-settings {variant}" onkeydown={keepControlKeysFromEditor}>
+<div class="display-settings {variant}">
 	<section class="group">
 		<h3 class="group-title">{m.display_currentTab()}</h3>
 		{#if variant === 'touch'}

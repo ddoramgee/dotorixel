@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import BottomSheet from '$lib/ui/BottomSheet.svelte';
 	import * as m from '$lib/paraglide/messages';
+	import { keepShortcutsFromEditor } from './guide-settings-keys';
 
 	interface Props {
 		open: boolean;
@@ -16,9 +17,16 @@
 	function handleWindowKeyDown(event: KeyboardEvent): void {
 		if (open && event.key === 'Escape') event.preventDefault();
 	}
+
+	// The sheet is modal, yet focus can stay on the canvas behind it. Listen on
+	// the document so shortcuts are held back wherever focus is.
+	function handleDocumentKeyDown(event: KeyboardEvent): void {
+		if (open) keepShortcutsFromEditor(event);
+	}
 </script>
 
 <svelte:window onkeydowncapture={handleWindowKeyDown} />
+<svelte:document onkeydown={handleDocumentKeyDown} />
 
 <BottomSheet {open} onclose={onClose} isBackdropDimmed={false} label={m.label_displaySettings()}>
 	<div class="display-settings-sheet">

@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import { clickOutside } from '$lib/click-outside';
 	import * as m from '$lib/paraglide/messages';
+	import { keepShortcutsFromEditor } from './guide-settings-keys';
 
 	interface Props {
 		/** The button that opened the popover; Escape returns focus to it. */
@@ -35,6 +36,7 @@
 	role="dialog"
 	aria-label={m.label_centerGuides()}
 	tabindex="-1"
+	onkeydown={keepShortcutsFromEditor}
 	use:focusOnOpen
 	use:clickOutside={{ onClose, exclude: triggerGroupEl ? [triggerGroupEl] : [] }}
 >

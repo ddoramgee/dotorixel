@@ -90,22 +90,6 @@ describe('DisplaySettings', () => {
 		expect(onCenterGuideColorChange).toHaveBeenCalledExactlyOnceWith('#ABC123');
 	});
 
-	it('keeps keys that operate its controls from reaching editor shortcuts, but lets G through', async () => {
-		const editorKeyDown = vi.fn();
-		window.addEventListener('keydown', editorKeyDown);
-		try {
-			renderDisplaySettings();
-			const axis = screen.getByRole('button', { name: 'Horizontal' });
-			for (const key of [' ', 'Enter', 'Delete', 'ArrowLeft']) await fireEvent.keyDown(axis, { key });
-			expect(editorKeyDown).not.toHaveBeenCalled();
-
-			await fireEvent.keyDown(axis, { key: 'G', shiftKey: true });
-			expect(editorKeyDown).toHaveBeenCalledOnce();
-		} finally {
-			window.removeEventListener('keydown', editorKeyDown);
-		}
-	});
-
 	it.each([
 		['en', 'Center guides', 'Show guides', 'Both axes', 'Dashed', 'Restore defaults'],
 		['ko', '중앙 가이드선', '가이드선 표시', '두 축', '점선', '기본값 복원'],
