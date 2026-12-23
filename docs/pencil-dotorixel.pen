@@ -78786,7 +78786,7 @@
                   "fontSize": 13,
                   "fontWeight": "normal",
                   "lineHeight": 1.5,
-                  "content": "• FEATURE SPECS (y=8548) — 303: Center Guides (x=28300), desktop B (x=30100), mobile review (x=31452).",
+                  "content": "• FEATURE SPECS (y=8548) — 303: Desktop Center Guides, option B (x=28300) and mobile review (x=29652).",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -78799,7 +78799,7 @@
                   "fontSize": 13,
                   "fontWeight": "normal",
                   "lineHeight": 1.5,
-                  "content": "• LEGACY / SUPERSEDED (y≥18000) — old [Ref] series + superseded explorations; kept, separated",
+                  "content": "• LEGACY / SUPERSEDED (y≥18000) — old [Ref] screens and earlier studies, including the initial 303 settings (x=6560).",
                   "textGrowth": "fixed-width"
                 }
               ]
@@ -101177,9 +101177,9 @@
         {
           "type": "frame",
           "id": "mDddq",
-          "x": 28300,
-          "y": 8548,
-          "name": "Center Guides — Display Settings",
+          "x": 6560,
+          "y": 18000,
+          "name": "[Legacy] 303 — Center Guides · Initial Display Settings",
           "theme": {
             "mode": "light"
           },
@@ -102167,7 +102167,7 @@
         {
           "type": "frame",
           "id": "jSqXm",
-          "x": 30100,
+          "x": 28300,
           "y": 8548,
           "name": "[Compare] 303 — Desktop Center Guides · A / B / C",
           "theme": {
@@ -106113,7 +106113,7 @@
         {
           "type": "frame",
           "id": "K1Vm12",
-          "x": 31452,
+          "x": 29652,
           "y": 8548,
           "name": "[Compare] 303 — Mobile Center Guides",
           "theme": {

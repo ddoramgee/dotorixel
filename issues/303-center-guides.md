@@ -15,7 +15,9 @@ dark dashes looked too much like a selection boundary in user feedback.
 ## Approved design
 
 See [the Pencil canvas](../docs/pencil-dotorixel.pen), FEATURE SPECS →
-Center Guides — Display Settings (node `mDddq`, design commit `f305734`).
+Desktop Center Guides (option B, `jSqXm`) and Mobile Center Guides
+(`K1Vm12`, gestures approved, layout under review). The initial display
+settings mockup (`mDddq`) is archived in LEGACY.
 Follow [the canvas guide](../docs/agents/pencil-canvas.md) for Pencil access.
 
 - Each tab controls visibility separately from the pixel grid. Offer both axes,
