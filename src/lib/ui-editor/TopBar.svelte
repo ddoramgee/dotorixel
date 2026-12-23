@@ -334,13 +334,9 @@
 	}
 
 	.split-button .toolbar-btn:hover,
-	.split-toggle.is-on {
-		background: var(--ds-bg-active);
-	}
-
-	/* The guide icon alone signals visibility; the arrow marks only its open popover. */
+	.split-toggle.is-on,
 	.split-arrow.is-open {
-		box-shadow: inset 0 -2px var(--ds-accent);
+		background: var(--ds-bg-active);
 	}
 
 	/* Export keeps the labeled form on desktop: auto width + padding + gap. */
