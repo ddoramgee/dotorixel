@@ -7,9 +7,9 @@ None.
 ## Last Completed
 
 [304 — Web stroke auto-save](../issues/304-web-stroke-autosave.md)
-saves finished strokes immediately and hands queued changes to IndexedDB
-on exit in transaction order. Undo, clear, and other non-stroke edits still
-use the debounce.
+saves finished strokes immediately and submits queued changes in order on
+exit. Auto-save copies document pixels only for tabs selected for writing.
+Other edits still use the debounce.
 
 ## Next Up
 

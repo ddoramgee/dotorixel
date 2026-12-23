@@ -83,7 +83,7 @@ export async function openSession(
 			persistence,
 			() => {
 				if (!workspaceRef) throw new Error('openSession: workspace not yet assigned');
-				return workspaceRef.toSnapshot();
+				return workspaceRef.toSaveSource();
 			},
 			options.debounceMs
 		);

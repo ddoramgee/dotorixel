@@ -84,8 +84,8 @@ Vitest 1757 passed, E2E 161 passed, `bun run check` 0 errors.
   changes wait 3 seconds or for the exit flush.
 - **No automatic retry.** A failed save waits for the next change or flush. It is
   logged to the console, not shown to the user.
-- **Cost of a save.** Each save copies the pixels of every open tab, changed or
-  not. Copying only changed documents would remove most of the 14 ms above.
+- **Original cost of a save.** Each save copied the pixels of every open tab.
+  The selective snapshot follow-up below measures the cost of skipping clean tabs.
 - One run with 8 tabs had a cluster of slow frames, up to 283 ms. Four more runs
   per build stayed at or below 50 ms; the cause was not established.
 - The WASM build is blocked by an unaccepted Xcode license on this Mac. Both builds
@@ -156,4 +156,81 @@ submission only. The existing full-workspace snapshot cost still applies.
 With write completion callbacks suppressed, the new reload test restored
 one of three pixels on the baseline and all three in eight consecutive runs
 on the fix. Full Chromium E2E 162 passed, Vitest 1761 passed, and
+`bun run check` reported zero errors and warnings.
+
+## Follow-up — skip unchanged document pixels (2026-12-23)
+
+The dirty set already limited writes. Before that check, `Workspace.toSnapshot()`
+had called every tab's `toSnapshot()`, reading every Cel through WASM and
+copying its pixels again in the tab snapshot. Even a settings change paid
+this cost.
+
+Auto-save now supplies `Workspace.toSaveSource()`. It captures shared settings,
+references and display states and exposes every tab's ID, viewport and snapshot
+function. `SessionPersistence` invokes that function only for the open documents
+selected for writing. This uses the existing union of pending document IDs and
+live strokes, including inactive tabs. It reads the selected pixels and submits
+the transaction synchronously. No document cache needs invalidation after a
+failure or cancellation. Full snapshots, saveAll, restoration, the IndexedDB
+schema and exit ordering are unchanged.
+
+### Exit regression comparison
+
+Compared with `09c8a0c` under the preceding production-build protocol using
+the same WASM binary and Chromium, eight workers and no retries. Canvas and
+active IndexedDB document agreed on every target pixel across all 360 trials.
+Each cell gives losses per build for the baseline and the change respectively.
+
+| Latest stroke lost | Reload | Close and reopen |
+|---|---|---|
+| One click, immediate | 0/20 → 0/20 | 0/20 → 0/20 |
+| Three clicks, immediate | 0/20 → 0/20 | 0/20 → 0/20 |
+| One click, confirmed | 0/20 → 0/20 | 0/20 → 0/20 |
+| Three clicks, confirmed | 0/20 → 0/20 | 0/20 → 0/20 |
+| Three clicks, delayed callback (250 ms), immediate | 0/10 → 0/10 | 0/10 → 0/10 |
+
+### Copy counts and latency
+
+Three runs of 20 strokes per build, alternating build order. Times in ms use
+the same median / p95 calculation as the earlier measurements. A separate
+20-stroke run per build counted Cel reads at the WASM boundary via
+`Uint8Array.slice` stacks during pointer up, outside the timing runs.
+
+| Work | Tabs / Cels read per document write | Document / workspace puts per run | Pointer up before → after |
+|---|---|---|---|
+| 16 px, 1 tab | 1 / 1 → 1 / 1 | 13 / 14 in both | 0.6 / 1.4 → 0.6 / 1.4 |
+| 256 px, 8 tabs, 3 layers × 8 frames | 8 / 192 → 1 / 24 | 20 / 20 in both | 16.2 / 18.5 → 5.7 / 9.5 |
+
+Seven strokes on the small canvas changed nothing. Neither build wrote during
+pointer moves. In the large case, 20 strokes read 3,840 → 480 Cels. Counting
+the binding copy, tab snapshot and serialization together gave 8,160 → 1,440
+typed-array slices. All layers and frames of the changed document are still
+copied. These counts exclude browser-internal copies.
+
+The synthetic exit test suppressed completion callbacks and dispatched
+beforeunload after each of 20 further changes. Each event still submitted one
+document put. Synchronous handler time was 0.2 / 0.3 → 0.2 / 0.3 ms for the
+small work and 13.45 / 15.0 → 5.2 / 6.4 ms for the large work.
+
+### Timing limits
+
+The faster synchronous path did not consistently shorten the wait for
+IndexedDB's completion event. For the large work that interval from pointer
+up was 16.7 / 19.8 → 14.9 / 34.9 ms. The first changed-build run also had
+a 132.8 ms frame gap. Two additional large runs per build kept frame gaps
+at or below 33.5 ms and measured 13.9 / 14.5 → 4.8 / 6.1 ms in the pointer-up
+handler, but completion still took 14.8 / 16.5 → 15.0 / 33.6 ms.
+
+Across all five large runs, the first stroke took 15.1–21.8 → 33.6–35.2 ms
+to report completion. The first frame showed a similar delay. For strokes
+2–20 combined, completion was 15.4 / 18.5 → 14.9 / 16.5 ms. The reason for
+the first-stroke delay is unknown. This local Chromium sample measures event
+delivery and cannot establish disk durability or performance on other devices.
+
+### Selective save regression checks
+
+A settings-only flush read a Cel on the baseline and none on the fix. Tests
+also cover an untouched tab beside a stroke, a pending frame edit alongside
+a live stroke followed by cancellation, and retrying a failed pixel read
+with fresh document data. Vitest 1764 passed, Chromium E2E 162 passed, and
 `bun run check` reported zero errors and warnings.

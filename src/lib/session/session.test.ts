@@ -114,6 +114,28 @@ describe('openSession', () => {
 			vi.useRealTimers();
 		});
 
+		it('reads no Cel pixels for settings and skips the untouched tab when a stroke commits', async () => {
+			const { workspace, session } = await openWithTwoSavedDocuments();
+			const [older, newer] = workspace.tabs;
+			const olderRead = vi.spyOn(older.document, 'cel_pixels_at');
+			const newerRead = vi.spyOn(newer.document, 'cel_pixels_at');
+			try {
+				workspace.setForegroundColor(PICKED_FOREGROUND);
+				await session.flush();
+				expect(olderRead).not.toHaveBeenCalled();
+				expect(newerRead).not.toHaveBeenCalled();
+
+				setPixel(older, 0, 0, PICKED_FOREGROUND);
+				await session.flush();
+				expect(olderRead).toHaveBeenCalled();
+				expect(newerRead).not.toHaveBeenCalled();
+			} finally {
+				olderRead.mockRestore();
+				newerRead.mockRestore();
+				session.dispose();
+			}
+		});
+
 		it('keeps both modification times and the list order when only settings change on the older document', async () => {
 			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
 			const initialPixelPerfect = workspace.shared.pixelPerfect;
@@ -573,6 +595,55 @@ describe('openSession', () => {
 				expect(pixelAt(restored.activeTab, 3, 4)).toEqual([255, 0, 0, 255]);
 			} finally {
 				restoredSession.dispose();
+			}
+		});
+
+		it('saves a pending frame edit and a live stroke together, then removes the cancelled preview', async () => {
+			const { workspace, session } = await openSession({});
+			const untouched = workspace.activeTab;
+			const edited = workspace.addTab();
+			const drawing = workspace.addTab();
+			try {
+				await session.flush();
+				await session.saveDocumentAs(edited.documentId, 'Animation');
+				const untouchedRead = vi.spyOn(untouched.document, 'cel_pixels_at');
+				workspace.setActiveTab(1);
+				edited.addFrame();
+				workspace.setActiveTab(2);
+				workspace.setForegroundColor(RED);
+				workspace.setActiveTool('line');
+				drawing.drawStart(0, 'mouse');
+				drawing.draw({ x: 0, y: 1 }, null);
+				drawing.draw({ x: 4, y: 1 }, { x: 0, y: 1 });
+				await session.flush('exit');
+				expect(await storedPixelAt(drawing.documentId, 2, 1)).toEqual([255, 0, 0, 255]);
+				expect((await session.getSavedDocumentSnapshot(edited.documentId))?.frames).toHaveLength(2);
+
+				drawing.drawCancel();
+				await session.flush();
+				expect(await storedPixelAt(drawing.documentId, 2, 1)).toEqual([0, 0, 0, 0]);
+				expect(untouchedRead).not.toHaveBeenCalled();
+			} finally {
+				session.dispose();
+			}
+		});
+
+		it('retries a failed pixel read with fresh content from all pending tabs', async () => {
+			const { workspace, session } = await openSession({});
+			const first = workspace.activeTab;
+			const second = workspace.addTab();
+			try {
+				vi.spyOn(second.document, 'cel_pixels_at').mockImplementationOnce(() => {
+					throw new Error('pixel read failed');
+				});
+				await expect(session.flush()).rejects.toThrow('pixel read failed');
+				setPixel(second, 1, 0, BLUE);
+				await session.flush();
+
+				expect(await storedPixelAt(first.documentId, 0, 0)).toEqual([0, 0, 0, 0]);
+				expect(await storedPixelAt(second.documentId, 1, 0)).toEqual([0, 0, 255, 255]);
+			} finally {
+				session.dispose();
 			}
 		});
 

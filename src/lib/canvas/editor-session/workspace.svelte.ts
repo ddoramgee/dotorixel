@@ -10,6 +10,7 @@ import type { ToolType } from '../tool-registry';
 import { isValidToolType } from '../tool-registry';
 import { SharedState } from '../shared-state.svelte';
 import type {
+	WorkspaceSaveSource,
 	WorkspaceSnapshot,
 	TabSnapshot,
 	ReferenceLayerSnapshot
@@ -322,8 +323,23 @@ export class Workspace {
 	}
 
 	toSnapshot(): WorkspaceSnapshot {
+		return { ...this.#snapshotSettings(), tabs: this.tabs.map((tab) => tab.toSnapshot()) };
+	}
+
+	/** Consume immediately so the requested documents and settings reflect the same edit. */
+	toSaveSource(): WorkspaceSaveSource {
 		return {
-			tabs: this.tabs.map((tab): TabSnapshot => tab.toSnapshot()),
+			...this.#snapshotSettings(),
+			tabs: this.tabs.map((tab) => ({
+				id: tab.documentId,
+				viewport: tab.viewport,
+				toSnapshot: tab.toSnapshot
+			}))
+		};
+	}
+
+	#snapshotSettings(): Omit<WorkspaceSnapshot, 'tabs'> {
+		return {
 			activeTabIndex: this.activeIndex,
 			sharedState: {
 				activeTool: this.shared.activeTool,

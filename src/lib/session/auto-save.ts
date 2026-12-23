@@ -1,4 +1,4 @@
-import type { WorkspaceSnapshot } from '$lib/canvas/workspace-snapshot';
+import type { WorkspaceSaveSource } from '$lib/canvas/workspace-snapshot';
 import type { SessionPersistence } from './session-persistence';
 
 /**
@@ -11,7 +11,7 @@ import type { SessionPersistence } from './session-persistence';
  */
 export class AutoSave {
 	#persistence: SessionPersistence;
-	#getSnapshot: () => WorkspaceSnapshot;
+	#getSaveSource: () => WorkspaceSaveSource;
 	#debounceMs: number;
 	#dirty = false;
 	#dirtyDocIds = new Set<string>();
@@ -24,11 +24,11 @@ export class AutoSave {
 
 	constructor(
 		persistence: SessionPersistence,
-		getSnapshot: () => WorkspaceSnapshot,
+		getSaveSource: () => WorkspaceSaveSource,
 		debounceMs = 3000
 	) {
 		this.#persistence = persistence;
-		this.#getSnapshot = getSnapshot;
+		this.#getSaveSource = getSaveSource;
 		this.#debounceMs = debounceMs;
 	}
 
@@ -153,7 +153,7 @@ export class AutoSave {
 		for (const stroke of this.#liveStrokes.values()) stroke.wasSaved = true;
 		try {
 			await this.#persistence.save(
-				this.#getSnapshot(),
+				this.#getSaveSource(),
 				new Set([...dirtyDocIds, ...this.#liveStrokes.keys()])
 			);
 		} catch (error) {

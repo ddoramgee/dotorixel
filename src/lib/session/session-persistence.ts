@@ -1,4 +1,5 @@
 import type {
+	WorkspaceSaveSource,
 	WorkspaceSnapshot,
 	TabSnapshot,
 	LayerSnapshot,
@@ -172,10 +173,11 @@ export class SessionPersistence {
 	 * `dirtyDocIds`; an empty set writes the workspace record alone. Each
 	 * rewritten document gets a fresh `updatedAt`, so name only documents whose
 	 * content changed. Unsaved documents no longer open in any tab are deleted.
-	 * The records written are stored together or not at all.
+	 * The records written are stored together or not at all. Live tabs are
+	 * read synchronously before yielding, including during an exit flush.
 	 */
-	async save(snapshot: WorkspaceSnapshot, dirtyDocIds: ReadonlySet<string>): Promise<void> {
-		await this.#write(snapshot, (documentId) => dirtyDocIds.has(documentId));
+	async save(source: WorkspaceSaveSource, dirtyDocIds: ReadonlySet<string>): Promise<void> {
+		await this.#write(source, (documentId) => dirtyDocIds.has(documentId));
 	}
 
 	/**
@@ -187,7 +189,7 @@ export class SessionPersistence {
 	}
 
 	async #write(
-		snapshot: WorkspaceSnapshot,
+		source: WorkspaceSaveSource,
 		shouldWriteDocument: (documentId: string) => boolean
 	): Promise<void> {
 		const tabOrder: string[] = [];
@@ -196,10 +198,12 @@ export class SessionPersistence {
 		const references: Record<string, ReferenceImageRecord[]> = {};
 		const displayStates: Record<string, DisplayStateRecord[]> = {};
 
-		for (const tab of snapshot.tabs) {
-			tabOrder.push(tab.id);
+		for (const entry of source.tabs) {
+			const { id, viewport } = entry;
+			tabOrder.push(id);
 
-			if (shouldWriteDocument(tab.id)) {
+			if (shouldWriteDocument(id)) {
+				const tab = 'toSnapshot' in entry ? entry.toSnapshot() : entry;
 				documents.push({
 					schemaVersion: 7,
 					id: tab.id,
@@ -216,32 +220,32 @@ export class SessionPersistence {
 				});
 			}
 
-			viewports[tab.id] = { ...tab.viewport };
+			viewports[id] = { ...viewport };
 
-			const refs = snapshot.references?.[tab.id];
+			const refs = source.references?.[id];
 			if (refs && refs.length > 0) {
-				references[tab.id] = refs.map((r) => ({ ...r }));
+				references[id] = refs.map((r) => ({ ...r }));
 			}
 
-			const states = snapshot.displayStates?.[tab.id];
+			const states = source.displayStates?.[id];
 			if (states && states.length > 0) {
-				displayStates[tab.id] = states.map((s) => ({ ...s }));
+				displayStates[id] = states.map((s) => ({ ...s }));
 			}
 		}
 
 		const workspace: WorkspaceRecord = {
 			id: 'current',
 			tabOrder,
-			activeTabIndex: snapshot.activeTabIndex,
+			activeTabIndex: source.activeTabIndex,
 			sharedState: {
-				activeTool: snapshot.sharedState.activeTool,
-				foregroundColor: { ...snapshot.sharedState.foregroundColor },
-				backgroundColor: { ...snapshot.sharedState.backgroundColor },
-				recentColors: [...snapshot.sharedState.recentColors],
-				pixelPerfect: snapshot.sharedState.pixelPerfect,
-				selectionClipboard: copySelectionClipboard(snapshot.sharedState.selectionClipboard),
-				centerGuideAppearance: snapshot.sharedState.centerGuideAppearance && {
-					...snapshot.sharedState.centerGuideAppearance
+				activeTool: source.sharedState.activeTool,
+				foregroundColor: { ...source.sharedState.foregroundColor },
+				backgroundColor: { ...source.sharedState.backgroundColor },
+				recentColors: [...source.sharedState.recentColors],
+				pixelPerfect: source.sharedState.pixelPerfect,
+				selectionClipboard: copySelectionClipboard(source.sharedState.selectionClipboard),
+				centerGuideAppearance: source.sharedState.centerGuideAppearance && {
+					...source.sharedState.centerGuideAppearance
 				}
 			},
 			viewports,
