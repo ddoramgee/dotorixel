@@ -1479,13 +1479,14 @@ describe('Workspace — dirty notifications', () => {
 		expect(notifier.dirtyCalls).toEqual(['opened-doc']);
 	});
 
-	it('openSnapshot emits markDirty for the opened document id', () => {
+	it('openSnapshot marks only workspace state dirty, not the reopened document', () => {
 		const { workspace, notifier } = makeWorkspace();
 		notifier.reset();
 
 		workspace.openSnapshot(makeTabSnap({ id: 'opened-layered-doc', name: 'Opened' }));
 
-		expect(notifier.dirtyCalls).toEqual(['opened-layered-doc']);
+		expect(notifier.dirtyCalls).toEqual([]);
+		expect(notifier.workspaceDirtyCount).toBe(1);
 	});
 
 	it('closeTab emits notifyTabRemoved with the removed tab documentId', () => {

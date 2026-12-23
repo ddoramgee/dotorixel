@@ -76,9 +76,10 @@ function copySelectionClipboard(
  * by reference — mutating it is immediately visible everywhere.
  *
  * Auto-emits `DirtyNotifier` calls on tab lifecycle events (`addTab`,
- * `openDocument`, `closeTab`). Shared-setting setters (`setActiveTool`,
- * `setForegroundColor`, `setBackgroundColor`, `togglePixelPerfect`,
- * `swapColors`) emit `markWorkspaceDirty` only, so they never rewrite a
+ * `openDocument`, `openSnapshot`, `closeTab`); `openSnapshot` reopens an
+ * already-stored document, so it marks only the workspace dirty.
+ * Shared-setting setters (`setActiveTool`, `setForegroundColor`,
+ * `setBackgroundColor`, `togglePixelPerfect`, `swapColors`) emit `markWorkspaceDirty` only, so they never rewrite a
  * document record or refresh its modification time. Hydration from a saved
  * snapshot does NOT emit — restoring is not a user mutation.
  */
@@ -177,6 +178,13 @@ export class Workspace {
 		return tab;
 	}
 
+	/**
+	 * Opens a tab from a snapshot of an already-persisted document record (the
+	 * My Works reopen path). Only the workspace record changes — tab order and the
+	 * reset viewport — so the document record is not rewritten and its
+	 * `updatedAt` / saved-list position stay as they were. Content that has no
+	 * stored record yet must go through `addTab` / `openDocument` instead.
+	 */
 	openSnapshot(tabSnap: TabSnapshot): TabState {
 		this.#stopOutgoingPlayback(this.tabs.length);
 		const tab = this.createTab({
@@ -188,7 +196,7 @@ export class Workspace {
 		});
 		this.tabs.push(tab);
 		this.activeIndex = this.tabs.length - 1;
-		this.#notifier.markDirty(tab.documentId);
+		this.#notifier.markWorkspaceDirty();
 		return tab;
 	}
 

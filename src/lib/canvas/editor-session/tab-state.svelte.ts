@@ -1095,6 +1095,11 @@ export class TabState {
 		this.#tabViewport.zoomFit(maxZoom);
 	};
 
+	/** Layout-driven `zoomFit` for a tab the editor is showing for the first time; see `TabViewport.fitToLayout`. */
+	fitToLayout = (maxZoom: number = Infinity): void => {
+		this.#tabViewport.fitToLayout(maxZoom);
+	};
+
 	toggleGrid = (): void => {
 		this.#tabViewport.toggleGrid();
 	};

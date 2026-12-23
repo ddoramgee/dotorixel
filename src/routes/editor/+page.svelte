@@ -126,7 +126,7 @@
 		tab.setViewportSize({ width, height });
 		if (!fittedTabs.has(tab)) {
 			fittedTabs.add(tab);
-			tab.zoomFit(1.0);
+			tab.fitToLayout(1.0);
 		}
 		if (width > 0 && height > 0) {
 			workspace.references.refitAll(tab.documentId, { width, height });
