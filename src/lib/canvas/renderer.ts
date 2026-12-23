@@ -4,6 +4,13 @@ import {
 	referenceLayerUnderlayDocumentRect,
 	type ReferenceLayerUnderlay
 } from './reference-layer-underlay';
+import {
+	CENTER_GUIDE_DASH,
+	CENTER_GUIDE_OPACITY,
+	DEFAULT_CENTER_GUIDE_APPEARANCE,
+	centerGuideSegments,
+	type CenterGuideAppearance
+} from './center-guides';
 import type { OnionSkinGhostKind, OnionSkinGhostRead } from './editor-session/onion-skin';
 
 /**
@@ -272,10 +279,40 @@ function renderGrid(
 	ctx.stroke();
 }
 
+function renderCenterGuides(
+	ctx: CanvasRenderingContext2D,
+	canvas: RenderableCanvas,
+	viewport: ViewportData,
+	appearance: CenterGuideAppearance
+): void {
+	if (!viewport.showCenterGuides) return;
+
+	const scaledPixel = effectivePixelSize(viewport);
+	const segments = centerGuideSegments(
+		viewport.centerGuideAxes,
+		canvas.width * scaledPixel,
+		canvas.height * scaledPixel
+	);
+
+	ctx.save();
+	ctx.globalAlpha = CENTER_GUIDE_OPACITY;
+	ctx.strokeStyle = appearance.color;
+	ctx.lineWidth = 1;
+	ctx.setLineDash(appearance.lineStyle === 'dashed' ? [...CENTER_GUIDE_DASH] : []);
+	// One path for both axes, so their crossing is not composited twice.
+	ctx.beginPath();
+	for (const { x1, y1, x2, y2 } of segments) {
+		ctx.moveTo(x1, y1);
+		ctx.lineTo(x2, y2);
+	}
+	ctx.stroke();
+	ctx.restore();
+}
+
 /**
  * Renders one full frame of the canvas viewport onto `ctx`, in draw order:
  * checkerboard → Reference underlay (if given) → Onion Skin ghosts (farthest
- * first, nearest last) → pixel composite → grid. Ghosts and composite blit
+ * first, nearest last) → pixel composite → grid → center guides. Ghosts and composite blit
  * nearest-neighbor at the viewport's effective pixel size; an empty ghost
  * list draws nothing extra.
  */
@@ -285,7 +322,8 @@ export function renderPixelCanvas(
 	viewport: ViewportData,
 	viewportSize: ViewportSize,
 	referenceLayerUnderlay?: ReferenceLayerUnderlay,
-	onionSkinGhosts: readonly OnionSkinGhostRead[] = []
+	onionSkinGhosts: readonly OnionSkinGhostRead[] = [],
+	centerGuideAppearance: CenterGuideAppearance = DEFAULT_CENTER_GUIDE_APPEARANCE
 ): void {
 	ctx.clearRect(0, 0, viewportSize.width, viewportSize.height);
 
@@ -300,5 +338,6 @@ export function renderPixelCanvas(
 	renderOnionSkinGhosts(ctx, canvas, onionSkinGhosts, viewport);
 	renderPixels(ctx, canvas, viewport);
 	renderGrid(ctx, canvas, viewport);
+	renderCenterGuides(ctx, canvas, viewport, centerGuideAppearance);
 	ctx.restore();
 }

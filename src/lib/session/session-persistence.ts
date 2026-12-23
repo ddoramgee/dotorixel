@@ -2,8 +2,15 @@ import type {
 	WorkspaceSnapshot,
 	TabSnapshot,
 	LayerSnapshot,
-	ReferenceLayerSnapshot
+	ReferenceLayerSnapshot,
+	SharedStateSnapshot
 } from '$lib/canvas/workspace-snapshot';
+import {
+	DEFAULT_CENTER_GUIDE_AXES,
+	centerGuideAppearanceFromStored,
+	centerGuideAxesFromStored
+} from '$lib/canvas/center-guides';
+import type { ViewportData } from '$lib/canvas/viewport';
 import type { ReferenceImage } from '$lib/reference-images/reference-image-types';
 import type { ReferenceWindowState } from '$lib/reference-images/reference-window-state-types';
 import { decodeReferenceBlob } from '$lib/reference-images/decode-reference-blob';
@@ -16,18 +23,31 @@ import type {
 	ReferenceImageRecord,
 	SavedDocumentSummary,
 	SelectionClipboardRecord,
-	SharedStateRecord
+	SharedStateRecord,
+	ViewportRecord
 } from './session-storage-types';
 
-const DEFAULT_VIEWPORT = {
+const DEFAULT_VIEWPORT: ViewportData = {
 	pixelSize: 32,
 	zoom: 1.0,
 	panX: 0,
 	panY: 0,
 	showGrid: true,
 	gridColor: '#cccccc',
-	showOnionSkin: false
-} as const;
+	showOnionSkin: false,
+	showCenterGuides: false,
+	centerGuideAxes: DEFAULT_CENTER_GUIDE_AXES
+};
+
+/** Hydrates a viewport record, defaulting the fields that older records lack. */
+function hydrateViewport(record: ViewportRecord): ViewportData {
+	return {
+		...record,
+		showOnionSkin: record.showOnionSkin ?? DEFAULT_VIEWPORT.showOnionSkin,
+		showCenterGuides: record.showCenterGuides ?? DEFAULT_VIEWPORT.showCenterGuides,
+		centerGuideAxes: centerGuideAxesFromStored(record.centerGuideAxes)
+	};
+}
 
 function isReferenceLayer(layer: LayerSnapshot): layer is ReferenceLayerSnapshot {
 	return 'kind' in layer && layer.kind === 'reference';
@@ -77,14 +97,15 @@ function copySelectionClipboard(
 		: null;
 }
 
-function copySharedState(sharedState: SharedStateRecord): SharedStateRecord {
+function hydrateSharedState(sharedState: SharedStateRecord): SharedStateSnapshot {
 	return {
 		activeTool: sharedState.activeTool,
 		foregroundColor: { ...sharedState.foregroundColor },
 		backgroundColor: { ...sharedState.backgroundColor },
 		recentColors: [...sharedState.recentColors],
 		pixelPerfect: sharedState.pixelPerfect,
-		selectionClipboard: copySelectionClipboard(sharedState.selectionClipboard)
+		selectionClipboard: copySelectionClipboard(sharedState.selectionClipboard),
+		centerGuideAppearance: centerGuideAppearanceFromStored(sharedState.centerGuideAppearance)
 	};
 }
 
@@ -222,7 +243,10 @@ export class SessionPersistence {
 				backgroundColor: { ...snapshot.sharedState.backgroundColor },
 				recentColors: [...snapshot.sharedState.recentColors],
 				pixelPerfect: snapshot.sharedState.pixelPerfect,
-				selectionClipboard: copySelectionClipboard(snapshot.sharedState.selectionClipboard)
+				selectionClipboard: copySelectionClipboard(snapshot.sharedState.selectionClipboard),
+				centerGuideAppearance: snapshot.sharedState.centerGuideAppearance && {
+					...snapshot.sharedState.centerGuideAppearance
+				}
 			},
 			viewports,
 			references,
@@ -277,9 +301,7 @@ export class SessionPersistence {
 				const doc = await this.#storage.getDocument(docId);
 				if (!doc) return null;
 
-				const record = ws.viewports[docId] ?? DEFAULT_VIEWPORT;
-				// A viewport record written before the onion-skin flag existed reads as off.
-				const viewport = { ...record, showOnionSkin: record.showOnionSkin ?? false };
+				const viewport = hydrateViewport(ws.viewports[docId] ?? DEFAULT_VIEWPORT);
 
 				tabs.push(await recordToTabSnapshot(doc, viewport));
 			}
@@ -303,7 +325,7 @@ export class SessionPersistence {
 			return {
 				tabs,
 				activeTabIndex: Math.min(ws.activeTabIndex, tabs.length - 1),
-				sharedState: copySharedState(ws.sharedState),
+				sharedState: hydrateSharedState(ws.sharedState),
 				references,
 				displayStates
 			};

@@ -11,6 +11,7 @@ function createHost(overrides?: Partial<KeyboardInputHost>): KeyboardInputHost {
 		undo: vi.fn(),
 		redo: vi.fn(),
 		toggleGrid: vi.fn(),
+		toggleCenterGuides: vi.fn(),
 		swapColors: vi.fn(),
 		clearMarqueeOrFloating: vi.fn(),
 		clearMarqueePixels: vi.fn(),
@@ -590,6 +591,39 @@ describe('grid toggle (G key)', () => {
 		const kb = createKeyboardInput(host);
 		kb.handleKeyDown(keyDown('KeyG', { shiftKey: true }));
 		expect(host.toggleGrid).not.toHaveBeenCalled();
+	});
+});
+
+// ── Center guides toggle (Shift+G) ──────────────────────────
+
+describe('center guides toggle (Shift+G)', () => {
+	it('toggles the guides and leaves the grid alone', () => {
+		const host = createHost();
+		const kb = createKeyboardInput(host);
+		kb.handleKeyDown(keyDown('KeyG', { shiftKey: true }));
+		expect(host.toggleCenterGuides).toHaveBeenCalledOnce();
+		expect(host.toggleGrid).not.toHaveBeenCalled();
+	});
+
+	it('ignores repeat events', () => {
+		const host = createHost();
+		const kb = createKeyboardInput(host);
+		kb.handleKeyDown(keyDown('KeyG', { shiftKey: true, repeat: true }));
+		expect(host.toggleCenterGuides).not.toHaveBeenCalled();
+	});
+
+	it('is ignored while drawing, when Shift constrains the stroke', () => {
+		const host = createHost({ isDrawing: vi.fn(() => true) });
+		const kb = createKeyboardInput(host);
+		kb.handleKeyDown(keyDown('KeyG', { shiftKey: true }));
+		expect(host.toggleCenterGuides).not.toHaveBeenCalled();
+	});
+
+	it.each(['ctrlKey', 'metaKey', 'altKey'] as const)('ignores Shift+G combined with %s', (modifier) => {
+		const host = createHost();
+		const kb = createKeyboardInput(host);
+		kb.handleKeyDown(keyDown('KeyG', { shiftKey: true, [modifier]: true }));
+		expect(host.toggleCenterGuides).not.toHaveBeenCalled();
 	});
 });
 

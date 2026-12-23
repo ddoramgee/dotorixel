@@ -320,7 +320,9 @@ describe('SessionPersistence', () => {
 			timelinePanelCollapsed: true,
 			viewport: {
 				pixelSize: 32, zoom: 1.0, panX: 0, panY: 0,
-				showGrid: true, gridColor: '#cccccc', showOnionSkin: false
+				showGrid: true, gridColor: '#cccccc', showOnionSkin: false,
+				showCenterGuides: false,
+				centerGuideAxes: 'both'
 			}
 		};
 
@@ -400,7 +402,9 @@ describe('SessionPersistence', () => {
 				panY: 0,
 				showGrid: true,
 				gridColor: '#cccccc',
-				showOnionSkin: false
+				showOnionSkin: false,
+				showCenterGuides: false,
+				centerGuideAxes: 'both'
 			}
 		};
 
@@ -715,14 +719,18 @@ describe('SessionPersistence', () => {
 				id: 'doc-1',
 				viewport: {
 					pixelSize: 32, zoom: 3.0, panX: 100, panY: 0,
-					showGrid: false, gridColor: '#ECE5D9', showOnionSkin: false
+					showGrid: false, gridColor: '#ECE5D9', showOnionSkin: false,
+					showCenterGuides: false,
+					centerGuideAxes: 'both'
 				}
 			}),
 			makeTab({
 				id: 'doc-2',
 				viewport: {
 					pixelSize: 32, zoom: 0.5, panX: 0, panY: -50,
-					showGrid: true, gridColor: '#aaaaaa', showOnionSkin: false
+					showGrid: true, gridColor: '#aaaaaa', showOnionSkin: false,
+					showCenterGuides: false,
+					centerGuideAxes: 'both'
 				}
 			})
 		]);
@@ -745,7 +753,9 @@ describe('SessionPersistence', () => {
 				id: 'doc-1',
 				viewport: {
 					pixelSize: 32, zoom: 1.0, panX: 0, panY: 0,
-					showGrid: true, gridColor: '#cccccc', showOnionSkin: true
+					showGrid: true, gridColor: '#cccccc', showOnionSkin: true,
+					showCenterGuides: false,
+					centerGuideAxes: 'both'
 				}
 			})
 		]);
@@ -774,7 +784,9 @@ describe('SessionPersistence', () => {
 				id: 'doc-1',
 				viewport: {
 					pixelSize: 32, zoom: 1.0, panX: 0, panY: 0,
-					showGrid: true, gridColor: '#cccccc', showOnionSkin: true
+					showGrid: true, gridColor: '#cccccc', showOnionSkin: true,
+					showCenterGuides: false,
+					centerGuideAxes: 'both'
 				}
 			})
 		]);
@@ -784,6 +796,42 @@ describe('SessionPersistence', () => {
 		const saved = await persistence.getSavedDocumentSnapshot('doc-1');
 
 		expect(saved!.viewport.showOnionSkin).toBe(false);
+	});
+
+	it('reads a workspace written before center guides existed as off, both axes, default style', async () => {
+		await persistence.saveAll(makeSnapshot({}, [makeTab({ id: 'doc-1' })]));
+		const ws = (await storage.getWorkspace())!;
+		delete ws.viewports['doc-1'].showCenterGuides;
+		delete ws.viewports['doc-1'].centerGuideAxes;
+		delete ws.sharedState.centerGuideAppearance;
+		await storage.putWorkspace(ws);
+
+		const restored = await persistence.restore();
+
+		expect(restored!.tabs[0].viewport).toMatchObject({
+			showCenterGuides: false,
+			centerGuideAxes: 'both'
+		});
+		expect(restored!.sharedState.centerGuideAppearance).toEqual({
+			lineStyle: 'solid',
+			color: '#008FA6'
+		});
+	});
+
+	it('replaces unrecognized stored center guide values with defaults', async () => {
+		await persistence.saveAll(makeSnapshot({}, [makeTab({ id: 'doc-1' })]));
+		const ws = (await storage.getWorkspace())!;
+		ws.viewports['doc-1'].centerGuideAxes = 'diagonal';
+		ws.sharedState.centerGuideAppearance = { lineStyle: 'contrast', color: 'teal' };
+		await storage.putWorkspace(ws);
+
+		const restored = await persistence.restore();
+
+		expect(restored!.tabs[0].viewport.centerGuideAxes).toBe('both');
+		expect(restored!.sharedState.centerGuideAppearance).toEqual({
+			lineStyle: 'solid',
+			color: '#008FA6'
+		});
 	});
 
 	it('excludes closed tab from save and restore', async () => {

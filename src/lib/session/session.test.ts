@@ -141,6 +141,78 @@ describe('openSession', () => {
 			}
 		});
 
+		it('restores center guides after guide-only edits, keeping modification times and list order', async () => {
+			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			try {
+				workspace.tabs[0].showCenterGuideAxes('vertical');
+				workspace.tabs[1].showCenterGuideAxes('horizontal');
+				workspace.tabs[1].toggleCenterGuides();
+				workspace.setCenterGuideLineStyle('dashed');
+				workspace.setCenterGuideColor('#112233');
+				await session.flush();
+
+				expect(await savedListOrder(session)).toEqual([
+					{ id: newerId, updatedAt: NEWER_SAVE_TIME.getTime() },
+					{ id: olderId, updatedAt: OLDER_SAVE_TIME.getTime() }
+				]);
+			} finally {
+				session.dispose();
+			}
+
+			const { workspace: restored, session: restoredSession } = await openSession({});
+			try {
+				expect(restored.tabs[0].viewport).toMatchObject({
+					showCenterGuides: true,
+					centerGuideAxes: 'vertical'
+				});
+				expect(restored.tabs[1].viewport).toMatchObject({
+					showCenterGuides: false,
+					centerGuideAxes: 'horizontal'
+				});
+				expect(restored.shared.centerGuideAppearance).toEqual({
+					lineStyle: 'dashed',
+					color: '#112233'
+				});
+			} finally {
+				restoredSession.dispose();
+			}
+		});
+
+		it('refreshes only the drawn document when a brush edit and guide edits share a save cycle', async () => {
+			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			try {
+				workspace.tabs[1].toggleCenterGuides();
+				workspace.setCenterGuideColor('#112233');
+				setPixel(workspace.tabs[0], 5, 5, PICKED_FOREGROUND);
+				await session.flush();
+
+				expect(await savedListOrder(session)).toEqual([
+					{ id: olderId, updatedAt: EDIT_TIME.getTime() },
+					{ id: newerId, updatedAt: NEWER_SAVE_TIME.getTime() }
+				]);
+			} finally {
+				session.dispose();
+			}
+		});
+
+		it('reopens a saved work with guides off on both axes, keeping the shared style and color', async () => {
+			const { workspace, session, olderId } = await openWithTwoSavedDocuments();
+			try {
+				workspace.activeTab.showCenterGuideAxes('vertical');
+				workspace.setCenterGuideColor('#112233');
+
+				const reopened = await reopenOlderFromSavedWorks(workspace, session, olderId);
+
+				expect(reopened.viewport).toMatchObject({
+					showCenterGuides: false,
+					centerGuideAxes: 'both'
+				});
+				expect(workspace.shared.centerGuideAppearance.color).toBe('#112233');
+			} finally {
+				session.dispose();
+			}
+		});
+
 		it('keeps a drawing and settings changed in the same save cycle, and refreshes only the drawn document', async () => {
 			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
 			const drawColor: Color = { r: 255, g: 0, b: 0, a: 255 };
@@ -466,7 +538,9 @@ describe('openSession', () => {
 		setPixel(workspace.activeTab, 0, 0, { r: 255, g: 0, b: 0, a: 255 });
 		workspace.activeTab.setViewport({
 			pixelSize: 32, zoom: 3.0, panX: 100, panY: -50,
-			showGrid: false, gridColor: '#ECE5D9', showOnionSkin: false
+			showGrid: false, gridColor: '#ECE5D9', showOnionSkin: false,
+			showCenterGuides: false,
+			centerGuideAxes: 'both'
 		} satisfies ViewportData);
 		session.markDirty(workspace.activeTab.documentId);
 

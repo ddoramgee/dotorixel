@@ -66,6 +66,7 @@ Feature implementation status across Core (Rust), Web (SvelteKit + Canvas2D), an
 | Multi-layer composite | ✅ | ✅ | ✅ | Visible Pixel Layers blend bottom-to-top; Reference renders separately below them. Frame-addressed reads (for playback, onion skinning, export) exist on all three; both shells display the Active Frame |
 | Checkerboard transparency | — | ✅ | ✅ | |
 | Grid overlay + toggle | — | ✅ | ✅ | Auto-hidden below 4px |
+| Center guides | — | ✅ | ⬜ | Web supports per-tab visibility and axes, shared style and color, Shift+G and touch controls. Guides stay out of exports. |
 
 ## Export
 

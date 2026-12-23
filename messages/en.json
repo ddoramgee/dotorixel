@@ -196,5 +196,24 @@
 	"aria_play": "Play",
 	"aria_pause": "Pause",
 	"aria_toggleLoop": "Loop",
-	"aria_toggleOnionSkin": "Onion skin"
+	"aria_toggleOnionSkin": "Onion skin",
+
+	"label_displaySettings": "Display settings",
+	"display_currentTab": "Current tab",
+	"label_centerGuides": "Center guides",
+	"action_toggleCenterGuides": "Toggle Center Guides",
+	"label_showCenterGuides": "Show guides",
+	"label_centerGuideAxes": "Center guide axes",
+	"centerGuideAxes_both": "Both axes",
+	"centerGuideAxes_vertical": "Vertical",
+	"centerGuideAxes_horizontal": "Horizontal",
+	"display_allTabsLine": "Guide line in all tabs",
+	"label_centerGuideLineStyle": "Line style",
+	"centerGuideLineStyle_solid": "Solid",
+	"centerGuideLineStyle_dashed": "Dashed",
+	"label_centerGuideColor": "Line color",
+	"aria_centerGuideColorHex": "Line color hex code",
+	"hint_centerGuideColorInvalid": "Enter a six-digit color code, such as #008FA6",
+	"action_restoreDefaults": "Restore defaults",
+	"action_centerGuideSettings": "Guide settings"
 }

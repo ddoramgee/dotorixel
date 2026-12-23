@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Download, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Trash2 } from 'lucide-svelte';
+	import { Download, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, SlidersHorizontal, Trash2 } from 'lucide-svelte';
 	import * as m from '$lib/paraglide/messages';
 	import type { ResizeAnchor } from '$lib/canvas/canvas-model';
 	import CanvasSizeControl from './CanvasSizeControl.svelte';
@@ -8,11 +8,14 @@
 		canvasWidth: number;
 		canvasHeight: number;
 		showGrid: boolean;
+		showCenterGuides: boolean;
 		resizeAnchor: ResizeAnchor;
 		onResize: (width: number, height: number) => void;
 		onExport: () => void;
 		onClear: () => void;
 		onGridToggle: () => void;
+		onCenterGuidesToggle: () => void;
+		onOpenDisplaySettings: () => void;
 		onAnchorChange: (anchor: ResizeAnchor) => void;
 		onFlipCanvasHorizontal: () => void;
 		onFlipCanvasVertical: () => void;
@@ -24,11 +27,14 @@
 		canvasWidth,
 		canvasHeight,
 		showGrid,
+		showCenterGuides,
 		resizeAnchor,
 		onResize,
 		onExport,
 		onClear,
 		onGridToggle,
+		onCenterGuidesToggle,
+		onOpenDisplaySettings,
 		onAnchorChange,
 		onFlipCanvasHorizontal,
 		onFlipCanvasVertical,
@@ -101,6 +107,23 @@
 				<span class="toggle-thumb"></span>
 			</button>
 		</div>
+		<div class="toggle-row">
+			<span class="toggle-label">{m.label_centerGuides()}</span>
+			<button
+				class="toggle-switch"
+				class:active={showCenterGuides}
+				onclick={onCenterGuidesToggle}
+				role="switch"
+				aria-checked={showCenterGuides}
+				aria-label={m.label_centerGuides()}
+			>
+				<span class="toggle-thumb"></span>
+			</button>
+		</div>
+		<button class="action-btn outline" onclick={onOpenDisplaySettings}>
+			<SlidersHorizontal size={18} aria-hidden={true} />
+			<span>{m.action_centerGuideSettings()}</span>
+		</button>
 	</section>
 </div>
 
@@ -187,6 +210,13 @@
 		cursor: pointer;
 		padding: 2px;
 		transition: background 0.15s;
+	}
+
+	.toggle-switch::after {
+		--hit-area-overflow: calc((26px - var(--ds-touch-target-min)) / 2);
+		content: '';
+		position: absolute;
+		inset: var(--hit-area-overflow) 0;
 	}
 
 	.toggle-switch.active {

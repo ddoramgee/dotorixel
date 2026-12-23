@@ -7,10 +7,14 @@
 	interface Props {
 		open: boolean;
 		onclose: () => void;
+		/** Accessible name of the dialog. */
+		label?: string;
+		/** Set to `false` when the content behind the sheet must stay readable. */
+		isBackdropDimmed?: boolean;
 		children: Snippet;
 	}
 
-	let { open, onclose, children }: Props = $props();
+	let { open, onclose, label, isBackdropDimmed = true, children }: Props = $props();
 
 	const VELOCITY_THRESHOLD = 0.4;
 	const CLOSE_THRESHOLD = 0.25;
@@ -158,6 +162,7 @@
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="bottom-sheet-overlay"
+		class:dimmed={isBackdropDimmed}
 		style:opacity={overlayOpacity}
 		style:transition={OVERLAY_TRANSITION}
 		onmousedown={onclose}
@@ -173,6 +178,7 @@
 		onpointerdown={handlePointerDown}
 		role="dialog"
 		aria-modal="true"
+		aria-label={label}
 		tabindex="-1"
 	>
 		{@render children()}
@@ -183,8 +189,11 @@
 	.bottom-sheet-overlay {
 		position: fixed;
 		inset: 0;
-		background: rgba(0, 0, 0, 0.4);
 		z-index: 200;
+	}
+
+	.bottom-sheet-overlay.dimmed {
+		background: rgba(0, 0, 0, 0.4);
 	}
 
 	.bottom-sheet-content {

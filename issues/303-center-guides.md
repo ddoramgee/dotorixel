@@ -1,6 +1,6 @@
 ---
 title: Center guides and shared display settings
-status: needs-triage
+status: done
 created: 2026-12-23
 ---
 
@@ -76,3 +76,27 @@ press on pointer cancellation or drag away. Verify the next tap still works.
 - Exclude snapping, arbitrary movable guides, mirrored strokes, animated guides,
   configurable thickness and configurable opacity. No changes to grid persistence
   or unrelated save behavior.
+
+## Results
+
+| File | Description |
+| --- | --- |
+| `src/lib/canvas/center-guides.ts`, `renderer.ts` | Draw one or both axes over the artwork, independently of the grid. |
+| `src/lib/ui-editor/TopBar.svelte`, `AppBar.svelte` | Desktop split button and mobile tap or hold, with a Settings route for touch. |
+| `src/lib/ui-editor/guide-settings-keys.ts` | Protect artwork while operating the desktop popover or mobile sheet. |
+| `src/lib/session/session-persistence.ts` | Restore per-tab axes and visibility and shared appearance from the workspace. |
+| `e2e/editor/center-guides.test.ts`, `guide-settings-keyboard.test.ts` | Check gestures, rendering, saving, export and keyboard interaction. |
+
+### Key Decisions
+
+Separate the visibility toggle from settings so artists can check alignment
+without interrupting drawing. The open arrow uses the pressed background.
+Guide changes alone preserve modification times and document history.
+
+### Notes
+
+Local verification on 2026-12-23 passed 1,733 unit and component tests,
+158 Chromium E2E tests and type checking. The keyboard regression suite
+went from 14 failures to all 23 passing. Physical devices with external
+keyboards and screen readers remain unverified. A small screen can obscure
+the horizontal guide behind the sheet on first open. Native Apple is out of scope.

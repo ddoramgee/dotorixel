@@ -9,11 +9,14 @@ function renderSettings(props: Record<string, unknown> = {}) {
 		canvasWidth: 32,
 		canvasHeight: 32,
 		showGrid: true,
+		showCenterGuides: false,
 		resizeAnchor: 'top-left' as const,
 		onResize: vi.fn(),
 		onExport: vi.fn(),
 		onClear: vi.fn(),
 		onGridToggle: vi.fn(),
+		onCenterGuidesToggle: vi.fn(),
+		onOpenDisplaySettings: vi.fn(),
 		onAnchorChange: vi.fn(),
 		onFlipCanvasHorizontal: vi.fn(),
 		onFlipCanvasVertical: vi.fn(),
@@ -28,6 +31,21 @@ function renderSettings(props: Record<string, unknown> = {}) {
 afterEach(() => {
 	overwriteGetLocale(() => 'en');
 	cleanup();
+});
+
+describe('SettingsContent — center guides', () => {
+	it('toggles visibility in place and opens the detailed settings separately', async () => {
+		const { onCenterGuidesToggle, onOpenDisplaySettings } = renderSettings({ showCenterGuides: true });
+		const visibility = screen.getByRole('switch', { name: 'Center guides' });
+		expect(visibility.getAttribute('aria-checked')).toBe('true');
+
+		await fireEvent.click(visibility);
+		expect(onCenterGuidesToggle).toHaveBeenCalledOnce();
+		expect(onOpenDisplaySettings).not.toHaveBeenCalled();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Guide settings' }));
+		expect(onOpenDisplaySettings).toHaveBeenCalledOnce();
+	});
 });
 
 describe('SettingsContent — Transform group', () => {

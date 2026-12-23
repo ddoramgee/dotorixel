@@ -1,6 +1,11 @@
 import type { Color } from '../color';
 import type { Document, ResizeAnchor, SelectionClipboardData } from '../canvas-model';
 import type { ViewportData } from '../viewport';
+import {
+	DEFAULT_CENTER_GUIDE_APPEARANCE,
+	type CenterGuideAppearance,
+	type CenterGuideLineStyle
+} from '../center-guides';
 import type { ToolType } from '../tool-registry';
 import { isValidToolType } from '../tool-registry';
 import { SharedState } from '../shared-state.svelte';
@@ -255,6 +260,25 @@ export class Workspace {
 		this.#notifier.markWorkspaceDirty();
 	}
 
+	setCenterGuideLineStyle(lineStyle: CenterGuideLineStyle): void {
+		this.#setCenterGuideAppearance({ ...this.shared.centerGuideAppearance, lineStyle });
+	}
+
+	/** Sets the guide color of every tab. `color` must be uppercase `#RRGGBB`. */
+	setCenterGuideColor(color: string): void {
+		this.#setCenterGuideAppearance({ ...this.shared.centerGuideAppearance, color });
+	}
+
+	/** Restores the default guide style and color, leaving each tab's visibility and axes alone. */
+	resetCenterGuideAppearance(): void {
+		this.#setCenterGuideAppearance(DEFAULT_CENTER_GUIDE_APPEARANCE);
+	}
+
+	#setCenterGuideAppearance(appearance: CenterGuideAppearance): void {
+		this.shared.centerGuideAppearance = appearance;
+		this.#notifier.markWorkspaceDirty();
+	}
+
 	swapColors(): void {
 		const temp = this.shared.foregroundColor;
 		this.shared.foregroundColor = this.shared.backgroundColor;
@@ -307,7 +331,8 @@ export class Workspace {
 				backgroundColor: { ...this.shared.backgroundColor },
 				recentColors: [...this.shared.recentColors],
 				pixelPerfect: this.shared.pixelPerfect,
-				selectionClipboard: copySelectionClipboard(this.shared.selectionClipboard)
+				selectionClipboard: copySelectionClipboard(this.shared.selectionClipboard),
+				centerGuideAppearance: { ...this.shared.centerGuideAppearance }
 			},
 			references: this.references.toSnapshot(),
 			displayStates: this.references.windowStatesSnapshot()
@@ -321,6 +346,8 @@ export class Workspace {
 		this.shared.backgroundColor = { ...snapshot.sharedState.backgroundColor };
 		this.shared.recentColors = [...snapshot.sharedState.recentColors];
 		this.shared.pixelPerfect = snapshot.sharedState.pixelPerfect ?? true;
+		this.shared.centerGuideAppearance =
+			snapshot.sharedState.centerGuideAppearance ?? DEFAULT_CENTER_GUIDE_APPEARANCE;
 		this.shared.selectionClipboard = copySelectionClipboard(
 			snapshot.sharedState.selectionClipboard
 		);

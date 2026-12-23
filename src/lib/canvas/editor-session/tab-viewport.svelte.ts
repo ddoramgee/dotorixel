@@ -1,5 +1,6 @@
 import type { ViewportData, ViewportOps, ViewportSize } from '../viewport';
 import { navigationBounds, type CanvasDimensions, type NavigationBounds } from '../navigation-bounds';
+import type { CenterGuideAxes } from '../center-guides';
 import type { DirtyNotifier } from './dirty-notifier';
 
 export interface TabViewportDeps {
@@ -20,7 +21,7 @@ export interface TabViewportDeps {
  * canvas dimensions and active-Reference footprint, so the canvas can never be
  * panned or zoomed entirely out of reach. Reads canvas dimensions and footprint
  * through injected reactive getters, and emits `markDirty(documentId)` on every
- * persisted viewport change the user makes.
+ * persisted viewport change the user makes, except to the center guides.
  *
  * The viewport adopted at construction is taken as-is (a restored snapshot is
  * not re-clamped); it self-corrects on the first `reclamp` — e.g. the initial
@@ -28,7 +29,9 @@ export interface TabViewportDeps {
  * a `setViewportSize` measurement triggers and the `fitToLayout` applied when a
  * tab is first shown — are not edits: they persist through
  * `markWorkspaceDirty()` (the viewport lives in the workspace record), so
- * merely showing or reopening a tab never rewrites its document record.
+ * merely showing or reopening a tab never rewrites its document record. Center
+ * guide changes persist the same way: they are a viewing aid, so they must not
+ * refresh the document's modification time.
  * `setViewportSize` tracks DOM-measurement layout state that
  * `TabState.toSnapshot()` does not serialize, so it marks anything dirty only
  * when the re-clamp it triggers actually relocates pan.
@@ -59,7 +62,7 @@ export class TabViewport {
 
 	setViewportSize(size: ViewportSize): void {
 		this.viewportSize = size;
-		this.#reclampThen((vd) => this.#commitLayoutAdjustment(vd));
+		this.#reclampThen((vd) => this.#commitToWorkspace(vd));
 	}
 
 	zoomIn(): void {
@@ -86,7 +89,7 @@ export class TabViewport {
 	 * workspace record without marking the document dirty.
 	 */
 	fitToLayout(maxZoom: number = Infinity): void {
-		this.#commitLayoutAdjustment(this.#clampToNavigationBounds(this.#fittedViewport(maxZoom)));
+		this.#commitToWorkspace(this.#clampToNavigationBounds(this.#fittedViewport(maxZoom)));
 	}
 
 	toggleGrid(): void {
@@ -95,6 +98,18 @@ export class TabViewport {
 
 	toggleOnionSkin(): void {
 		this.apply({ ...this.viewport, showOnionSkin: !this.viewport.showOnionSkin });
+	}
+
+	toggleCenterGuides(): void {
+		this.#commitToWorkspace({
+			...this.viewport,
+			showCenterGuides: !this.viewport.showCenterGuides
+		});
+	}
+
+	/** Chooses which guides to draw and shows them if they were off. */
+	showCenterGuideAxes(centerGuideAxes: CenterGuideAxes): void {
+		this.#commitToWorkspace({ ...this.viewport, showCenterGuides: true, centerGuideAxes });
 	}
 
 	/**
@@ -144,7 +159,7 @@ export class TabViewport {
 		this.#notifier.markDirty(this.#documentId);
 	}
 
-	#commitLayoutAdjustment(vd: ViewportData): void {
+	#commitToWorkspace(vd: ViewportData): void {
 		this.viewport = vd;
 		this.#notifier.markWorkspaceDirty();
 	}

@@ -20,6 +20,7 @@ import {
 } from '../wasm-backend';
 import { isBlankCanvas } from '../blank-detection';
 import type { ViewportData, ViewportSize } from '../viewport';
+import type { CenterGuideAxes } from '../center-guides';
 import type { NavigationBounds } from '../navigation-bounds';
 import { addRecentColor } from '../color';
 import type { SharedState } from '../shared-state.svelte';
@@ -1103,6 +1104,15 @@ export class TabState {
 
 	toggleOnionSkin = (): void => {
 		this.#tabViewport.toggleOnionSkin();
+	};
+
+	toggleCenterGuides = (): void => {
+		this.#tabViewport.toggleCenterGuides();
+	};
+
+	/** Chooses which center guides to draw and shows them if they were off. */
+	showCenterGuideAxes = (axes: CenterGuideAxes): void => {
+		this.#tabViewport.showCenterGuideAxes(axes);
 	};
 
 	resize = (newWidth: number, newHeight: number): void => {

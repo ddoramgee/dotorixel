@@ -4,12 +4,17 @@
 		Plus,
 		Maximize2,
 		Grid3X3,
+		ChevronDown,
+		ChevronUp,
 		Download,
 		FolderOpen,
 		Images
 	} from 'lucide-svelte';
+	import type { Snippet } from 'svelte';
 	import * as m from '$lib/paraglide/messages';
 	import { tooltip } from '$lib/tooltip';
+	import CenterGuidesIcon from './CenterGuidesIcon.svelte';
+	import CenterGuidesPopover from './CenterGuidesPopover.svelte';
 	import ExportPopover from './ExportPopover.svelte';
 	import PixelPerfectIcon from './PixelPerfectIcon.svelte';
 	import type { ExportFormat } from '$lib/canvas/export';
@@ -17,6 +22,8 @@
 	interface Props {
 		zoomPercent: number;
 		showGrid: boolean;
+		/** Center guide visibility of the active tab. */
+		showCenterGuides: boolean;
 		pixelPerfect: boolean;
 		pixelPerfectDisabled: boolean;
 		isExportOpen: boolean;
@@ -27,6 +34,7 @@
 		onZoomReset: () => void;
 		onFit: () => void;
 		onGridToggle: () => void;
+		onCenterGuidesToggle: () => void;
 		onPixelPerfectToggle: () => void;
 		onExportToggle: () => void;
 		onExportConfirm: (format: ExportFormat, filenameStem: string) => void;
@@ -34,11 +42,16 @@
 		isSavedWorkOpen?: boolean;
 		onOpenReferences: () => void;
 		isReferencesOpen?: boolean;
+		isGuideSettingsOpen?: boolean;
+		onGuideSettingsToggle: () => void;
+		/** Controls shown inside the center guides popover. */
+		guideSettings: Snippet;
 	}
 
 	let {
 		zoomPercent,
 		showGrid,
+		showCenterGuides,
 		pixelPerfect,
 		pixelPerfectDisabled,
 		isExportOpen,
@@ -49,13 +62,17 @@
 		onZoomReset,
 		onFit,
 		onGridToggle,
+		onCenterGuidesToggle,
 		onPixelPerfectToggle,
 		onExportToggle,
 		onExportConfirm,
 		onBrowseSavedWork,
 		isSavedWorkOpen = false,
 		onOpenReferences,
-		isReferencesOpen = false
+		isReferencesOpen = false,
+		isGuideSettingsOpen = false,
+		onGuideSettingsToggle,
+		guideSettings
 	}: Props = $props();
 
 	const ppLabel = $derived(
@@ -71,6 +88,22 @@
 		onPixelPerfectToggle();
 	}
 
+	// The editor binds Space to panning and cancels it, which would keep a
+	// keyboard-focused button from activating. After a mouse click the button
+	// still holds focus, but Space must go on panning. :focus-visible is read
+	// when focus arrives because any later key press turns it on.
+	let isSplitButtonKeyboardFocused = false;
+
+	function noteSplitButtonFocus(event: FocusEvent): void {
+		isSplitButtonKeyboardFocused = (event.target as HTMLElement).matches(':focus-visible');
+	}
+
+	function keepKeyboardSpaceFromEditor(event: KeyboardEvent): void {
+		if (event.key === ' ' && isSplitButtonKeyboardFocused) event.stopPropagation();
+	}
+
+	let guidesSplitEl = $state<HTMLDivElement>();
+	let guideSettingsBtnEl = $state<HTMLButtonElement>();
 	let exportBtnEl = $state<HTMLButtonElement>();
 </script>
 
@@ -121,6 +154,49 @@
 			<Grid3X3 size={16} />
 		</button>
 
+		<div class="popover-anchor">
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div
+				class="split-button"
+				bind:this={guidesSplitEl}
+				onfocusin={noteSplitButtonFocus}
+				onpointerdown={() => (isSplitButtonKeyboardFocused = false)}
+				onkeydown={keepKeyboardSpaceFromEditor}
+			>
+				<button
+					class="toolbar-btn split-toggle"
+					class:is-on={showCenterGuides}
+					onclick={onCenterGuidesToggle}
+					aria-label={m.action_toggleCenterGuides()}
+					aria-pressed={showCenterGuides}
+					use:tooltip={`${m.action_toggleCenterGuides()} (Shift+G)`}
+				>
+					<CenterGuidesIcon size={16} />
+				</button>
+				<button
+					bind:this={guideSettingsBtnEl}
+					class="toolbar-btn split-arrow"
+					class:is-open={isGuideSettingsOpen}
+					onclick={onGuideSettingsToggle}
+					aria-label={m.action_centerGuideSettings()}
+					aria-haspopup="dialog"
+					aria-expanded={isGuideSettingsOpen}
+					use:tooltip={m.action_centerGuideSettings()}
+				>
+					{#if isGuideSettingsOpen}<ChevronUp size={14} />{:else}<ChevronDown size={14} />{/if}
+				</button>
+			</div>
+
+			{#if isGuideSettingsOpen}
+				<CenterGuidesPopover
+					triggerEl={guideSettingsBtnEl}
+					triggerGroupEl={guidesSplitEl}
+					onClose={onGuideSettingsToggle}
+					children={guideSettings}
+				/>
+			{/if}
+		</div>
+
 		<button
 			class="toolbar-btn"
 			class:is-on={isSavedWorkOpen}
@@ -145,7 +221,7 @@
 			<Images size={16} />
 		</button>
 
-		<div class="export-wrapper">
+		<div class="popover-anchor">
 			<button
 				bind:this={exportBtnEl}
 				class="toolbar-btn toolbar-btn--accent export-btn"
@@ -237,8 +313,30 @@
 		white-space: nowrap;
 	}
 
-	.export-wrapper {
+	.popover-anchor {
 		position: relative;
+	}
+
+	.split-button {
+		display: flex;
+		background: var(--ds-bg-hover);
+		border-radius: var(--tbar-btn-radius);
+	}
+
+	.split-toggle {
+		border-radius: var(--tbar-btn-radius) 0 0 var(--tbar-btn-radius);
+	}
+
+	.split-arrow {
+		width: 28px;
+		border-left: 1px solid var(--ds-border);
+		border-radius: 0 var(--tbar-btn-radius) var(--tbar-btn-radius) 0;
+	}
+
+	.split-button .toolbar-btn:hover,
+	.split-toggle.is-on,
+	.split-arrow.is-open {
+		background: var(--ds-bg-active);
 	}
 
 	/* Export keeps the labeled form on desktop: auto width + padding + gap. */

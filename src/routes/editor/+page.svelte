@@ -22,6 +22,8 @@
 	import ColorsContent from '$lib/ui-editor/ColorsContent.svelte';
 	import SettingsContent from '$lib/ui-editor/SettingsContent.svelte';
 	import ExportBottomSheet from '$lib/ui-editor/ExportBottomSheet.svelte';
+	import DisplaySettings from '$lib/ui-editor/DisplaySettings.svelte';
+	import DisplaySettingsSheet from '$lib/ui-editor/DisplaySettingsSheet.svelte';
 	import SaveDialog from '$lib/ui-editor/SaveDialog.svelte';
 	import SavedWorkBrowser from '$lib/ui-editor/SavedWorkBrowser.svelte';
 	import SavedWorkBrowserSheet from '$lib/ui-editor/SavedWorkBrowserSheet.svelte';
@@ -71,6 +73,7 @@
 
 	const layout = createLayoutMode();
 	let activeTab: MobileTab = $state('draw');
+	let isDisplaySettingsOpen = $state(false);
 	let canvasContainerEl: HTMLDivElement | undefined = $state();
 	const viewportLayout = new TabViewportLayout();
 	let session: SessionHandle | undefined;
@@ -342,6 +345,13 @@
 
 	function handleSavedWorkClose() {
 		modal.close();
+	}
+
+	function handleOpenDisplaySettingsFromSettingsTab() {
+		// The Settings tab replaces the canvas; go back to it so guide changes
+		// preview on the artwork behind the sheet.
+		activeTab = 'draw';
+		isDisplaySettingsOpen = true;
 	}
 
 	function handleOpenReferences() {
@@ -621,11 +631,28 @@
 	onresize={handleWindowResize}
 />
 
+{#snippet displaySettings()}
+	<DisplaySettings
+		variant={layout.isDocked ? 'docked' : 'touch'}
+		showGrid={workspace.activeTab.viewport.showGrid}
+		showCenterGuides={workspace.activeTab.viewport.showCenterGuides}
+		centerGuideAxes={workspace.activeTab.viewport.centerGuideAxes}
+		centerGuideAppearance={workspace.shared.centerGuideAppearance}
+		onGridToggle={() => workspace.activeTab.toggleGrid()}
+		onCenterGuidesToggle={() => workspace.activeTab.toggleCenterGuides()}
+		onCenterGuideAxesChange={(axes) => workspace.activeTab.showCenterGuideAxes(axes)}
+		onCenterGuideLineStyleChange={(lineStyle) => workspace.setCenterGuideLineStyle(lineStyle)}
+		onCenterGuideColorChange={(color) => workspace.setCenterGuideColor(color)}
+		onCenterGuideAppearanceReset={() => workspace.resetCenterGuideAppearance()}
+	/>
+{/snippet}
+
 {#if layout.isDocked}
 	<div class="editor-docked">
 		<TopBar
 			zoomPercent={workspace.activeTab.zoomPercent}
 			showGrid={workspace.activeTab.viewport.showGrid}
+			showCenterGuides={workspace.activeTab.viewport.showCenterGuides}
 			pixelPerfect={workspace.shared.pixelPerfect}
 			pixelPerfectDisabled={pixelPerfectDisabled}
 			isExportOpen={workspace.activeTab.isExportUIOpen}
@@ -636,6 +663,7 @@
 			onZoomReset={() => workspace.activeTab.zoomReset()}
 			onFit={() => workspace.activeTab.zoomFit()}
 			onGridToggle={() => workspace.activeTab.toggleGrid()}
+			onCenterGuidesToggle={() => workspace.activeTab.toggleCenterGuides()}
 			onPixelPerfectToggle={handlePixelPerfectToggle}
 			onExportToggle={() => workspace.activeTab.toggleExportUI()}
 			onExportConfirm={handleExportConfirm}
@@ -643,6 +671,9 @@
 			isSavedWorkOpen={activeModal?.kind === 'savedWork'}
 			onOpenReferences={handleOpenReferences}
 			isReferencesOpen={activeModal?.kind === 'references'}
+			isGuideSettingsOpen={isDisplaySettingsOpen}
+			onGuideSettingsToggle={() => (isDisplaySettingsOpen = !isDisplaySettingsOpen)}
+			guideSettings={displaySettings}
 		/>
 
 		<TabStrip
@@ -673,6 +704,7 @@
 				pixelCanvas={workspace.activeTab.compositeBuffer}
 				referenceLayerUnderlay={workspace.activeTab.referenceLayerUnderlay}
 				onionSkinGhosts={workspace.activeTab.onionSkinProjection}
+				centerGuideAppearance={workspace.shared.centerGuideAppearance}
 				marquee={workspace.activeTab.marquee}
 				floatingSelectionOffset={workspace.activeTab.floatingSelectionOffset}
 				isReferenceLayerActive={isReferenceLayerActive}
@@ -783,11 +815,14 @@
 		<AppBar
 			activeTab={activeTab}
 			showGrid={workspace.activeTab.viewport.showGrid}
+			showCenterGuides={workspace.activeTab.viewport.showCenterGuides}
 			pixelPerfect={workspace.shared.pixelPerfect}
 			pixelPerfectDisabled={pixelPerfectDisabled}
 			zoomPercent={workspace.activeTab.zoomPercent}
 			onGridToggle={() => workspace.activeTab.toggleGrid()}
+			onCenterGuidesToggle={() => workspace.activeTab.toggleCenterGuides()}
 			onPixelPerfectToggle={handlePixelPerfectToggle}
+			onOpenGuideSettings={() => (isDisplaySettingsOpen = true)}
 			onExport={() => workspace.activeTab.toggleExportUI()}
 			onZoomIn={() => workspace.activeTab.zoomIn()}
 			onZoomOut={() => workspace.activeTab.zoomOut()}
@@ -815,6 +850,7 @@
 						pixelCanvas={workspace.activeTab.compositeBuffer}
 						referenceLayerUnderlay={workspace.activeTab.referenceLayerUnderlay}
 						onionSkinGhosts={workspace.activeTab.onionSkinProjection}
+						centerGuideAppearance={workspace.shared.centerGuideAppearance}
 						marquee={workspace.activeTab.marquee}
 						floatingSelectionOffset={workspace.activeTab.floatingSelectionOffset}
 						isReferenceLayerActive={isReferenceLayerActive}
@@ -873,11 +909,14 @@
 					canvasWidth={workspace.activeTab.canvasWidth}
 					canvasHeight={workspace.activeTab.canvasHeight}
 					showGrid={workspace.activeTab.viewport.showGrid}
+					showCenterGuides={workspace.activeTab.viewport.showCenterGuides}
 					resizeAnchor={workspace.activeTab.resizeAnchor}
 					onResize={handleResize}
 					onExport={() => workspace.activeTab.toggleExportUI()}
 					onClear={() => workspace.activeTab.clear()}
 					onGridToggle={() => workspace.activeTab.toggleGrid()}
+					onCenterGuidesToggle={() => workspace.activeTab.toggleCenterGuides()}
+					onOpenDisplaySettings={handleOpenDisplaySettingsFromSettingsTab}
 					onAnchorChange={(anchor) => workspace.setActiveResizeAnchor(anchor)}
 					onFlipCanvasHorizontal={() => workspace.activeTab.flipCanvasHorizontal()}
 					onFlipCanvasVertical={() => workspace.activeTab.flipCanvasVertical()}
@@ -958,6 +997,12 @@
 			canvasHeight={workspace.activeTab.canvasHeight}
 			onOpenChange={(isOpen) => (workspace.activeTab.isExportUIOpen = isOpen)}
 			onExport={handleExportConfirm}
+		/>
+
+		<DisplaySettingsSheet
+			open={isDisplaySettingsOpen}
+			onClose={() => (isDisplaySettingsOpen = false)}
+			children={displaySettings}
 		/>
 
 		<SavedWorkBrowserSheet

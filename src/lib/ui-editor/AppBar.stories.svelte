@@ -10,10 +10,13 @@
 		<AppBar
 			activeTab="draw"
 			showGrid={true}
+			showCenterGuides={true}
 			pixelPerfect={true}
 			pixelPerfectDisabled={false}
 			zoomPercent={800}
 			onGridToggle={() => {}}
+			onCenterGuidesToggle={() => {}}
+			onOpenGuideSettings={() => {}}
 			onPixelPerfectToggle={() => {}}
 			onExport={() => {}}
 			onZoomIn={() => {}}
@@ -28,10 +31,13 @@
 		<AppBar
 			activeTab="colors"
 			showGrid={false}
+			showCenterGuides={false}
 			pixelPerfect={true}
 			pixelPerfectDisabled={false}
 			zoomPercent={100}
 			onGridToggle={() => {}}
+			onCenterGuidesToggle={() => {}}
+			onOpenGuideSettings={() => {}}
 			onPixelPerfectToggle={() => {}}
 			onExport={() => {}}
 			onZoomIn={() => {}}
@@ -46,10 +52,13 @@
 		<AppBar
 			activeTab="settings"
 			showGrid={false}
+			showCenterGuides={false}
 			pixelPerfect={true}
 			pixelPerfectDisabled={false}
 			zoomPercent={100}
 			onGridToggle={() => {}}
+			onCenterGuidesToggle={() => {}}
+			onOpenGuideSettings={() => {}}
 			onPixelPerfectToggle={() => {}}
 			onExport={() => {}}
 			onZoomIn={() => {}}

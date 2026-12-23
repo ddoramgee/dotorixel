@@ -37,6 +37,7 @@ export function createEditorSession(options: CreateEditorSessionOptions): {
 		undo: () => workspaceRef?.activeTab.undo(),
 		redo: () => workspaceRef?.activeTab.redo(),
 		toggleGrid: () => workspaceRef?.activeTab.toggleGrid(),
+		toggleCenterGuides: () => workspaceRef?.activeTab.toggleCenterGuides(),
 		swapColors: () => workspaceRef?.swapColors(),
 		clearMarqueeOrFloating: () => workspaceRef?.activeTab.clearMarqueeOrFloating(),
 		clearMarqueePixels: () => workspaceRef?.activeTab.clearMarqueePixels(),

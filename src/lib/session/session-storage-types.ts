@@ -422,6 +422,11 @@ export interface SharedStateRecord {
 	 * treat absence as "empty clipboard".
 	 */
 	selectionClipboard?: SelectionClipboardRecord | null;
+	/**
+	 * Absent on records written before this field existed. Hydration should
+	 * treat absence or an unrecognized value as the default appearance.
+	 */
+	centerGuideAppearance?: { lineStyle: string; color: string };
 }
 
 export interface SelectionClipboardRecord {
@@ -442,6 +447,16 @@ export interface ViewportRecord {
 	 * treat absence as "off".
 	 */
 	showOnionSkin?: boolean;
+	/**
+	 * Absent on records written before this field existed. Hydration should
+	 * treat absence as "off".
+	 */
+	showCenterGuides?: boolean;
+	/**
+	 * Absent on records written before this field existed. Hydration should
+	 * treat absence or an unrecognized value as "both".
+	 */
+	centerGuideAxes?: string;
 }
 
 export interface ReferenceImageRecord {

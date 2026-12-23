@@ -1,5 +1,6 @@
 import type { ViewportData } from './viewport';
 import type { SelectionClipboardData } from './canvas-model';
+import type { CenterGuideAppearance } from './center-guides';
 import type { ReferenceImage } from '$lib/reference-images/reference-image-types';
 import type { ReferenceWindowState } from '$lib/reference-images/reference-window-state-types';
 import type {
@@ -33,6 +34,11 @@ export interface SharedStateSnapshot {
 	 * should treat absence as "empty clipboard".
 	 */
 	readonly selectionClipboard?: SelectionClipboardData | null;
+	/**
+	 * Undefined on snapshots produced before this field existed. Hydration
+	 * should treat absence as the default appearance.
+	 */
+	readonly centerGuideAppearance?: CenterGuideAppearance;
 }
 
 /**
