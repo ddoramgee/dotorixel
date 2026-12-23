@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto';
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { openSession } from './session';
+import { openSession, type SessionHandle } from './session';
 import { SessionStorage } from './session-storage';
 import type { Color } from '$lib/canvas/color';
 import type { ViewportData } from '$lib/canvas/viewport';
 import type { TabState } from '$lib/canvas/editor-session/tab-state.svelte';
+import type { Workspace } from '$lib/canvas/editor-session/workspace.svelte';
+import { TabViewportLayout } from '$lib/canvas/editor-session/tab-viewport-layout';
 
 function setPixel(tab: TabState, x: number, y: number, color: Color) {
 	tab.shared.foregroundColor = color;
@@ -57,6 +59,379 @@ describe('openSession', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	describe('shared settings in a workspace with two saved documents', () => {
+		const OLDER_SAVE_TIME = new Date('2026-01-01T00:00:00Z');
+		const NEWER_SAVE_TIME = new Date('2026-01-02T00:00:00Z');
+		const EDIT_TIME = new Date('2026-01-03T00:00:00Z');
+		const PICKED_FOREGROUND: Color = { r: 12, g: 34, b: 56, a: 255 };
+		const PICKED_BACKGROUND: Color = { r: 200, g: 100, b: 50, a: 255 };
+
+		const SAMPLE_FOREGROUND_AT = { x: 2, y: 0 };
+		const SAMPLE_BACKGROUND_AT = { x: 3, y: 0 };
+		const INITIAL_FOREGROUND: Color = { r: 0, g: 0, b: 0, a: 255 };
+		const INITIAL_BACKGROUND: Color = { r: 255, g: 255, b: 255, a: 255 };
+
+		async function openWithTwoSavedDocuments() {
+			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+			vi.setSystemTime(OLDER_SAVE_TIME);
+			const { workspace, input, session } = await openSession({});
+			const olderId = workspace.activeTab.documentId;
+			setPixel(workspace.activeTab, SAMPLE_FOREGROUND_AT.x, SAMPLE_FOREGROUND_AT.y, PICKED_FOREGROUND);
+			setPixel(workspace.activeTab, SAMPLE_BACKGROUND_AT.x, SAMPLE_BACKGROUND_AT.y, PICKED_BACKGROUND);
+			workspace.setForegroundColor(INITIAL_FOREGROUND);
+			workspace.setBackgroundColor(INITIAL_BACKGROUND);
+			await session.flush();
+			await session.saveDocumentAs(olderId, 'Older');
+
+			vi.setSystemTime(NEWER_SAVE_TIME);
+			const newerId = workspace.addTab().documentId;
+			await session.flush();
+			await session.saveDocumentAs(newerId, 'Newer');
+
+			workspace.setActiveTab(0);
+			vi.setSystemTime(EDIT_TIME);
+			return { workspace, input, session, olderId, newerId };
+		}
+
+		function changeEverySharedSetting(workspace: Workspace) {
+			workspace.setForegroundColor(PICKED_BACKGROUND);
+			workspace.setBackgroundColor(PICKED_FOREGROUND);
+			workspace.swapColors();
+			workspace.setActiveTool('line');
+			workspace.togglePixelPerfect();
+		}
+
+		async function savedListOrder(session: SessionHandle) {
+			return (await session.getAllSavedDocuments()).map((doc) => ({
+				id: doc.id,
+				updatedAt: doc.updatedAt.getTime()
+			}));
+		}
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('keeps both modification times and the list order when only settings change on the older document', async () => {
+			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			const initialPixelPerfect = workspace.shared.pixelPerfect;
+			try {
+				changeEverySharedSetting(workspace);
+				await session.flush();
+
+				expect(await savedListOrder(session)).toEqual([
+					{ id: newerId, updatedAt: NEWER_SAVE_TIME.getTime() },
+					{ id: olderId, updatedAt: OLDER_SAVE_TIME.getTime() }
+				]);
+			} finally {
+				session.dispose();
+			}
+
+			const { workspace: restored, session: restoredSession } = await openSession({});
+			try {
+				expect(restored.activeTab.documentId).toBe(olderId);
+				expect(restored.shared.foregroundColor).toEqual(PICKED_FOREGROUND);
+				expect(restored.shared.backgroundColor).toEqual(PICKED_BACKGROUND);
+				expect(restored.shared.activeTool).toBe('line');
+				expect(restored.shared.pixelPerfect).toBe(!initialPixelPerfect);
+			} finally {
+				restoredSession.dispose();
+			}
+		});
+
+		it('keeps a drawing and settings changed in the same save cycle, and refreshes only the drawn document', async () => {
+			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			const drawColor: Color = { r: 255, g: 0, b: 0, a: 255 };
+			try {
+				setPixel(workspace.activeTab, 0, 0, drawColor);
+				changeEverySharedSetting(workspace);
+				await session.flush();
+
+				expect(await savedListOrder(session)).toEqual([
+					{ id: olderId, updatedAt: EDIT_TIME.getTime() },
+					{ id: newerId, updatedAt: NEWER_SAVE_TIME.getTime() }
+				]);
+			} finally {
+				session.dispose();
+			}
+
+			const { workspace: restored, session: restoredSession } = await openSession({});
+			try {
+				const pixels = restored.tabs[0].document.composite();
+				expect(Array.from(pixels.slice(0, 4))).toEqual([255, 0, 0, 255]);
+				expect(restored.shared.foregroundColor).toEqual(PICKED_FOREGROUND);
+				expect(restored.shared.backgroundColor).toEqual(PICKED_BACKGROUND);
+				expect(restored.shared.activeTool).toBe('line');
+			} finally {
+				restoredSession.dispose();
+			}
+		});
+
+		function pickWithEyedropperTool(tab: TabState, at: { x: number; y: number }, button: number) {
+			tab.shared.activeTool = 'eyedropper';
+			tab.drawStart(button, 'mouse');
+			tab.draw(at, null);
+			tab.drawEnd();
+		}
+
+		async function expectPickedColorsRestored(olderId: string) {
+			const { workspace: restored, session: restoredSession } = await openSession({});
+			try {
+				expect(restored.activeTab.documentId).toBe(olderId);
+				expect(restored.shared.foregroundColor).toEqual(PICKED_FOREGROUND);
+				expect(restored.shared.backgroundColor).toEqual(PICKED_BACKGROUND);
+			} finally {
+				restoredSession.dispose();
+			}
+		}
+
+		const UNCHANGED_ORDER = (olderId: string, newerId: string) => [
+			{ id: newerId, updatedAt: NEWER_SAVE_TIME.getTime() },
+			{ id: olderId, updatedAt: OLDER_SAVE_TIME.getTime() }
+		];
+
+		it('keeps both modification times and the list order when the Eyedropper tool only picks colors from the older document', async () => {
+			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			try {
+				pickWithEyedropperTool(workspace.activeTab, SAMPLE_FOREGROUND_AT, 0);
+				pickWithEyedropperTool(workspace.activeTab, SAMPLE_BACKGROUND_AT, 2);
+				vi.advanceTimersByTime(3000);
+				await session.flush();
+
+				expect(await savedListOrder(session)).toEqual(UNCHANGED_ORDER(olderId, newerId));
+			} finally {
+				session.dispose();
+			}
+			await expectPickedColorsRestored(olderId);
+		});
+
+		it('keeps both modification times and the list order when the Alt temporary eyedropper only picks colors', async () => {
+			const { workspace, input, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			workspace.setActiveTool('pencil');
+			await session.flush();
+			const altDown = new KeyboardEvent('keydown', { code: 'AltLeft' });
+			const altUp = new KeyboardEvent('keyup', { code: 'AltLeft' });
+			try {
+				for (const [at, button] of [
+					[SAMPLE_FOREGROUND_AT, 0],
+					[SAMPLE_BACKGROUND_AT, 2]
+				] as const) {
+					input.handleKeyDown(altDown);
+					expect(workspace.shared.activeTool).toBe('eyedropper');
+					input.handleDrawStart(button, 'mouse');
+					input.handleDraw(at, null);
+					input.handleDrawEnd();
+					input.handleKeyUp(altUp);
+				}
+				expect(workspace.shared.activeTool).toBe('pencil');
+				vi.advanceTimersByTime(3000);
+				await session.flush();
+
+				expect(await savedListOrder(session)).toEqual(UNCHANGED_ORDER(olderId, newerId));
+			} finally {
+				session.dispose();
+			}
+			await expectPickedColorsRestored(olderId);
+		});
+
+		it('keeps both modification times and the list order when a touch long-press only samples colors', async () => {
+			const { workspace, input, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			workspace.setActiveTool('pencil');
+			await session.flush();
+			try {
+				expect(input.handleSampleStart(SAMPLE_FOREGROUND_AT, 0, 'touch')).toBe(true);
+				input.handleSampleEnd();
+				expect(input.handleSampleStart(SAMPLE_BACKGROUND_AT, 2, 'touch')).toBe(true);
+				input.handleSampleEnd();
+				vi.advanceTimersByTime(3000);
+				await session.flush();
+
+				expect(await savedListOrder(session)).toEqual(UNCHANGED_ORDER(olderId, newerId));
+			} finally {
+				session.dispose();
+			}
+			await expectPickedColorsRestored(olderId);
+		});
+
+		it('keeps a drawing and an eyedropper pick made in the same save cycle, and refreshes only the drawn document', async () => {
+			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			const drawColor: Color = { r: 255, g: 0, b: 0, a: 255 };
+			try {
+				setPixel(workspace.activeTab, 0, 0, drawColor);
+				pickWithEyedropperTool(workspace.activeTab, SAMPLE_FOREGROUND_AT, 0);
+				pickWithEyedropperTool(workspace.activeTab, SAMPLE_BACKGROUND_AT, 2);
+				await session.flush();
+
+				expect(await savedListOrder(session)).toEqual([
+					{ id: olderId, updatedAt: EDIT_TIME.getTime() },
+					{ id: newerId, updatedAt: NEWER_SAVE_TIME.getTime() }
+				]);
+			} finally {
+				session.dispose();
+			}
+
+			const { workspace: restored, session: restoredSession } = await openSession({});
+			try {
+				const pixels = restored.tabs[0].document.composite();
+				expect(Array.from(pixels.slice(0, 4))).toEqual([255, 0, 0, 255]);
+				expect(restored.shared.foregroundColor).toEqual(PICKED_FOREGROUND);
+				expect(restored.shared.backgroundColor).toEqual(PICKED_BACKGROUND);
+			} finally {
+				restoredSession.dispose();
+			}
+		});
+
+		async function reopenOlderFromSavedWorks(
+			workspace: Workspace,
+			session: SessionHandle,
+			olderId: string
+		): Promise<TabState> {
+			workspace.closeTab(workspace.tabs.findIndex((tab) => tab.documentId === olderId));
+			await session.flush();
+			const snapshot = await session.getSavedDocumentSnapshot(olderId);
+			if (!snapshot) throw new Error('Expected the older document to be saved');
+			return workspace.openSnapshot(snapshot);
+		}
+
+		function showTabInEditor(tab: TabState) {
+			new TabViewportLayout().show(tab, { width: 800, height: 600 });
+		}
+
+		function pixelAt(tab: TabState, x: number, y: number) {
+			const offset = (y * tab.document.width + x) * 4;
+			return Array.from(tab.document.composite().slice(offset, offset + 4));
+		}
+
+		async function expectReopenedOlderRestored(
+			olderId: string,
+			colors: { foreground: Color; background: Color }
+		) {
+			const { workspace: restored, session: restoredSession } = await openSession({});
+			try {
+				expect(restored.activeTab.documentId).toBe(olderId);
+				const { r: fr, g: fg, b: fb, a: fa } = PICKED_FOREGROUND;
+				const { r: br, g: bg, b: bb, a: ba } = PICKED_BACKGROUND;
+				expect(pixelAt(restored.activeTab, SAMPLE_FOREGROUND_AT.x, SAMPLE_FOREGROUND_AT.y)).toEqual([fr, fg, fb, fa]);
+				expect(pixelAt(restored.activeTab, SAMPLE_BACKGROUND_AT.x, SAMPLE_BACKGROUND_AT.y)).toEqual([br, bg, bb, ba]);
+				expect(restored.shared.foregroundColor).toEqual(colors.foreground);
+				expect(restored.shared.backgroundColor).toEqual(colors.background);
+			} finally {
+				restoredSession.dispose();
+			}
+		}
+
+		it('keeps both modification times and the list order when a saved document is only reopened from My Works', async () => {
+			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			try {
+				await reopenOlderFromSavedWorks(workspace, session, olderId);
+				vi.advanceTimersByTime(3000);
+				await session.flush();
+
+				expect(await savedListOrder(session)).toEqual(UNCHANGED_ORDER(olderId, newerId));
+			} finally {
+				session.dispose();
+			}
+			await expectReopenedOlderRestored(olderId, {
+				foreground: INITIAL_FOREGROUND,
+				background: INITIAL_BACKGROUND
+			});
+		});
+
+		it('keeps both modification times when the editor fits the reopened document to its viewport', async () => {
+			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			try {
+				showTabInEditor(await reopenOlderFromSavedWorks(workspace, session, olderId));
+				vi.advanceTimersByTime(3000);
+				await session.flush();
+
+				expect(await savedListOrder(session)).toEqual(UNCHANGED_ORDER(olderId, newerId));
+			} finally {
+				session.dispose();
+			}
+			await expectReopenedOlderRestored(olderId, {
+				foreground: INITIAL_FOREGROUND,
+				background: INITIAL_BACKGROUND
+			});
+		});
+
+		it('keeps both modification times when colors are only picked from a reopened document', async () => {
+			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			try {
+				const tab = await reopenOlderFromSavedWorks(workspace, session, olderId);
+				showTabInEditor(tab);
+				pickWithEyedropperTool(tab, SAMPLE_FOREGROUND_AT, 0);
+				pickWithEyedropperTool(tab, SAMPLE_BACKGROUND_AT, 2);
+				vi.advanceTimersByTime(3000);
+				await session.flush();
+
+				expect(await savedListOrder(session)).toEqual(UNCHANGED_ORDER(olderId, newerId));
+			} finally {
+				session.dispose();
+			}
+			await expectReopenedOlderRestored(olderId, {
+				foreground: PICKED_FOREGROUND,
+				background: PICKED_BACKGROUND
+			});
+		});
+
+		it('saves an edit made in the same save cycle as reopening, refreshing only the edited document', async () => {
+			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			const drawColor: Color = { r: 255, g: 0, b: 0, a: 255 };
+			try {
+				const tab = await reopenOlderFromSavedWorks(workspace, session, olderId);
+				showTabInEditor(tab);
+				setPixel(tab, 0, 0, drawColor);
+				await session.flush();
+
+				expect(await savedListOrder(session)).toEqual([
+					{ id: olderId, updatedAt: EDIT_TIME.getTime() },
+					{ id: newerId, updatedAt: NEWER_SAVE_TIME.getTime() }
+				]);
+			} finally {
+				session.dispose();
+			}
+
+			const { workspace: restored, session: restoredSession } = await openSession({});
+			try {
+				expect(restored.activeTab.documentId).toBe(olderId);
+				expect(pixelAt(restored.activeTab, 0, 0)).toEqual([255, 0, 0, 255]);
+			} finally {
+				restoredSession.dispose();
+			}
+		});
+
+		it('keeps an added layer and frame and settings changed in the same save cycle', async () => {
+			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			const tab = workspace.activeTab;
+			const layerCountBefore = tab.toSnapshot().layers.length;
+			const frameCountBefore = tab.toSnapshot().frames.length;
+			try {
+				tab.addLayer('Added Layer');
+				tab.addFrame();
+				changeEverySharedSetting(workspace);
+				await session.flush();
+
+				expect(await savedListOrder(session)).toEqual([
+					{ id: olderId, updatedAt: EDIT_TIME.getTime() },
+					{ id: newerId, updatedAt: NEWER_SAVE_TIME.getTime() }
+				]);
+			} finally {
+				session.dispose();
+			}
+
+			const { workspace: restored, session: restoredSession } = await openSession({});
+			try {
+				const restoredTab = restored.toSnapshot().tabs[0];
+				expect(restoredTab.layers).toHaveLength(layerCountBefore + 1);
+				expect(restoredTab.frames).toHaveLength(frameCountBefore + 1);
+				expect(restored.shared.foregroundColor).toEqual(PICKED_FOREGROUND);
+				expect(restored.shared.activeTool).toBe('line');
+			} finally {
+				restoredSession.dispose();
+			}
+		});
 	});
 
 	it('preserves pixel data across save and restore', async () => {

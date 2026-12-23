@@ -76,10 +76,13 @@ function copySelectionClipboard(
  * by reference — mutating it is immediately visible everywhere.
  *
  * Auto-emits `DirtyNotifier` calls on tab lifecycle events (`addTab`,
- * `openDocument`, `closeTab`) and on shared-state setter methods
- * (`setActiveTool`, `setForegroundColor`, `setBackgroundColor`,
- * `togglePixelPerfect`, `swapColors`). Hydration from a saved snapshot does
- * NOT emit — restoring is not a user mutation.
+ * `openDocument`, `openSnapshot`, `closeTab`); `openSnapshot` reopens an
+ * already-stored document, so it marks only the workspace dirty. The
+ * shared-setting setters (`setActiveTool`, `setForegroundColor`,
+ * `setBackgroundColor`, `togglePixelPerfect`, `swapColors`) mark the workspace
+ * dirty without marking the active document; `setActiveTool` still marks it
+ * when switching tools commits a Floating Selection. Hydration from a saved
+ * snapshot does NOT emit — restoring is not a user mutation.
  */
 export class Workspace {
 	readonly shared: SharedState;
@@ -176,6 +179,13 @@ export class Workspace {
 		return tab;
 	}
 
+	/**
+	 * Opens a tab from a snapshot of an already-persisted document record (the
+	 * My Works reopen path). Only the workspace record changes — tab order and the
+	 * reset viewport — so the document record is not rewritten and its
+	 * `updatedAt` / saved-list position stay as they were. Content that has no
+	 * stored record yet must go through `addTab` / `openDocument` instead.
+	 */
 	openSnapshot(tabSnap: TabSnapshot): TabState {
 		this.#stopOutgoingPlayback(this.tabs.length);
 		const tab = this.createTab({
@@ -187,7 +197,7 @@ export class Workspace {
 		});
 		this.tabs.push(tab);
 		this.activeIndex = this.tabs.length - 1;
-		this.#notifier.markDirty(tab.documentId);
+		this.#notifier.markWorkspaceDirty();
 		return tab;
 	}
 
@@ -227,29 +237,29 @@ export class Workspace {
 			this.activeTab.commitFloatingSelection();
 		}
 		this.shared.activeTool = tool;
-		this.#notifier.markDirty(this.activeTab.documentId);
+		this.#notifier.markWorkspaceDirty();
 	}
 
 	setForegroundColor(color: Color): void {
 		this.shared.foregroundColor = color;
-		this.#notifier.markDirty(this.activeTab.documentId);
+		this.#notifier.markWorkspaceDirty();
 	}
 
 	setBackgroundColor(color: Color): void {
 		this.shared.backgroundColor = color;
-		this.#notifier.markDirty(this.activeTab.documentId);
+		this.#notifier.markWorkspaceDirty();
 	}
 
 	togglePixelPerfect(): void {
 		this.shared.pixelPerfect = !this.shared.pixelPerfect;
-		this.#notifier.markDirty(this.activeTab.documentId);
+		this.#notifier.markWorkspaceDirty();
 	}
 
 	swapColors(): void {
 		const temp = this.shared.foregroundColor;
 		this.shared.foregroundColor = this.shared.backgroundColor;
 		this.shared.backgroundColor = temp;
-		this.#notifier.markDirty(this.activeTab.documentId);
+		this.#notifier.markWorkspaceDirty();
 	}
 
 	setSelectionClipboard(value: SelectionClipboardData | null): void {

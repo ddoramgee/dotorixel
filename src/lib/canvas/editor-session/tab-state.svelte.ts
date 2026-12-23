@@ -145,10 +145,12 @@ const NO_GHOSTS: readonly OnionSkinGhostRead[] = [];
  * the workspace's `SharedState` so changes to active tool / colors propagate
  * across tabs.
  *
- * Auto-emits `notifier.markDirty(documentId)` on every persistable mutation —
- * pixel changes, viewport changes, resizes, grid toggle, and shared-state
- * updates that originate from this tab's draw / sampling flow. Transient UI
- * state (`isExportUIOpen`, `resizeAnchor`) does not trigger notifications.
+ * Auto-emits `notifier.markDirty(documentId)` on every persistable document
+ * mutation — pixel changes, viewport changes, resizes, and grid toggle. Shared
+ * color updates from this tab's draw / sampling flow (color picks, recent
+ * colors) emit `notifier.markWorkspaceDirty()` instead, so they never rewrite
+ * the document. Transient UI state (`isExportUIOpen`, `resizeAnchor`) does not
+ * trigger notifications.
  */
 export class TabState {
 	readonly documentId: string;
@@ -278,17 +280,21 @@ export class TabState {
 	}
 
 	/**
-	 * True when every layer's pixel buffer is fully transparent. Unlike
-	 * `compositeBuffer.pixels()` this iterates every layer (including hidden
-	 * ones), so painted-then-hidden content still counts as non-blank — the
-	 * tab-close save prompt won't silently discard it.
+	 * True when every Pixel Layer's cel on every frame is fully transparent.
+	 * Unlike `compositeBuffer.pixels()` this iterates every layer (including
+	 * hidden ones) and every frame (not just the active one), so painted-then-
+	 * hidden content and drawings on inactive frames still count as non-blank —
+	 * the tab-close save prompt won't silently discard them.
 	 */
 	isDocumentBlank(): boolean {
 		const doc = this.document;
+		const frameIds = doc.frames_metadata().map((frame) => frame.id);
 		for (let i = 0; i < doc.layer_count(); i++) {
-			const pixels = doc.layer_pixels_at(i);
-			if (pixels && !isBlankCanvas(pixels)) {
-				return false;
+			for (const frameId of frameIds) {
+				const pixels = doc.cel_pixels_at(i, frameId);
+				if (pixels && !isBlankCanvas(pixels)) {
+					return false;
+				}
 			}
 		}
 		return true;
@@ -478,7 +484,7 @@ export class TabState {
 	}
 
 	#applyEffects(effects: EditorEffects): void {
-		let persistableChanged = false;
+		let sharedColorsChanged = false;
 		for (const effect of effects) {
 			switch (effect.type) {
 				case 'beginEdit':
@@ -516,18 +522,18 @@ export class TabState {
 					} else {
 						this.shared.backgroundColor = effect.color;
 					}
-					persistableChanged = true;
+					sharedColorsChanged = true;
 					break;
 				case 'addRecentColor':
 					this.shared.recentColors = addRecentColor(this.shared.recentColors, effect.hex);
-					persistableChanged = true;
+					sharedColorsChanged = true;
 					break;
 				default:
 					assertNever(effect);
 			}
 		}
-		if (persistableChanged) {
-			this.#notifier.markDirty(this.documentId);
+		if (sharedColorsChanged) {
+			this.#notifier.markWorkspaceDirty();
 		}
 	}
 
@@ -1084,6 +1090,11 @@ export class TabState {
 
 	zoomFit = (maxZoom: number = Infinity): void => {
 		this.#tabViewport.zoomFit(maxZoom);
+	};
+
+	/** Layout-driven `zoomFit` for a tab the editor is showing for the first time; see `TabViewport.fitToLayout`. */
+	fitToLayout = (maxZoom: number = Infinity): void => {
+		this.#tabViewport.fitToLayout(maxZoom);
 	};
 
 	toggleGrid = (): void => {

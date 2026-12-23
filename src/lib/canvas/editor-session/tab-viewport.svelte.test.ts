@@ -156,9 +156,10 @@ describe('TabViewport', () => {
 
 			expect(tabViewport.viewportSize).toEqual({ width: 800, height: 600 });
 			expect(notifier.dirtyCalls).toEqual([]);
+			expect(notifier.workspaceDirtyCount).toBe(0);
 		});
 
-		it('marks dirty when the new viewport size relocates the adopted pan', () => {
+		it('marks only workspace state dirty when the new viewport size relocates the adopted pan', () => {
 			// A restored snapshot can carry an out-of-bounds pan; construction
 			// adopts it as-is and it self-corrects on the first size measurement.
 			const initial = { ...viewportOps.forCanvas(16, 16), panX: 5000, panY: 5000 };
@@ -170,7 +171,27 @@ describe('TabViewport', () => {
 			const expected = viewportOps.clampPanToDocumentBounds(initial, 0, 0, 16, 16, 512, 512);
 			expect(tabViewport.viewport.panX).toBe(expected.panX);
 			expect(tabViewport.viewport.panY).toBe(expected.panY);
-			expect(notifier.dirtyCalls).toEqual(['doc-1']);
+			expect(notifier.dirtyCalls).toEqual([]);
+			expect(notifier.workspaceDirtyCount).toBe(1);
+		});
+	});
+
+	describe('fitToLayout', () => {
+		it('fits like zoomFit but marks only workspace state dirty, leaving the document untouched', () => {
+			const deps = {
+				initial: viewportOps.forCanvas(8, 8),
+				initialViewportSize: { width: 800, height: 600 },
+				getCanvasDimensions: () => ({ width: 8, height: 8 })
+			};
+			const { tabViewport: byUser } = makeViewport(deps);
+			const { tabViewport: byLayout, notifier } = makeViewport(deps);
+
+			byUser.zoomFit(1.0);
+			byLayout.fitToLayout(1.0);
+
+			expect(byLayout.viewport).toEqual(byUser.viewport);
+			expect(notifier.dirtyCalls).toEqual([]);
+			expect(notifier.workspaceDirtyCount).toBe(1);
 		});
 	});
 

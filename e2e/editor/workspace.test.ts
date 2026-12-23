@@ -104,6 +104,131 @@ test.describe('Workspace (Tabs)', () => {
 		await expect(page.getByRole('tab')).toHaveCount(1);
 	});
 
+	test('closing an unsaved tab whose drawing sits only on a non-active frame shows save dialog, and saving preserves that frame', async ({
+		editorPage
+	}) => {
+		const { canvas, page } = editorPage;
+		const ruler = page.locator('[data-frame-ruler-cell]');
+		// Fit the art fully on screen so the center-pixel helper reads the same
+		// cell here and after reopening (a reopened tab's viewport may differ).
+		const fitToView = page.getByRole('button', { name: 'Fit to View' });
+		await fitToView.click();
+		const blank = await canvas.readPixelAtCenter();
+
+		// Draw on frame 1, then add a blank frame 2 and leave it active.
+		await canvas.clickCanvas();
+		await expect
+			.poll(async () => canvas.pixelEquals(await canvas.readPixelAtCenter(), blank))
+			.toBe(false);
+		const drawn = await canvas.readPixelAtCenter();
+		await page.locator('[data-add-frame]').click();
+		await expect(ruler).toHaveCount(2);
+		await expect(ruler.nth(1)).toHaveAttribute('aria-current', 'true');
+
+		await page.getByRole('button', { name: 'New tab' }).click();
+		await expect(page.getByRole('tab')).toHaveCount(2);
+
+		await page.getByRole('button', { name: 'Close Untitled 1' }).click();
+		const dialog = page.getByRole('dialog');
+		await expect(dialog).toBeVisible();
+		await expect(dialog.locator('#save-dialog-title')).toHaveText('Save your work?');
+
+		// Cancel keeps the work, including frame 1's drawing.
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect(dialog).not.toBeVisible();
+		await expect(page.getByRole('tab')).toHaveCount(2);
+		await page.getByRole('tab').first().click();
+		await expect(ruler).toHaveCount(2);
+		await ruler.nth(0).click();
+		await expect
+			.poll(async () => canvas.pixelEquals(await canvas.readPixelAtCenter(), drawn))
+			.toBe(true);
+		await ruler.nth(1).click();
+		await expect
+			.poll(async () => canvas.pixelEquals(await canvas.readPixelAtCenter(), blank))
+			.toBe(true);
+
+		// Save from the close prompt, then reopen from Saved Works.
+		await page.getByRole('button', { name: 'Close Untitled 1' }).click();
+		await expect(dialog).toBeVisible();
+		await dialog.locator('#save-dialog-name').fill('Two Frames');
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(dialog).not.toBeVisible();
+		await expect(page.getByRole('tab')).toHaveCount(1);
+
+		await page.getByRole('button', { name: 'Saved Works' }).click();
+		await page.getByRole('button', { name: /^Two Frames/ }).click();
+		await expect(page.getByRole('tab')).toHaveCount(2);
+		await expect(page.getByRole('tab', { selected: true })).toContainText('Two Frames');
+		await expect(ruler).toHaveCount(2);
+		await ruler.nth(0).click();
+		await fitToView.click();
+		await expect
+			.poll(async () => canvas.pixelEquals(await canvas.readPixelAtCenter(), drawn))
+			.toBe(true);
+	});
+
+	test('reopening a saved work from Saved Works keeps every saved modification time', async ({
+		editorPage
+	}) => {
+		const { canvas, page } = editorPage;
+		const dialog = page.getByRole('dialog');
+		const readSavedUpdatedAt = () =>
+			page.evaluate(
+				() =>
+					new Promise<Record<string, number>>((resolve, reject) => {
+						const req = indexedDB.open('dotorixel');
+						req.onerror = () => reject(req.error);
+						req.onsuccess = () => {
+							const db = req.result;
+							const getAll = db.transaction('documents', 'readonly').objectStore('documents').getAll();
+							getAll.onsuccess = () => {
+								db.close();
+								const docs = getAll.result as { name: string; saved: boolean; updatedAt: Date }[];
+								resolve(
+									Object.fromEntries(
+										docs.filter((doc) => doc.saved).map((doc) => [doc.name, doc.updatedAt.getTime()])
+									)
+								);
+							};
+							getAll.onerror = () => reject(getAll.error);
+						};
+					})
+			);
+		const flushAutosaveByOpeningSavedWorks = async () => {
+			await page.getByRole('button', { name: 'Saved Works' }).click();
+			await expect(dialog).toBeVisible();
+			await page.keyboard.press('Escape');
+		};
+		const saveOnClose = async (tabName: string, savedName: string) => {
+			await page.getByRole('button', { name: `Close ${tabName}` }).click();
+			await expect(dialog).toBeVisible();
+			await dialog.locator('#save-dialog-name').fill(savedName);
+			await dialog.getByRole('button', { name: 'Save' }).click();
+			await expect(dialog).not.toBeVisible();
+		};
+
+		await canvas.clickCanvas();
+		await page.getByRole('button', { name: 'New tab' }).click();
+		await saveOnClose('Untitled 1', 'Older');
+		await page.getByRole('button', { name: '#FF8A65' }).click();
+		await canvas.clickCanvas();
+		await page.getByRole('button', { name: 'New tab' }).click();
+		await saveOnClose('Untitled 2', 'Newer');
+
+		const beforeReopen = await readSavedUpdatedAt();
+		expect(Object.keys(beforeReopen).sort()).toEqual(['Newer', 'Older']);
+		expect(beforeReopen.Older).toBeLessThan(beforeReopen.Newer);
+
+		await page.getByRole('button', { name: 'Saved Works' }).click();
+		await page.getByRole('button', { name: /^Older/ }).click();
+		await expect(page.getByRole('tab', { selected: true })).toContainText('Older');
+
+		await flushAutosaveByOpeningSavedWorks();
+
+		expect(await readSavedUpdatedAt()).toEqual(beforeReopen);
+	});
+
 	test('save dialog — Cancel keeps tab open', async ({ editorPage }) => {
 		const { canvas, page } = editorPage;
 
