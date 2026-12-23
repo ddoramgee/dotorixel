@@ -44,9 +44,9 @@ Out of scope: warning UI, the Apple shell, reference-image tests, and CI.
   freehand stroke keeps its pixels and is saved.
 - Starting the save at stroke end was not enough. A first version read the stored
   records before writing them and still lost 19 of 40 immediate exits. The write
-  and its commit are now requested before the save first yields. The `saved` flag
-  and creation time come from the last read, are checked against the replaced
-  record, and are corrected if another browser tab changed them.
+  and its commit are now requested before the save first yields.
+  A separate retention record now replaces the original post-commit
+  correction for concurrent saves.
 - The original exit flush waited for a running save. The follow-up below
   changes how the browser receives that write.
 
@@ -331,3 +331,80 @@ The previous 132.8 ms interval did not recur. The longest animation timestamp
 gap was 33.6 ms in the eight original-protocol runs and 34.3 ms in the
 additional probes with animation monitoring. The earlier outlier remains
 unexplained. Only the investigation record changed.
+
+## Follow-up — concurrent browser tabs
+
+Two independent connections reproduced both races on `5244031`. The browser
+tests in `e2e/editor/concurrent-session.test.ts` use two pages in one Chromium
+context. They let IndexedDB commit and withhold the JavaScript completion
+notification for the single-tab workspace write to control the order.
+
+1. A had read an unsaved work. B saved it explicitly. A drew a new pixel
+   and closed before it could correct the stale `saved: false` in its copy.
+   The work disappeared from Saved Works. The test reopens the card and
+   checks the new pixel. The storage test also checks both timestamps,
+   the thumbnail, session restore and later cleanup.
+2. A replaced a two-tab workspace with one tab. B then wrote both tabs
+   and edited the removed work. Releasing A's completion notification let
+   its cleanup delete the work B had just written. The resulting workspace
+   referenced a missing document and failed restoration. The test reloads
+   B and checks both tabs, the selected tab and its pixel. A separate check
+   closes the work again with no intervening writer and verifies deletion.
+
+### Storage changes
+
+An explicit document write now stores `saved` and `createdAt` under the
+array key `[documentId]` in the workspace store, atomically with the document.
+This key cannot collide with the string key `current`. Auto-save still submits
+the selected document bodies, workspace and commit before yielding. It never
+overwrites this separate record. Content, including the name, and workspace
+still follow last-writer-wins. Explicit deletion removes both records.
+
+Reads, saved-work listing and cleanup use this metadata in the same transaction
+as the body. Existing V7 bodies without separate metadata keep their inline
+fields. A writer that saw a separate record tags its body so a missing record
+after deletion does not revive that save. No database upgrade or bulk rewrite
+is needed. Raw inline fields can be stale. Older clients that only read them
+cannot provide these guarantees when versions are mixed.
+
+Cleanup still runs after workspace replacement. Each candidate now gets a
+read-write transaction across both stores. It checks the latest tab order
+and saved state and deletes only a readable, closed, unsaved work. Teardown
+can interrupt cleanup and leave unused data. This does not coordinate live
+editors or merge edits across tabs.
+
+### Concurrent save regression checks
+
+Production builds of `5244031` and the fix used the same WASM binary and
+Playwright Chromium. Both two-page tests failed on the baseline (zero saved
+cards and one restored tab respectively). Each passed five times on the fix.
+The listener must be installed before the application registers its handler.
+The second test checks that the first editor is still waiting before release.
+
+In each build, both the restored canvas and IndexedDB
+showed all expected pixels in 180/180 isolated exit attempts, with no retries.
+
+| Exit condition | Reload losses per build | Tab close losses per build |
+|---|---|---|
+| One click, immediate | 0/20 | 0/20 |
+| Three clicks, immediate | 0/20 | 0/20 |
+| One click, after confirmation in IndexedDB | 0/20 | 0/20 |
+| Three clicks, after confirmation in IndexedDB | 0/20 | 0/20 |
+| Three clicks, immediate, completion listeners delayed 250 ms | 0/10 | 0/10 |
+
+Three runs of 20 strokes per fixture and build, alternating build order.
+Times are median / p95 in ms before → after. Completion measures notification
+from IndexedDB after pointer up. Seven small strokes repeated existing pixels.
+Neither build wrote during pointer moves.
+
+| Work | Document / workspace puts per run in both | Pointer up | Completion |
+|---|---|---|---|
+| 16 px, 1 tab | 13 / 14 | 0.6 / 1.4 → 0.6 / 1.3 | 13.7 / 31.6 → 13.9 / 31.3 |
+| 256 px, 8 tabs, 3 layers × 8 frames | 20 / 20 | 5.0 / 6.9 → 4.9 / 6.1 | 14.9 / 34.5 → 14.9 / 33.4 |
+
+With completion notifications held, 20 synthetic beforeunload events per
+fixture and build still submitted one document each. Synchronous submission
+cost was 0.2 / 0.4 → 0.2 / 0.3 ms for small works and 4.65 / 5.8 → 5.1 / 6.0 ms
+for large works. Explicit saves incur one additional metadata put outside
+these stroke measurements. These local samples do not establish a speedup,
+durable writes after forced termination or behavior in other browsers.

@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { openDB } from 'idb';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { SessionPersistence } from './session-persistence';
 import { SessionStorage } from './session-storage';
 import {
 	celPixelsForFrame,
@@ -1155,16 +1156,18 @@ describe('SessionStorage', () => {
 			}
 		});
 
-		it('keeps a saved flag that another connection set after this one last read the document', async () => {
+		it('keeps the saved flag and creation time set by another connection', async () => {
 			await storage.writeSession(
 				workspaceWithTabs(['doc-1']),
 				[makeSingleLayerV3({ id: 'doc-1' })],
 				NOW
 			);
+			const createdAt = new Date('2026-06-01');
 			const otherConnection = await SessionStorage.open();
 			try {
 				await otherConnection.updateDocument('doc-1', (doc) => ({
 					...doc,
+					createdAt,
 					saved: true
 				}));
 			} finally {
@@ -1181,9 +1184,129 @@ describe('SessionStorage', () => {
 			expect(await storage.getDocument('doc-1')).toMatchObject({
 				name: 'Edited',
 				saved: true,
+				createdAt,
+				updatedAt: later
+			});
+		});
+
+		it('preserves saved V7 documents with inline metadata only', async () => {
+			const raw = await openDB('dotorixel', 7);
+			const legacy = makeSingleLayerV3({ id: 'legacy', saved: true, createdAt: NOW });
+			try {
+				await raw.put('documents', legacy);
+			} finally {
+				raw.close();
+			}
+
+			expect(await storage.getDocument('legacy')).toEqual(legacy);
+			const later = new Date('2026-06-04');
+			await storage.writeSession(workspaceWithTabs(['legacy']), [legacy], later);
+			expect(await storage.getDocument('legacy')).toMatchObject({
+				saved: true,
 				createdAt: NOW,
 				updatedAt: later
 			});
+			expect(await storage.getAllSavedDocuments()).toMatchObject([{ id: 'legacy' }]);
+		});
+
+		it('keeps another connection’s explicit save when the writer exits immediately', async () => {
+			const other = await SessionStorage.open();
+			const persistence = new SessionPersistence(other);
+			try {
+				const ws = workspaceWithTabs(['x']);
+				await other.writeSession(ws, [makeSingleLayerV3({ id: 'x' })], NOW);
+				expect((await storage.getDocument('x'))?.saved).toBe(false);
+				await persistence.saveDocumentAs('x', 'Drawing');
+
+				const edited = makeSingleLayerV3({ id: 'x', name: 'Drawing' });
+				activeCelPixels(edited, 0)[0] = 255;
+				const later = new Date('2026-06-04');
+				const submitted = storage.writeSession(ws, [edited], later);
+				storage.close();
+				const result = await Promise.allSettled([submitted]);
+
+				expect(await other.getDocument('x')).toMatchObject({
+					saved: true,
+					createdAt: NOW,
+					updatedAt: later
+				});
+				expect(result[0].status).toBe('fulfilled');
+				expect(await persistence.getAllSavedDocuments()).toMatchObject([
+					{ id: 'x', pixels: new Uint8Array([255, 0, 0, 255]) }
+				]);
+				expect((await persistence.restore())?.tabs[0].layers[0]).toMatchObject({
+					cels: [{ pixels: new Uint8Array([255, 0, 0, 255]) }]
+				});
+
+				// A subsequent cleanup must also see the explicit save.
+				await other.writeSession(workspaceWithTabs(['y']), [makeSingleLayerV3({ id: 'y' })], later);
+				expect((await other.getDocument('x'))?.saved).toBe(true);
+			} finally {
+				other.close();
+			}
+		});
+
+		it('rolls back a document update if its retention write fails', async () => {
+			const original = makeSingleLayerV3({ id: 'x', saved: false, createdAt: NOW });
+			await storage.writeSession(workspaceWithTabs(['x']), [original], NOW);
+			const put = IDBObjectStore.prototype.put;
+			const writes = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(
+				function (this: IDBObjectStore, ...args) {
+					if (this.name === 'workspace') throw new Error('metadata write failed');
+					return put.apply(this, args);
+				}
+			);
+			try {
+				await expect(new SessionPersistence(storage).saveDocumentAs('x', 'New name'))
+					.rejects.toThrow('metadata write failed');
+			} finally {
+				writes.mockRestore();
+			}
+			expect(await storage.getDocument('x')).toMatchObject({ name: original.name, saved: false });
+			expect(await storage.getAllSavedDocuments()).toEqual([]);
+		});
+
+		it('does not resurrect explicit retention after another editor deletes the work', async () => {
+			const other = await SessionStorage.open();
+			try {
+				await storage.putDocument(makeSingleLayerV3({ id: 'x', saved: true, createdAt: NOW }));
+				expect((await other.getDocument('x'))?.saved).toBe(true);
+				await storage.deleteDocument('x');
+
+				const edited = new Date('2026-06-04');
+				await other.writeSession(workspaceWithTabs(['x']), [makeSingleLayerV3({ id: 'x' })], edited);
+				expect(await storage.getDocument('x')).toMatchObject({ saved: false, createdAt: edited });
+				expect(await storage.getAllSavedDocuments()).toEqual([]);
+			} finally {
+				other.close();
+			}
+		});
+
+		it('keeps an unsaved tab reopened by another writer before cleanup runs', async () => {
+			const other = await SessionStorage.open();
+			try {
+				const both = workspaceWithTabs(['x', 'y']);
+				const x = makeSingleLayerV3({ id: 'x' });
+				const y = makeSingleLayerV3({ id: 'y' });
+				await storage.writeSession(both, [x, y], NOW);
+
+				// Queue the replacement behind the close transaction, before its
+				// completion handler can start a separate cleanup transaction.
+				const closing = storage.writeSession(workspaceWithTabs(['y']), [], NOW);
+				activeCelPixels(x, 0)[1] = 255;
+				const reopening = other.writeSession(both, [x], new Date('2026-06-04'));
+				await Promise.all([closing, reopening]);
+
+				const restored = await new SessionPersistence(other).restore();
+				expect(restored?.tabs.map((tab) => tab.id)).toEqual(['x', 'y']);
+				expect(restored?.tabs[0].layers[0]).toMatchObject({
+					cels: [{ pixels: new Uint8Array([0, 255, 0, 255]) }]
+				});
+				await other.writeSession(workspaceWithTabs(['y']), [], NOW);
+				expect(await storage.getDocument('x')).toBeUndefined();
+			} finally {
+				other.close();
+			}
 		});
 
 		it('deletes a closed unsaved document and keeps a closed saved one', async () => {

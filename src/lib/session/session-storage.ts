@@ -1,4 +1,4 @@
-import { openDB, type IDBPDatabase } from 'idb';
+import { openDB, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import type {
 	DocumentContentRecord,
 	DocumentRecord,
@@ -16,15 +16,17 @@ import {
 	migrateV6ToV7
 } from './session-storage-types';
 
+type StoredContent = StoredDocument & { externalRetention?: true };
+
 interface DotorixelDB {
 	documents: {
 		key: string;
-		value: StoredDocument;
+		value: StoredContent;
 		indexes: { updatedAt: Date };
 	};
 	workspace: {
-		key: string;
-		value: WorkspaceRecord;
+		key: string | [string];
+		value: WorkspaceRecord | RetentionRecord;
 	};
 }
 
@@ -52,22 +54,55 @@ function normalizeToV7(stored: StoredDocument): DocumentRecord {
 	);
 }
 
-/** What a document keeps from its stored record when its content is rewritten. */
 type DocumentRetention = Pick<DocumentRecord, 'saved' | 'createdAt'>;
 
-/** `undefined` when there is no stored record, or it cannot be read. */
-function retentionOf(stored: StoredDocument | undefined): DocumentRetention | undefined {
-	if (!stored) return undefined;
-	try {
-		const { saved, createdAt } = normalizeToV7(stored);
-		return { saved, createdAt };
-	} catch {
-		return undefined;
-	}
+// The existing keyPath is "id". Array keys are disjoint from the string
+// workspace key, so V7 databases need no upgrade or rewrite. Only explicit
+// document writes own this record. Auto-save can replace pixels immediately
+// without overwriting a concurrent decision to keep the document.
+interface RetentionRecord extends DocumentRetention {
+	id: [string];
 }
 
-function isSameRetention(a: DocumentRetention, b: DocumentRetention): boolean {
-	return a.saved === b.saved && a.createdAt.getTime() === b.createdAt.getTime();
+const SESSION_STORES = ['documents', 'workspace'] as const;
+type SessionTransaction<Mode extends 'readonly' | 'readwrite' = 'readonly' | 'readwrite'> =
+	IDBPTransaction<DotorixelDB, typeof SESSION_STORES, Mode>;
+
+async function currentWorkspace(tx: SessionTransaction): Promise<WorkspaceRecord | undefined> {
+	const record = await tx.objectStore('workspace').get('current');
+	return record && 'tabOrder' in record ? record : undefined;
+}
+
+function withRetention(stored: StoredContent, retention?: RetentionRecord): DocumentRecord {
+	const { externalRetention, ...content } = stored;
+	const doc = normalizeToV7(content);
+	if (retention) return { ...doc, saved: retention.saved, createdAt: retention.createdAt };
+	// A stale editor can write its copy after another editor deleted both
+	// records. Recreate the content as unsaved, without reviving the old save.
+	if (externalRetention) return { ...doc, saved: false, createdAt: doc.updatedAt };
+	return doc;
+}
+
+async function readDocument(tx: SessionTransaction, id: string) {
+	const [stored, retention] = await Promise.all([
+		tx.objectStore('documents').get(id),
+		tx.objectStore('workspace').get([id])
+	]);
+	if (!stored) return undefined;
+	const metadata = retention && 'saved' in retention ? retention : undefined;
+	const record = withRetention(stored, metadata);
+	return { record, hasRetention: !!metadata };
+}
+
+function writeDocument(tx: SessionTransaction<'readwrite'>, doc: DocumentRecord): void {
+	reportThroughTransaction(tx.objectStore('documents').put(doc));
+	const retention: RetentionRecord = { id: [doc.id], saved: doc.saved, createdAt: doc.createdAt };
+	reportThroughTransaction(tx.objectStore('workspace').put(retention));
+}
+
+function removeDocument(tx: SessionTransaction<'readwrite'>, id: string): void {
+	reportThroughTransaction(tx.objectStore('documents').delete(id));
+	reportThroughTransaction(tx.objectStore('workspace').delete([id]));
 }
 
 /** A failed write aborts its transaction, so `tx.done` is the one place that reports it. */
@@ -88,7 +123,7 @@ function abortQuietly(tx: { abort(): void; readonly done: Promise<void> }): void
 export class SessionStorage {
 	#db: IDBPDatabase<DotorixelDB>;
 	/** Last seen retention per document, so a rewrite need not wait for a read. */
-	#knownRetention = new Map<string, DocumentRetention>();
+	#knownRetention = new Map<string, DocumentRetention & { externalRetention?: true }>();
 
 	private constructor(db: IDBPDatabase<DotorixelDB>) {
 		this.#db = db;
@@ -126,25 +161,40 @@ export class SessionStorage {
 
 	/** Read a document, normalizing any historical version to the current schema. */
 	async getDocument(id: string): Promise<DocumentRecord | undefined> {
-		const stored = await this.#db.get('documents', id);
-		if (!stored) return undefined;
-		const record = normalizeToV7(stored);
-		this.#remember(record);
-		return record;
+		const tx = this.#db.transaction(SESSION_STORES);
+		const found = await readDocument(tx, id);
+		if (!found) return undefined;
+		this.#remember(found.record, found.hasRetention);
+		return found.record;
 	}
 
 	async putDocument(doc: DocumentRecord): Promise<void> {
-		await this.#db.put('documents', doc);
-		this.#remember(doc);
+		const tx = this.#db.transaction(SESSION_STORES, 'readwrite');
+		try {
+			writeDocument(tx, doc);
+			await tx.done;
+			this.#remember(doc, true);
+		} catch (error) {
+			abortQuietly(tx);
+			throw error;
+		}
 	}
 
 	/** Returns saved documents sorted by most recently modified first. */
 	async getAllSavedDocuments(): Promise<SavedDocumentSummary[]> {
-		const all = await this.#db.getAllFromIndex('documents', 'updatedAt');
+		const tx = this.#db.transaction(SESSION_STORES);
+		const [all, metadata] = await Promise.all([
+			tx.objectStore('documents').index('updatedAt').getAll(),
+			tx.objectStore('workspace').getAll(IDBKeyRange.lowerBound([]))
+		]);
+		const retention = new Map<string, RetentionRecord>();
+		for (const record of metadata) {
+			if ('saved' in record) retention.set(record.id[0], record);
+		}
 		const saved: SavedDocumentSummary[] = [];
 		for (const doc of all) {
 			try {
-				const record = normalizeToV7(doc);
+				const record = withRetention(doc, retention.get(doc.id));
 				if (!record.saved) continue;
 				saved.push({
 					id: record.id,
@@ -165,12 +215,14 @@ export class SessionStorage {
 	}
 
 	async deleteDocument(id: string): Promise<void> {
-		await this.#db.delete('documents', id);
+		const tx = this.#db.transaction(SESSION_STORES, 'readwrite');
+		removeDocument(tx, id);
+		await tx.done;
 		this.#knownRetention.delete(id);
 	}
 
 	async getWorkspace(): Promise<WorkspaceRecord | undefined> {
-		return this.#db.get('workspace', 'current');
+		return currentWorkspace(this.#db.transaction(SESSION_STORES));
 	}
 
 	async putWorkspace(ws: WorkspaceRecord): Promise<void> {
@@ -193,72 +245,58 @@ export class SessionStorage {
 		documents: readonly DocumentContentRecord[],
 		now: Date
 	): Promise<void> {
-		const written = documents.map((doc) => ({
-			...doc,
-			...(this.#knownRetention.get(doc.id) ?? { saved: false, createdAt: now }),
-			updatedAt: now
-		}));
-		for (const doc of written) this.#remember(doc);
-		const replaced = await this.#replaceSession(workspace, written);
-
-		const openIds = new Set(workspace.tabOrder);
-		const closedIds = (replaced.workspace?.tabOrder ?? []).filter((id) => !openIds.has(id));
-		for (const id of closedIds) await this.#deleteIfUnsaved(id);
-
-		for (const [i, doc] of written.entries()) {
-			const actual = retentionOf(replaced.documents[i]) ?? { saved: false, createdAt: now };
-			if (!isSameRetention(doc, actual)) {
-				// Another browser tab saved, deleted, or recreated the document since
-				// this one last read it.
-				await this.updateDocument(doc.id, (current) => ({ ...current, ...actual }));
-			}
-		}
-	}
-
-	/** Puts every record in one transaction and returns the ones they replaced. */
-	async #replaceSession(
-		workspace: WorkspaceRecord,
-		documents: readonly DocumentRecord[]
-	): Promise<{ workspace?: WorkspaceRecord; documents: (StoredDocument | undefined)[] }> {
-		const tx = this.#db.transaction(['documents', 'workspace'], 'readwrite');
+		const tx = this.#db.transaction(SESSION_STORES, 'readwrite');
 		const documentStore = tx.objectStore('documents');
 		const workspaceStore = tx.objectStore('workspace');
+		let previous: WorkspaceRecord | undefined;
 		try {
-			// Requests run in order, so these reads see the records before the puts.
-			const reads = Promise.all([
-				workspaceStore.get('current'),
-				Promise.all(documents.map((doc) => documentStore.get(doc.id)))
-			]);
-			reads.catch(() => {});
-			for (const doc of documents) reportThroughTransaction(documentStore.put(doc));
+			const read = currentWorkspace(tx);
+			read.catch(() => {});
+			for (const doc of documents) {
+				// A second stroke can be submitted before the first one finishes.
+				const retention = this.#knownRetention.get(doc.id) ?? { saved: false, createdAt: now };
+				this.#knownRetention.set(doc.id, retention);
+				reportThroughTransaction(documentStore.put({ ...doc, ...retention, updatedAt: now }));
+			}
 			reportThroughTransaction(workspaceStore.put(workspace));
 			tx.commit();
-
 			await tx.done;
-			const [previousWorkspace, previousDocuments] = await reads;
-			return { workspace: previousWorkspace, documents: previousDocuments };
+			previous = await read;
 		} catch (error) {
 			abortQuietly(tx);
 			throw error;
 		}
+
+		const openIds = new Set(workspace.tabOrder);
+		for (const id of previous?.tabOrder ?? []) {
+			if (!openIds.has(id)) await this.#deleteIfClosedAndUnsaved(id);
+		}
 	}
 
-	async #deleteIfUnsaved(id: string): Promise<void> {
-		const tx = this.#db.transaction('documents', 'readwrite');
+	async #deleteIfClosedAndUnsaved(id: string): Promise<void> {
+		// A different connection may have reopened the document between
+		// replacement and cleanup. Hold both stores until the delete commits.
+		const tx = this.#db.transaction(SESSION_STORES, 'readwrite');
 		try {
-			// An unreadable record counts as possibly saved, so it is kept.
-			const isUnsaved = retentionOf(await tx.store.get(id))?.saved === false;
-			if (isUnsaved) reportThroughTransaction(tx.store.delete(id));
+			const workspace = await currentWorkspace(tx);
+			// Keep unreadable records. Transaction failures still reject tx.done.
+			const closed = workspace && !workspace.tabOrder.includes(id);
+			const doc = closed ? await readDocument(tx, id).catch(() => undefined) : undefined;
+			const shouldDelete = doc?.record.saved === false;
+			if (shouldDelete) removeDocument(tx, id);
 			await tx.done;
-			if (isUnsaved) this.#knownRetention.delete(id);
+			if (shouldDelete) this.#knownRetention.delete(id);
 		} catch (error) {
 			abortQuietly(tx);
 			throw error;
 		}
 	}
 
-	#remember({ id, saved, createdAt }: DocumentRecord): void {
-		this.#knownRetention.set(id, { saved, createdAt });
+	#remember({ id, saved, createdAt }: DocumentRecord, hasRetention: boolean): void {
+		this.#knownRetention.set(
+			id,
+			hasRetention ? { saved, createdAt, externalRetention: true } : { saved, createdAt }
+		);
 	}
 
 	/** Rewrites one document in a single transaction. No-op when it does not exist. */
@@ -266,13 +304,13 @@ export class SessionStorage {
 		id: string,
 		update: (doc: DocumentRecord) => DocumentRecord
 	): Promise<void> {
-		const tx = this.#db.transaction('documents', 'readwrite');
+		const tx = this.#db.transaction(SESSION_STORES, 'readwrite');
 		try {
-			const stored = await tx.store.get(id);
-			const updated = stored && update(normalizeToV7(stored));
-			if (updated) reportThroughTransaction(tx.store.put(updated));
+			const stored = await readDocument(tx, id);
+			const updated = stored && update(stored.record);
+			if (updated) writeDocument(tx, updated);
 			await tx.done;
-			if (updated) this.#remember(updated);
+			if (updated) this.#remember(updated, true);
 		} catch (error) {
 			abortQuietly(tx);
 			throw error;
