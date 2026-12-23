@@ -201,6 +201,8 @@
 	"label_displaySettings": "Display settings",
 	"display_currentTab": "Current tab",
 	"label_centerGuides": "Center guides",
+	"action_toggleCenterGuides": "Toggle Center Guides",
+	"label_showCenterGuides": "Show guides",
 	"label_centerGuideAxes": "Center guide axes",
 	"centerGuideAxes_both": "Both axes",
 	"centerGuideAxes_vertical": "Vertical",

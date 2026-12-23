@@ -201,6 +201,8 @@
 	"label_displaySettings": "表示設定",
 	"display_currentTab": "現在のタブ",
 	"label_centerGuides": "中央ガイド",
+	"action_toggleCenterGuides": "中央ガイド切替",
+	"label_showCenterGuides": "ガイドを表示",
 	"label_centerGuideAxes": "中央ガイドの軸",
 	"centerGuideAxes_both": "両方の軸",
 	"centerGuideAxes_vertical": "縦のみ",

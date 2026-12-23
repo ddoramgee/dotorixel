@@ -347,7 +347,7 @@
 		modal.close();
 	}
 
-	function handleOpenDisplaySettingsSheet() {
+	function handleOpenDisplaySettingsFromSettingsTab() {
 		// The Settings tab replaces the canvas; go back to it so guide changes
 		// preview on the artwork behind the sheet.
 		activeTab = 'draw';
@@ -652,6 +652,7 @@
 		<TopBar
 			zoomPercent={workspace.activeTab.zoomPercent}
 			showGrid={workspace.activeTab.viewport.showGrid}
+			showCenterGuides={workspace.activeTab.viewport.showCenterGuides}
 			pixelPerfect={workspace.shared.pixelPerfect}
 			pixelPerfectDisabled={pixelPerfectDisabled}
 			isExportOpen={workspace.activeTab.isExportUIOpen}
@@ -662,6 +663,7 @@
 			onZoomReset={() => workspace.activeTab.zoomReset()}
 			onFit={() => workspace.activeTab.zoomFit()}
 			onGridToggle={() => workspace.activeTab.toggleGrid()}
+			onCenterGuidesToggle={() => workspace.activeTab.toggleCenterGuides()}
 			onPixelPerfectToggle={handlePixelPerfectToggle}
 			onExportToggle={() => workspace.activeTab.toggleExportUI()}
 			onExportConfirm={handleExportConfirm}
@@ -669,9 +671,9 @@
 			isSavedWorkOpen={activeModal?.kind === 'savedWork'}
 			onOpenReferences={handleOpenReferences}
 			isReferencesOpen={activeModal?.kind === 'references'}
-			isDisplaySettingsOpen={isDisplaySettingsOpen}
-			onDisplaySettingsToggle={() => (isDisplaySettingsOpen = !isDisplaySettingsOpen)}
-			displaySettings={displaySettings}
+			isGuideSettingsOpen={isDisplaySettingsOpen}
+			onGuideSettingsToggle={() => (isDisplaySettingsOpen = !isDisplaySettingsOpen)}
+			guideSettings={displaySettings}
 		/>
 
 		<TabStrip
@@ -813,11 +815,14 @@
 		<AppBar
 			activeTab={activeTab}
 			showGrid={workspace.activeTab.viewport.showGrid}
+			showCenterGuides={workspace.activeTab.viewport.showCenterGuides}
 			pixelPerfect={workspace.shared.pixelPerfect}
 			pixelPerfectDisabled={pixelPerfectDisabled}
 			zoomPercent={workspace.activeTab.zoomPercent}
 			onGridToggle={() => workspace.activeTab.toggleGrid()}
+			onCenterGuidesToggle={() => workspace.activeTab.toggleCenterGuides()}
 			onPixelPerfectToggle={handlePixelPerfectToggle}
+			onOpenGuideSettings={() => (isDisplaySettingsOpen = true)}
 			onExport={() => workspace.activeTab.toggleExportUI()}
 			onZoomIn={() => workspace.activeTab.zoomIn()}
 			onZoomOut={() => workspace.activeTab.zoomOut()}
@@ -911,7 +916,7 @@
 					onClear={() => workspace.activeTab.clear()}
 					onGridToggle={() => workspace.activeTab.toggleGrid()}
 					onCenterGuidesToggle={() => workspace.activeTab.toggleCenterGuides()}
-					onOpenDisplaySettings={handleOpenDisplaySettingsSheet}
+					onOpenDisplaySettings={handleOpenDisplaySettingsFromSettingsTab}
 					onAnchorChange={(anchor) => workspace.setActiveResizeAnchor(anchor)}
 					onFlipCanvasHorizontal={() => workspace.activeTab.flipCanvasHorizontal()}
 					onFlipCanvasVertical={() => workspace.activeTab.flipCanvasVertical()}

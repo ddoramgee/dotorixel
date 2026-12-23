@@ -14,7 +14,11 @@
 		showCenterGuides: boolean;
 		centerGuideAxes: CenterGuideAxes;
 		centerGuideAppearance: CenterGuideAppearance;
-		/** `touch` raises every control to the touch-target minimum. */
+		/**
+		 * `docked` fills the center guides popover, beside the toolbar's own grid
+		 * button. `touch` adds the grid switch and raises every control to the
+		 * touch-target minimum.
+		 */
 		variant?: 'docked' | 'touch';
 		onGridToggle: () => void;
 		onCenterGuidesToggle: () => void;
@@ -87,11 +91,11 @@
 	}
 </script>
 
-{#snippet switchRow(label: string, isOn: boolean, onToggle: () => void, shortcut: string)}
+{#snippet switchRow(label: string, isOn: boolean, onToggle: () => void, shortcut?: string)}
 	<div class="row">
 		<span class="row-label">
 			{label}
-			{#if variant === 'docked'}<kbd>{shortcut}</kbd>{/if}
+			{#if shortcut}<kbd>{shortcut}</kbd>{/if}
 		</span>
 		<button
 			type="button"
@@ -111,8 +115,12 @@
 <div class="display-settings {variant}" onkeydown={keepControlKeysFromEditor}>
 	<section class="group">
 		<h3 class="group-title">{m.display_currentTab()}</h3>
-		{@render switchRow(m.label_showGrid(), showGrid, onGridToggle, 'G')}
-		{@render switchRow(m.label_centerGuides(), showCenterGuides, onCenterGuidesToggle, 'Shift+G')}
+		{#if variant === 'touch'}
+			{@render switchRow(m.label_showGrid(), showGrid, onGridToggle)}
+			{@render switchRow(m.label_centerGuides(), showCenterGuides, onCenterGuidesToggle)}
+		{:else}
+			{@render switchRow(m.label_showCenterGuides(), showCenterGuides, onCenterGuidesToggle, 'Shift+G')}
+		{/if}
 		<div class="segments" role="group" aria-label={m.label_centerGuideAxes()}>
 			{#each CENTER_GUIDE_AXES as axes (axes)}
 				<button

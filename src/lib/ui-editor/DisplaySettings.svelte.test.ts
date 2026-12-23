@@ -30,8 +30,15 @@ afterEach(() => {
 });
 
 describe('DisplaySettings', () => {
-	it('shows grid and guide visibility separately, and the chosen axis while guides are off', () => {
+	it('leaves the grid to the toolbar when docked', () => {
 		renderDisplaySettings();
+
+		expect(screen.getAllByRole('switch')).toHaveLength(1);
+		expect(screen.getByRole('switch', { name: 'Show guides' })).toBeTruthy();
+	});
+
+	it('shows grid and guide visibility separately, and the chosen axis while guides are off', () => {
+		renderDisplaySettings({ variant: 'touch' });
 
 		expect(screen.getByRole('switch', { name: 'Show Grid' }).getAttribute('aria-checked')).toBe('true');
 		expect(screen.getByRole('switch', { name: 'Center guides' }).getAttribute('aria-checked')).toBe('false');
@@ -42,7 +49,7 @@ describe('DisplaySettings', () => {
 	it('reports each choice through its own handler', async () => {
 		const props = renderDisplaySettings();
 
-		await fireEvent.click(screen.getByRole('switch', { name: 'Center guides' }));
+		await fireEvent.click(screen.getByRole('switch', { name: 'Show guides' }));
 		await fireEvent.click(screen.getByRole('button', { name: 'Horizontal' }));
 		await fireEvent.click(screen.getByRole('button', { name: 'Dashed' }));
 		await fireEvent.click(screen.getByRole('button', { name: 'Restore defaults' }));
@@ -100,14 +107,17 @@ describe('DisplaySettings', () => {
 	});
 
 	it.each([
-		['en', 'Center guides', 'Both axes', 'Dashed', 'Restore defaults'],
-		['ko', '중앙 가이드선', '두 축', '점선', '기본값 복원'],
-		['ja', '中央ガイド', '両方の軸', '破線', '既定値に戻す']
-	] as const)('renders localized labels for %s', (locale, guides, both, dashed, reset) => {
+		['en', 'Center guides', 'Show guides', 'Both axes', 'Dashed', 'Restore defaults'],
+		['ko', '중앙 가이드선', '가이드선 표시', '두 축', '점선', '기본값 복원'],
+		['ja', '中央ガイド', 'ガイドを表示', '両方の軸', '破線', '既定値に戻す']
+	] as const)('renders localized labels for %s', (locale, touchGuides, dockedGuides, both, dashed, reset) => {
 		overwriteGetLocale(() => locale);
-		renderDisplaySettings();
+		const { unmount } = renderDisplaySettings({ variant: 'touch' });
+		expect(screen.getByRole('switch', { name: touchGuides })).toBeTruthy();
+		unmount();
 
-		expect(screen.getByRole('switch', { name: guides })).toBeTruthy();
+		renderDisplaySettings();
+		expect(screen.getByRole('switch', { name: dockedGuides })).toBeTruthy();
 		for (const name of [both, dashed, reset]) {
 			expect(screen.getByRole('button', { name })).toBeTruthy();
 		}

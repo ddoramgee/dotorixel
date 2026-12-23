@@ -9,6 +9,7 @@
 	<TopBar
 		zoomPercent={800}
 		showGrid={true}
+		showCenterGuides={true}
 		isExportOpen={false}
 		canvasWidth={16}
 		canvasHeight={16}
@@ -17,6 +18,7 @@
 		onZoomReset={() => {}}
 		onFit={() => {}}
 		onGridToggle={() => {}}
+		onCenterGuidesToggle={() => {}}
 		pixelPerfect={true}
 		pixelPerfectDisabled={false}
 		onPixelPerfectToggle={() => {}}
@@ -24,9 +26,9 @@
 		onExportConfirm={() => {}}
 		onBrowseSavedWork={() => {}}
 		onOpenReferences={() => {}}
-		onDisplaySettingsToggle={() => {}}
+		onGuideSettingsToggle={() => {}}
 	>
-		{#snippet displaySettings()}{/snippet}
+		{#snippet guideSettings()}{/snippet}
 	</TopBar>
 </Story>
 
@@ -34,6 +36,7 @@
 	<TopBar
 		zoomPercent={100}
 		showGrid={false}
+		showCenterGuides={false}
 		isExportOpen={false}
 		canvasWidth={32}
 		canvasHeight={32}
@@ -42,6 +45,7 @@
 		onZoomReset={() => {}}
 		onFit={() => {}}
 		onGridToggle={() => {}}
+		onCenterGuidesToggle={() => {}}
 		pixelPerfect={true}
 		pixelPerfectDisabled={false}
 		onPixelPerfectToggle={() => {}}
@@ -49,8 +53,8 @@
 		onExportConfirm={() => {}}
 		onBrowseSavedWork={() => {}}
 		onOpenReferences={() => {}}
-		onDisplaySettingsToggle={() => {}}
+		onGuideSettingsToggle={() => {}}
 	>
-		{#snippet displaySettings()}{/snippet}
+		{#snippet guideSettings()}{/snippet}
 	</TopBar>
 </Story>

@@ -83,13 +83,13 @@ async function exportPng(page: Page): Promise<Buffer> {
 
 test.describe('Center guides — docked layout', () => {
 	const openSettings = (page: Page) =>
-		page.getByRole('button', { name: 'Display settings' }).click();
+		page.getByRole('button', { name: 'Guide settings' }).click();
 
 	test('Shift+G and the axis buttons control the guides of the current tab only', async ({
 		editorPage
 	}) => {
 		const { page } = editorPage;
-		const guides = page.getByRole('switch', { name: 'Center guides' });
+		const guides = page.getByRole('switch', { name: 'Show guides' });
 		await openFittedTab(page);
 		const without = await readCenterLines(page);
 
@@ -129,14 +129,14 @@ test.describe('Center guides — docked layout', () => {
 		await expect(selection).toBeVisible();
 
 		await openSettings(page);
-		const guides = page.getByRole('switch', { name: 'Center guides' });
+		const guides = page.getByRole('switch', { name: 'Show guides' });
 		await guides.focus();
 		await page.keyboard.press('Space');
 		await expect(guides).toBeChecked();
 		await page.keyboard.press('Escape');
 
 		await expect(guides).not.toBeVisible();
-		await expect(page.getByRole('button', { name: 'Display settings' })).toBeFocused();
+		await expect(page.getByRole('button', { name: 'Guide settings' })).toBeFocused();
 		await expect(selection).toBeVisible();
 	});
 
@@ -153,7 +153,7 @@ test.describe('Center guides — docked layout', () => {
 		await waitForSessionRestored(page);
 
 		await openSettings(page);
-		await expect(page.getByRole('switch', { name: 'Center guides' })).toBeChecked();
+		await expect(page.getByRole('switch', { name: 'Show guides' })).toBeChecked();
 		for (const name of ['Horizontal', 'Dashed']) {
 			await expect(page.getByRole('button', { name, exact: true })).toHaveAttribute(
 				'aria-pressed',
@@ -234,7 +234,7 @@ test.describe('Center guides — docked layout', () => {
 		await page.getByRole('button', { name: 'Close Sprite' }).click();
 		await reopenSavedWork();
 		await openSettings(page);
-		await expect(page.getByRole('switch', { name: 'Center guides' })).not.toBeChecked();
+		await expect(page.getByRole('switch', { name: 'Show guides' })).not.toBeChecked();
 		await expect(page.getByRole('button', { name: 'Both axes' })).toHaveAttribute(
 			'aria-pressed',
 			'true'
@@ -244,6 +244,95 @@ test.describe('Center guides — docked layout', () => {
 			'true'
 		);
 	});
+
+	test('the split button toggles the current tab; its arrow only opens guide settings', async ({
+		editorPage
+	}) => {
+		const { page } = editorPage;
+		const toggle = page.getByRole('button', { name: 'Toggle Center Guides' });
+		const popover = page.getByRole('dialog', { name: 'Center guides' });
+		await expect(page.getByRole('button', { name: 'Display settings' })).toHaveCount(0);
+
+		await toggle.click();
+		await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+		await expect(popover).toHaveCount(0);
+		await openSettings(page);
+		await expect(popover).toBeVisible();
+		await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+		await expect(popover.getByRole('switch')).toHaveCount(1);
+
+		// Toggling beside the open popover updates it in place.
+		await toggle.click();
+		await expect(popover.getByRole('switch')).not.toBeChecked();
+		await page.keyboard.press('Shift+G');
+		await expect(popover.getByRole('switch')).toBeChecked();
+		await openSettings(page);
+		await expect(popover).toHaveCount(0);
+
+		await page.getByRole('button', { name: 'New tab' }).click();
+		await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+		await page.getByRole('tab').first().click();
+		await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+		const grid = page.getByRole('button', { name: 'Toggle Grid' });
+		const gridBefore = await grid.getAttribute('aria-pressed');
+		await page.keyboard.press('g');
+		await expect(grid).not.toHaveAttribute('aria-pressed', gridBefore!);
+		await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+	});
+
+	test('the split button is described by tooltips and works from the keyboard', async ({
+		editorPage
+	}) => {
+		const { page } = editorPage;
+		const toggle = page.getByRole('button', { name: 'Toggle Center Guides' });
+		const arrow = page.getByRole('button', { name: 'Guide settings' });
+		const popover = page.getByRole('dialog', { name: 'Center guides' });
+		const tip = page.locator('[data-dotorixel-tooltip]');
+		await toggle.hover();
+		await expect(tip).toHaveText('Toggle Center GuidesShift+G');
+		await arrow.hover();
+		await expect(tip).toHaveText('Guide settings');
+
+		await page.getByRole('button', { name: 'Toggle Grid' }).focus();
+		await page.keyboard.press('Tab');
+		await expect(toggle).toBeFocused();
+		await page.keyboard.press('Space');
+		await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+		await page.keyboard.press('Enter');
+		await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+		await page.keyboard.press('Tab');
+		await expect(arrow).toBeFocused();
+		for (const key of ['Space', 'Enter']) {
+			await page.keyboard.press(key);
+			await expect(popover).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(popover).toHaveCount(0);
+			await expect(arrow).toBeFocused();
+		}
+		await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+	});
+
+	test('Space still pans after the guides are toggled with the mouse', async ({ editorPage }) => {
+		const { page } = editorPage;
+		const toggle = page.getByRole('button', { name: 'Toggle Center Guides' });
+		await toggle.click();
+		await page.keyboard.press('Space');
+		await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+	});
+
+	for (const width of [1024, 1440]) {
+		test(`the toolbar and guide popover fit at ${width}px`, async ({ editorPage }) => {
+			const { page } = editorPage;
+			await page.setViewportSize({ width, height: 800 });
+			await openSettings(page);
+			const popover = (await page.getByRole('dialog', { name: 'Center guides' }).boundingBox())!;
+			expect(popover.x).toBeGreaterThanOrEqual(0);
+			expect(popover.x + popover.width).toBeLessThanOrEqual(width);
+			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+		});
+	}
 });
 
 test.describe('Center guides — tab layout', () => {
@@ -292,6 +381,140 @@ test.describe('Center guides — tab layout', () => {
 
 			await page.mouse.click(viewport.width / 2, canvasTop + 5);
 			await expect(sheet).not.toBeVisible();
+		});
+	}
+});
+
+test.describe('Center guides — app bar button on touch', () => {
+	test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+	/** Drives the browser's own touch pipeline, including its synthesized clicks. */
+	async function touchDriver(page: Page) {
+		const client = await page.context().newCDPSession(page);
+		const button = page.getByRole('button', { name: 'Toggle Center Guides' });
+		const box = (await button.boundingBox())!;
+		const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+		const send = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points = [center]) =>
+			client.send('Input.dispatchTouchEvent', {
+				type,
+				touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : points
+			});
+		return {
+			button,
+			center,
+			send,
+			tap: async () => {
+				await send('touchStart');
+				await send('touchEnd');
+			}
+		};
+	}
+
+	for (const tab of ['DRAW', 'LAYERS']) {
+		test(`tap toggles once and hold opens the sheet once in ${tab}`, async ({ editorPage }) => {
+			const { page } = editorPage;
+			const tabButton = page.getByRole('button', { name: tab, exact: true });
+			await tabButton.tap();
+			const { button, send, tap } = await touchDriver(page);
+			const sheet = page.getByRole('dialog', { name: 'Display settings' });
+			await page.evaluate(() => {
+				const counts = { opened: 0 };
+				Object.assign(window, { sheetCounts: counts });
+				new MutationObserver((records) => {
+					for (const node of records.flatMap((record) => [...record.addedNodes])) {
+						if (node instanceof Element && node.matches('.bottom-sheet-content')) counts.opened++;
+					}
+				}).observe(document.body, { childList: true, subtree: true });
+			});
+			const openedCount = () =>
+				page.evaluate(() => (window as unknown as { sheetCounts: { opened: number } }).sheetCounts.opened);
+
+			let holds = 0;
+			for (const pressed of ['true', 'false']) {
+				await tap();
+				await expect(button).toHaveAttribute('aria-pressed', pressed);
+
+				await send('touchStart');
+				await expect(sheet).toBeVisible();
+				// Past the browser's own long-press time.
+				await page.waitForTimeout(700);
+				await send('touchEnd');
+				await page.waitForTimeout(600);
+				await expect(sheet).toBeVisible();
+				expect(await openedCount()).toBe(++holds);
+				await expect(button).toHaveAttribute('aria-pressed', pressed);
+				await expect(sheet.getByRole('button', { name: 'Both axes' })).toHaveAttribute(
+					'aria-pressed',
+					'true'
+				);
+				await expect(tabButton).toBeVisible();
+				await expect(page.locator('canvas.pixel-canvas')).toBeVisible();
+				await expect(page.locator('.tool-strip')).toHaveCount(tab === 'DRAW' ? 1 : 0);
+
+				await page.keyboard.press('Escape');
+				await expect(sheet).toHaveCount(0);
+			}
+		});
+	}
+
+	test('releasing right after the sheet opens keeps it open', async ({ editorPage }) => {
+		const { page } = editorPage;
+		const { button, send } = await touchDriver(page);
+		const sheet = page.getByRole('dialog', { name: 'Display settings' });
+		await send('touchStart');
+		await sheet.waitFor({ state: 'attached' });
+		await send('touchEnd');
+		await page.waitForTimeout(600);
+		await expect(sheet).toBeVisible();
+		await expect(button).toHaveAttribute('aria-pressed', 'false');
+	});
+
+	test('dragging away or a canceled touch does nothing, and the next tap toggles', async ({
+		editorPage
+	}) => {
+		const { page } = editorPage;
+		const { button, center, send, tap } = await touchDriver(page);
+		const sheet = page.getByRole('dialog', { name: 'Display settings' });
+
+		await send('touchStart');
+		await send('touchMove', [{ x: center.x, y: center.y + 120 }]);
+		await page.waitForTimeout(600);
+		await send('touchEnd');
+		await expect(sheet).toHaveCount(0);
+		await expect(button).toHaveAttribute('aria-pressed', 'false');
+		await tap();
+		await expect(button).toHaveAttribute('aria-pressed', 'true');
+
+		await send('touchStart');
+		await send('touchCancel');
+		await page.waitForTimeout(600);
+		await expect(sheet).toHaveCount(0);
+		await expect(button).toHaveAttribute('aria-pressed', 'true');
+		await tap();
+		await expect(button).toHaveAttribute('aria-pressed', 'false');
+	});
+
+	for (const width of [320, 360, 375, 390, 744]) {
+		test(`app bar targets are at least 44px without overflow at ${width}px`, async ({
+			editorPage
+		}) => {
+			const { page } = editorPage;
+			await page.setViewportSize({ width, height: 844 });
+			for (const tab of ['DRAW', 'LAYERS']) {
+				await page.getByRole('button', { name: tab, exact: true }).click();
+				const targets = await page.locator('.app-bar :is(a, .toolbar-btn)').all();
+				expect(targets).toHaveLength(7);
+				let previousRight = 0;
+				for (const target of targets) {
+					const box = (await target.boundingBox())!;
+					expect(box.width).toBeGreaterThanOrEqual(44);
+					expect(box.height).toBeGreaterThanOrEqual(44);
+					expect(box.x).toBeGreaterThanOrEqual(previousRight - 0.01);
+					previousRight = box.x + box.width;
+				}
+				expect(previousRight).toBeLessThanOrEqual(width);
+				expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+			}
 		});
 	}
 });

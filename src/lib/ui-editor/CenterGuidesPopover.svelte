@@ -6,11 +6,13 @@
 	interface Props {
 		/** The button that opened the popover; Escape returns focus to it. */
 		triggerEl?: HTMLElement;
+		/** Control group holding the trigger; pressing inside it keeps the popover open. */
+		triggerGroupEl?: HTMLElement;
 		onClose: () => void;
 		children: Snippet;
 	}
 
-	let { triggerEl, onClose, children }: Props = $props();
+	let { triggerEl, triggerGroupEl, onClose, children }: Props = $props();
 
 	function focusOnOpen(node: HTMLElement): void {
 		node.focus({ preventScroll: true });
@@ -29,18 +31,19 @@
 <svelte:window onkeydowncapture={handleWindowKeyDown} />
 
 <div
-	class="display-settings-popover"
+	class="center-guides-popover"
 	role="dialog"
-	aria-label={m.label_displaySettings()}
+	aria-label={m.label_centerGuides()}
 	tabindex="-1"
 	use:focusOnOpen
-	use:clickOutside={{ onClose, exclude: triggerEl ? [triggerEl] : [] }}
+	use:clickOutside={{ onClose, exclude: triggerGroupEl ? [triggerGroupEl] : [] }}
 >
+	<h2 class="title">{m.label_centerGuides()}</h2>
 	{@render children()}
 </div>
 
 <style>
-	.display-settings-popover {
+	.center-guides-popover {
 		position: absolute;
 		top: 100%;
 		right: 0;
@@ -56,5 +59,13 @@
 		border-radius: 8px;
 		box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
 		outline: none;
+	}
+
+	.title {
+		margin: 0 0 12px;
+		font-family: var(--ds-font-body);
+		font-size: 14px;
+		font-weight: 600;
+		color: var(--ds-text-primary);
 	}
 </style>

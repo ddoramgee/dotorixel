@@ -1,16 +1,23 @@
 <script lang="ts">
 	import { Download, FolderOpen, Grid3X3, Images, Minus, Plus } from 'lucide-svelte';
 	import * as m from '$lib/paraglide/messages';
+	import { pressAndHold } from '$lib/gestures/press-and-hold';
+	import CenterGuidesIcon from './CenterGuidesIcon.svelte';
 	import PixelPerfectIcon from './PixelPerfectIcon.svelte';
 	import type { MobileTab } from './mobile-tab';
 
 	interface Props {
 		activeTab: MobileTab;
 		showGrid: boolean;
+		/** Center guide visibility of the active tab. */
+		showCenterGuides: boolean;
 		pixelPerfect: boolean;
 		pixelPerfectDisabled: boolean;
 		zoomPercent: number;
 		onGridToggle: () => void;
+		onCenterGuidesToggle: () => void;
+		/** Called when the center guides button is pressed and held. */
+		onOpenGuideSettings: () => void;
 		onPixelPerfectToggle: () => void;
 		onExport: () => void;
 		onZoomIn: () => void;
@@ -23,10 +30,13 @@
 	let {
 		activeTab,
 		showGrid,
+		showCenterGuides,
 		pixelPerfect,
 		pixelPerfectDisabled,
 		zoomPercent,
 		onGridToggle,
+		onCenterGuidesToggle,
+		onOpenGuideSettings,
 		onPixelPerfectToggle,
 		onExport,
 		onZoomIn,
@@ -101,6 +111,17 @@
 				<Grid3X3 size={18} />
 			</button>
 
+			<button
+				class="toolbar-btn guides-btn"
+				class:is-on={showCenterGuides}
+				onclick={onCenterGuidesToggle}
+				use:pressAndHold={onOpenGuideSettings}
+				aria-label={m.action_toggleCenterGuides()}
+				aria-pressed={showCenterGuides}
+			>
+				<CenterGuidesIcon size={18} />
+			</button>
+
 			{#if onBrowseSavedWork}
 				<button class="toolbar-btn" onclick={onBrowseSavedWork} aria-label={m.browser_title()}>
 					<FolderOpen size={18} />
@@ -150,6 +171,9 @@
 	.logo-link {
 		display: flex;
 		align-items: center;
+		justify-content: center;
+		width: var(--ds-touch-target-min);
+		height: var(--ds-touch-target-min);
 	}
 
 	.logo-icon {
@@ -162,6 +186,24 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
+	}
+
+	/* Holding must not start a text selection or the iOS callout. */
+	.guides-btn {
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-touch-callout: none;
+	}
+
+	/* Seven touch targets exactly fill 320px less the padding; wider phones get gaps. */
+	@media (max-width: 389px) {
+		.app-bar {
+			padding-inline: 6px;
+		}
+
+		.actions {
+			gap: clamp(0px, calc((100vw - 320px) / 5), 8px);
+		}
 	}
 
 	/* Zoom controls hidden on compact, shown on medium */

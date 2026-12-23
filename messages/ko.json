@@ -201,6 +201,8 @@
 	"label_displaySettings": "화면 표시 설정",
 	"display_currentTab": "현재 탭",
 	"label_centerGuides": "중앙 가이드선",
+	"action_toggleCenterGuides": "중앙 가이드선 전환",
+	"label_showCenterGuides": "가이드선 표시",
 	"label_centerGuideAxes": "중앙 가이드선 축",
 	"centerGuideAxes_both": "두 축",
 	"centerGuideAxes_vertical": "세로만",

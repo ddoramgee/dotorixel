@@ -7,10 +7,13 @@ function renderAppBar(props: Record<string, unknown> = {}) {
 	const defaults = {
 		activeTab: 'draw' as const,
 		showGrid: false,
+		showCenterGuides: false,
 		pixelPerfect: true,
 		pixelPerfectDisabled: false,
 		zoomPercent: 100,
 		onGridToggle: vi.fn(),
+		onCenterGuidesToggle: vi.fn(),
+		onOpenGuideSettings: vi.fn(),
 		onPixelPerfectToggle: vi.fn(),
 		onExport: vi.fn(),
 		onZoomIn: vi.fn(),
@@ -51,6 +54,38 @@ describe('AppBar', () => {
 		await fireEvent.click(findButtonByLabel(container, 'My Works')!);
 
 		expect(onBrowseSavedWork).toHaveBeenCalledOnce();
+	});
+
+	describe('center guides button', () => {
+		it.each(['draw', 'layers'] as const)('toggles on click in the %s tab', async (activeTab) => {
+			const props = renderAppBar({ activeTab, showCenterGuides: true });
+			const button = findButtonByLabel(props.container, 'Toggle Center Guides')!;
+			expect(button.getAttribute('aria-pressed')).toBe('true');
+
+			await fireEvent.click(button);
+
+			expect(props.onCenterGuidesToggle).toHaveBeenCalledOnce();
+			expect(props.onOpenGuideSettings).not.toHaveBeenCalled();
+		});
+
+		it('opens guide settings without toggling when held', () => {
+			vi.useFakeTimers();
+			try {
+				const props = renderAppBar();
+				const button = findButtonByLabel(props.container, 'Toggle Center Guides')!;
+				const init = { pointerId: 1, isPrimary: true, button: 0, bubbles: true };
+
+				button.dispatchEvent(new PointerEvent('pointerdown', init));
+				vi.advanceTimersByTime(1000);
+				button.dispatchEvent(new PointerEvent('pointerup', init));
+				button.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }));
+
+				expect(props.onOpenGuideSettings).toHaveBeenCalledOnce();
+				expect(props.onCenterGuidesToggle).not.toHaveBeenCalled();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
 	});
 
 	describe('pixel perfect button', () => {
