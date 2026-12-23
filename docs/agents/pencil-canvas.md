@@ -34,7 +34,18 @@ FEATURE SPECS row (left→right): `092 TimelinePanel` · `187 Frame Ruler (M4)` 
 Windows` · Floating Window Chrome compare · Color Picker Loupe · Saved Work
 Browser · Export UI · Canvas Resize · Tooltip · Pixel-Perfect Toggle (Icon / Q4
 ON·OFF / Final Spec) · `194 Per-frame Duration Control (M4)` · `199 Animation
-Playback / Transport Strip (M4)` · `218 Onion Skin (M4)`.
+Playback / Transport Strip (M4)` · `218 Onion Skin (M4)` ·
+[303 — Center Guides](../../issues/303-center-guides.md).
+`[Compare] 303 — Desktop Center Guides · A / B / C` (x=28300)
+compares separate controls, a split guide button and grouped view controls
+at 1024 px. The selected desktop option is B (split guide button).
+`[Compare] 303 — Mobile Center Guides` (x=29652) explores a dedicated
+toggle in Draw and Layers, a preview above the settings sheet and toolbar
+spacing at 320 and 390 px. Tap toggles guides and holding opens settings.
+Keep the Settings tab route. The layout remains under review.
+
+The initial 303 display settings mockup (`mDddq`) is in LEGACY at
+(6560, 18000) for historical reference.
 
 ## Naming conventions
 
