@@ -222,10 +222,10 @@ at or below 33.5 ms and measured 13.9 / 14.5 → 4.8 / 6.1 ms in the pointer-up
 handler, but completion still took 14.8 / 16.5 → 15.0 / 33.6 ms.
 
 Across all five large runs, the first stroke took 15.1–21.8 → 33.6–35.2 ms
-to report completion. The first frame showed a similar delay. For strokes
-2–20 combined, completion was 15.4 / 18.5 → 14.9 / 16.5 ms. The reason for
-the first-stroke delay is unknown. This local Chromium sample measures event
-delivery and cannot establish disk durability or performance on other devices.
+to report completion. The message posted from the first animation callback
+showed a similar delay. For strokes 2–20 combined, completion was
+15.4 / 18.5 → 14.9 / 16.5 ms. See the investigation below for the first-stroke
+timing. This local Chromium sample measures event delivery and cannot establish disk durability or performance on other devices.
 
 ### Selective save regression checks
 
@@ -234,3 +234,100 @@ also cover an untouched tab beside a stroke, a pending frame edit alongside
 a live stroke followed by cancellation, and retrying a failed pixel read
 with fresh document data. Vitest 1764 passed, Chromium E2E 162 passed, and
 `bun run check` reported zero errors and warnings.
+
+## Follow-up — first stroke timing (2026-12-23)
+
+**Decision.** Keep selective saving and the existing submission order. The
+longer wait for the completion listener is real under continuous automated
+input. The trace shows the next stroke running ahead of that listener.
+The earlier benchmark measured a MessageChannel task posted from a
+requestAnimationFrame callback, so its “frame” time also included waiting
+for the main thread. Neither measurement identifies when ink became visible.
+
+### Reproduction
+
+Reused copies of both production builds and verified their sources against
+`09c8a0c` and `3651b4f`, with identical WASM and local Playwright Chromium
+1208. Repeated the original 20 strokes per size in A/B/B/A order in isolated
+contexts. Times in ms from pointer-up dispatch. First shows both runs,
+later shows the median of the remaining strokes. The 16 px work had 13
+writes per run, so later completion covers 24 changes per build.
+
+| Work and signal | First before | First after | Later before → after |
+|---|---|---|---|
+| 16 px, handler | 2.4, 1.5 | 1.5, 1.5 | 0.65 → 0.60 |
+| 16 px, completion event | 32.4, 31.7 | 31.9, 33.4 | 13.5 → 13.7 |
+| 256 px, handler | 14.8, 15.9 | 5.8, 6.1 | 14.2 → 5.1 |
+| 256 px, completion event | 16.0, 17.1 | 34.9, 35.1 | 15.0 → 14.8 |
+
+### Where the extra time went
+
+A separate Chromium trace on the original large fixture (8 tabs, 3 layers,
+8 frames) aligned the input events, IndexedDB backend and page callbacks
+against the first pointer up. Times in ms, rounded.
+
+| Event | Before | After |
+|---|---|---|
+| Returned from IDBTransaction.commit | 16.1 | 7.2 |
+| Backend TransactionCompleteCallbacks | 16.2 | 7.6 |
+| Pointer-up listener finished | 16.3 | 7.3 |
+| First requestAnimationFrame callback | 16.9 | 13.4 |
+| Next pointer-down dispatch | 31.4 | 14.2 |
+| MessageChannel task | 17.8 | 33.8 |
+| Transaction complete listener | 17.8 | 33.9 |
+
+The faster handler let Playwright send the next move and press one frame
+earlier. The second mouse-down task occupied the main thread from 14.1 to
+33.1 ms. Both callbacks ran immediately afterwards. In the baseline trace
+they had already run before the next press. The backend event establishes
+transaction progress, without implying durable disk sync.
+
+### Timing controls
+
+- Two untraced runs on the optimized large fixture submitted the first write
+  at 5.6 and 5.9 ms. Animation callbacks ran at 13.7 and 13.9 ms, the next
+  press at 14.3 and 14.6 ms, and completion listeners at 33.7 and 34.4 ms.
+  On subsequent strokes the callbacks usually beat the next press.
+- Leaving 90 ms between synthetic strokes gave first completion at 13.2 and
+  14.5 ms. Moving the mouse immediately but leaving 45 ms before pressing
+  gave 14.9 ms. Shifting the release by 8 ms after the last move changed
+  its phase from about 3 to 14 ms after the previous frame timestamp.
+  The write was submitted at 5.7 ms and the event arrived at 7.0 ms.
+  Only the input driver changed.
+- A separate trace drawing on the top layer reproduced the queue order.
+  Backend completion was at 7.65 ms and page notification at 35.4 ms.
+  With tracing, even a later stroke sometimes showed the same delay.
+  This rules out a fixed first-save initialization cost as the explanation.
+- Removing the animation loop, MessageChannel, canvas instrumentation and
+  trace still gave 34.7 and 34.6 ms on the optimized build versus 16.1
+  and 15.0 ms before. The measurement hooks alone cannot explain the delay.
+
+### Visible ink
+
+The original large fixture paints underneath two opaque layers. Its stored
+pixel check cannot establish visible feedback. A companion experiment selected
+the top layer and inspected PNG frames from Chromium's Page.startScreencast.
+For each stroke, the first frame with a new dark pixel in the starting band
+was timed against the pointer-down event timestamp. The band was clear before
+input. Medians below cover three fresh contexts per size and build, each
+drawing four separated lines. One run per configuration omitted the IDB,
+canvas and animation instrumentation.
+
+| Input to first ink in a captured frame | First before → after | Later before → after |
+|---|---|---|
+| 16 px, 1 tab | 22.5 → 18.3 ms | 20.0 → 20.0 ms |
+| 256 px, 8 tabs | 48.5 → 49.6 ms | 21.8 → 22.8 ms |
+
+On the large work, the first frame with at least 30 dark pixels across the
+end band arrived a median 2.1 → 2.0 ms after the first release. The initial
+press itself was slower on both builds. In the top-layer traces its dispatch
+took 26.8 → 28.0 ms, versus 18.2 → 18.2 ms for the second press, before any
+save of the corresponding stroke. The exact source of that shared startup
+cost remains open. There is no evidence here of an extra frame of ink latency
+from selective saving. Capture can add overhead or omit frames and does not
+measure physical screen presentation.
+
+The previous 132.8 ms interval did not recur. The longest animation timestamp
+gap was 33.6 ms in the eight original-protocol runs and 34.3 ms in the
+additional probes with animation monitoring. The earlier outlier remains
+unexplained. Only the investigation record changed.
