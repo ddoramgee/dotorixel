@@ -46,8 +46,9 @@ Follow [the canvas guide](../docs/agents/pencil-canvas.md) for Pencil access.
 
 ## Decisions before implementation
 
-- Select the first platform and entry points. Web first is a proposal. Check
-  desktop and touch layouts separately. Apple scope remains open.
+- 2026-12-23: The user chose web first to validate the controls on desktop
+  and mobile web before considering native Apple work. Choose entry points
+  for both layouts. Native Apple changes are outside this phase.
 - Proposed initial state is off, with both axes on first use. The mockup shows
   guides and a selection together for comparison. Decide playback visibility,
   saved-work reopen behavior and whether a shortcut is needed. Shift+G is a
