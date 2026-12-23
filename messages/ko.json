@@ -196,5 +196,22 @@
 	"aria_play": "재생",
 	"aria_pause": "일시정지",
 	"aria_toggleLoop": "반복",
-	"aria_toggleOnionSkin": "어니언 스킨"
+	"aria_toggleOnionSkin": "어니언 스킨",
+
+	"label_displaySettings": "화면 표시 설정",
+	"display_currentTab": "현재 탭",
+	"label_centerGuides": "중앙 가이드선",
+	"label_centerGuideAxes": "중앙 가이드선 축",
+	"centerGuideAxes_both": "두 축",
+	"centerGuideAxes_vertical": "세로만",
+	"centerGuideAxes_horizontal": "가로만",
+	"display_allTabsLine": "모든 탭의 가이드선",
+	"label_centerGuideLineStyle": "선 모양",
+	"centerGuideLineStyle_solid": "실선",
+	"centerGuideLineStyle_dashed": "점선",
+	"label_centerGuideColor": "선 색상",
+	"aria_centerGuideColorHex": "선 색상 16진수 코드",
+	"hint_centerGuideColorInvalid": "#008FA6처럼 여섯 자리 색상 코드를 입력하세요",
+	"action_restoreDefaults": "기본값 복원",
+	"action_centerGuideSettings": "가이드선 설정"
 }

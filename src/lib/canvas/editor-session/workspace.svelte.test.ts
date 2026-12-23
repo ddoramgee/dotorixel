@@ -57,6 +57,60 @@ describe('Workspace — initialization', () => {
 	});
 });
 
+describe('Workspace — center guides', () => {
+	it('keeps visibility and axes per tab while style and color are shared', () => {
+		const { workspace, notifier } = makeWorkspace();
+		const first = workspace.activeTab;
+		first.showCenterGuideAxes('vertical');
+		const second = workspace.addTab();
+		expect(second.viewport).toMatchObject({ showCenterGuides: false, centerGuideAxes: 'both' });
+
+		second.showCenterGuideAxes('horizontal');
+		first.toggleCenterGuides();
+		notifier.reset();
+		workspace.setCenterGuideLineStyle('dashed');
+		workspace.setCenterGuideColor('#112233');
+
+		expect(first.viewport).toMatchObject({ showCenterGuides: false, centerGuideAxes: 'vertical' });
+		expect(second.viewport).toMatchObject({ showCenterGuides: true, centerGuideAxes: 'horizontal' });
+		expect(workspace.shared.centerGuideAppearance).toEqual({ lineStyle: 'dashed', color: '#112233' });
+		expect(notifier.dirtyCalls).toEqual([]);
+		expect(notifier.workspaceDirtyCount).toBe(2);
+	});
+
+	it('restoring defaults resets only the shared style and color', () => {
+		const { workspace } = makeWorkspace();
+		workspace.setForegroundColor({ r: 9, g: 8, b: 7, a: 255 });
+		workspace.activeTab.showCenterGuideAxes('vertical');
+		workspace.setCenterGuideLineStyle('dashed');
+		workspace.setCenterGuideColor('#112233');
+		const viewportBefore = { ...workspace.activeTab.viewport };
+
+		workspace.resetCenterGuideAppearance();
+
+		expect(workspace.shared.centerGuideAppearance).toEqual({ lineStyle: 'solid', color: '#008FA6' });
+		expect(workspace.activeTab.viewport).toEqual(viewportBefore);
+		expect(workspace.shared.foregroundColor).toEqual({ r: 9, g: 8, b: 7, a: 255 });
+	});
+
+	it('guide changes leave undo history and exported pixels alone, and keep playback running', () => {
+		const { workspace } = makeWorkspace({ frameScheduler: createFakeFrameScheduler().scheduler });
+		const tab = workspace.activeTab;
+		tab.addFrame();
+		const historyBefore = { canUndo: tab.canUndo, canRedo: tab.canRedo };
+		const exportedBefore = tab.exportableSnapshot().pixels();
+		tab.startPlayback();
+
+		tab.showCenterGuideAxes('both');
+		workspace.setCenterGuideColor('#FF0000');
+
+		expect(tab.isPlaying).toBe(true);
+		expect(tab.viewport.showCenterGuides).toBe(true);
+		expect({ canUndo: tab.canUndo, canRedo: tab.canRedo }).toEqual(historyBefore);
+		expect(tab.exportableSnapshot().pixels()).toEqual(exportedBefore);
+	});
+});
+
 describe('Workspace — tab lifecycle', () => {
 	it('addTab creates a new tab with the next Untitled number and activates it', () => {
 		const { workspace } = makeWorkspace();
@@ -334,7 +388,9 @@ describe('Workspace — shared state propagation', () => {
 				panY: 0,
 				showGrid: true,
 				gridColor: '#cccccc',
-				showOnionSkin: false
+				showOnionSkin: false,
+				showCenterGuides: false,
+				centerGuideAxes: 'both'
 			}
 		});
 		workspace.activeTab.document.set_marquee(marqueeRegionFromDrag(0, 0, 1, 1));
@@ -549,7 +605,9 @@ describe('Workspace — shared state propagation', () => {
 				panY: 0,
 				showGrid: true,
 				gridColor: '#cccccc',
-				showOnionSkin: false
+				showOnionSkin: false,
+				showCenterGuides: false,
+				centerGuideAxes: 'both'
 			}
 		});
 		workspace.activeTab.document.set_marquee(marqueeRegionFromDrag(0, 0, 1, 1));
@@ -594,7 +652,9 @@ describe('Workspace — shared state propagation', () => {
 			panY: -10,
 			showGrid: true,
 			gridColor: '#cccccc',
-			showOnionSkin: false
+			showOnionSkin: false,
+			showCenterGuides: false,
+			centerGuideAxes: 'both'
 		});
 		notifier.reset();
 
@@ -724,7 +784,9 @@ describe('Workspace — shared state propagation', () => {
 				panY: 1000,
 				showGrid: true,
 				gridColor: '#cccccc',
-				showOnionSkin: false
+				showOnionSkin: false,
+				showCenterGuides: false,
+				centerGuideAxes: 'both'
 			}
 		});
 		workspace.setSelectionClipboard({
@@ -849,7 +911,9 @@ describe('Workspace — shared state propagation', () => {
 				panY: 0,
 				showGrid: true,
 				gridColor: '#cccccc',
-				showOnionSkin: false
+				showOnionSkin: false,
+				showCenterGuides: false,
+				centerGuideAxes: 'both'
 			}
 		});
 		workspace.setSelectionClipboard(clipboard);
@@ -976,7 +1040,9 @@ describe('Workspace — openDocument', () => {
 				panY: 0,
 				showGrid: true,
 				gridColor: '#cccccc',
-				showOnionSkin: false
+				showOnionSkin: false,
+				showCenterGuides: false,
+				centerGuideAxes: 'both'
 			}
 		};
 
@@ -1009,7 +1075,9 @@ describe('Workspace — hydration', () => {
 						panY: 20,
 						showGrid: true,
 						gridColor: '#ECE5D9',
-						showOnionSkin: false
+						showOnionSkin: false,
+						showCenterGuides: false,
+						centerGuideAxes: 'both'
 					}
 				})
 			],
@@ -1360,7 +1428,9 @@ describe('Workspace — toSnapshot', () => {
 			panY: -50,
 			showGrid: false,
 			gridColor: '#ECE5D9',
-			showOnionSkin: false
+			showOnionSkin: false,
+			showCenterGuides: false,
+			centerGuideAxes: 'both'
 		});
 
 		const snapshot = workspace.toSnapshot();

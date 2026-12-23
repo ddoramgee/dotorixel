@@ -36,6 +36,7 @@ import type {
 	ReferenceLayerRecord
 } from '$lib/session/session-storage-types';
 import { celPixelsForFrame } from '$lib/session/session-storage-types';
+import { DEFAULT_CENTER_GUIDE_AXES } from './center-guides';
 import { effectivePixelSize, type ViewportData, type ViewportOps } from './viewport';
 import type { DrawingOps, DrawingToolType, MarqueeBounds } from './drawing-ops';
 
@@ -108,6 +109,7 @@ export const canvasConstraints: CanvasConstraints = {
 const DEFAULT_SHOW_GRID = true;
 const DEFAULT_GRID_COLOR = '#cccccc';
 const DEFAULT_SHOW_ONION_SKIN = false;
+const DEFAULT_SHOW_CENTER_GUIDES = false;
 
 function toWasm(vd: ViewportData): WasmViewport {
 	return new WasmViewport(vd.pixelSize, vd.zoom, vd.panX, vd.panY);
@@ -179,7 +181,9 @@ export const viewportOps: ViewportOps = {
 			panY: wasm.pan_y,
 			showGrid: DEFAULT_SHOW_GRID,
 			gridColor: DEFAULT_GRID_COLOR,
-			showOnionSkin: DEFAULT_SHOW_ONION_SKIN
+			showOnionSkin: DEFAULT_SHOW_ONION_SKIN,
+			showCenterGuides: DEFAULT_SHOW_CENTER_GUIDES,
+			centerGuideAxes: DEFAULT_CENTER_GUIDE_AXES
 		};
 	},
 

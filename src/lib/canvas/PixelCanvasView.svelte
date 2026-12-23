@@ -11,6 +11,7 @@
 		type RenderableCanvas
 	} from './renderer.ts';
 	import type { ReferenceLayerUnderlay } from './reference-layer-underlay';
+	import { DEFAULT_CENTER_GUIDE_APPEARANCE, type CenterGuideAppearance } from './center-guides';
 	import type { OnionSkinGhostRead } from './editor-session/onion-skin';
 	import {
 		createReferenceLayerPlacementInteraction,
@@ -33,6 +34,7 @@
 		referenceLayerUnderlay?: ReferenceLayerUnderlay;
 		/** Onion Skin ghost projection — empty means no ghosts to draw. */
 		onionSkinGhosts?: readonly OnionSkinGhostRead[];
+		centerGuideAppearance?: CenterGuideAppearance;
 		marquee?: MarqueeRegion | null;
 		floatingSelectionOffset?: { readonly dx: number; readonly dy: number } | null;
 		isReferenceLayerActive?: boolean;
@@ -77,6 +79,7 @@
 		pixelCanvas,
 		referenceLayerUnderlay,
 		onionSkinGhosts = [],
+		centerGuideAppearance = DEFAULT_CENTER_GUIDE_APPEARANCE,
 		marquee,
 		floatingSelectionOffset,
 		isReferenceLayerActive = false,
@@ -182,7 +185,8 @@
 			viewport,
 			viewportSize,
 			displayedReferenceLayerUnderlay,
-			onionSkinGhosts
+			onionSkinGhosts,
+			centerGuideAppearance
 		);
 	});
 

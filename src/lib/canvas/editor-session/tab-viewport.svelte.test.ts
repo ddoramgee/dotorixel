@@ -148,6 +148,51 @@ describe('TabViewport', () => {
 		});
 	});
 
+	describe('center guides', () => {
+		it('start off with both axes', () => {
+			const { tabViewport } = makeViewport();
+			expect(tabViewport.viewport.showCenterGuides).toBe(false);
+			expect(tabViewport.viewport.centerGuideAxes).toBe('both');
+		});
+
+		it('choosing axes shows the guides, and the choice survives turning them off and on', () => {
+			const { tabViewport } = makeViewport();
+
+			tabViewport.showCenterGuideAxes('horizontal');
+			expect(tabViewport.viewport.showCenterGuides).toBe(true);
+
+			tabViewport.toggleCenterGuides();
+			expect(tabViewport.viewport.showCenterGuides).toBe(false);
+			tabViewport.toggleCenterGuides();
+			expect(tabViewport.viewport.showCenterGuides).toBe(true);
+			expect(tabViewport.viewport.centerGuideAxes).toBe('horizontal');
+		});
+
+		it('persist through the workspace without marking the document dirty', () => {
+			const { tabViewport, notifier } = makeViewport();
+
+			tabViewport.toggleCenterGuides();
+			tabViewport.showCenterGuideAxes('vertical');
+
+			expect(notifier.dirtyCalls).toEqual([]);
+			expect(notifier.workspaceDirtyCount).toBe(2);
+		});
+
+		it('survive zooming, panning, and fitting', () => {
+			const { tabViewport } = makeViewport();
+			tabViewport.showCenterGuideAxes('vertical');
+
+			tabViewport.zoomIn();
+			tabViewport.apply(viewportOps.pan(tabViewport.viewport, 5, 5));
+			tabViewport.zoomFit();
+
+			expect(tabViewport.viewport).toMatchObject({
+				showCenterGuides: true,
+				centerGuideAxes: 'vertical'
+			});
+		});
+	});
+
 	describe('setViewportSize', () => {
 		it('updates viewportSize without marking dirty when the reclamp leaves pan unchanged', () => {
 			const { tabViewport, notifier } = makeViewport();

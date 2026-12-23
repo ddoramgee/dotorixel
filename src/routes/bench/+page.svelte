@@ -47,7 +47,9 @@
 			panY: 0,
 			showGrid: true,
 			gridColor: '#cccccc',
-			showOnionSkin: false
+			showOnionSkin: false,
+			showCenterGuides: false,
+			centerGuideAxes: 'both' as const
 		};
 	}
 

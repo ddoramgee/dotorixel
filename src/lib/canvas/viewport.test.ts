@@ -262,7 +262,9 @@ describe('effectivePixelSize', () => {
 		panY: 0,
 		showGrid: true,
 		gridColor: '#cccccc',
-		showOnionSkin: false
+		showOnionSkin: false,
+		showCenterGuides: false,
+		centerGuideAxes: 'both'
 	});
 
 	it('multiplies pixel size by zoom', () => {

@@ -196,5 +196,22 @@
 	"aria_play": "再生",
 	"aria_pause": "一時停止",
 	"aria_toggleLoop": "ループ",
-	"aria_toggleOnionSkin": "オニオンスキン"
+	"aria_toggleOnionSkin": "オニオンスキン",
+
+	"label_displaySettings": "表示設定",
+	"display_currentTab": "現在のタブ",
+	"label_centerGuides": "中央ガイド",
+	"label_centerGuideAxes": "中央ガイドの軸",
+	"centerGuideAxes_both": "両方の軸",
+	"centerGuideAxes_vertical": "縦のみ",
+	"centerGuideAxes_horizontal": "横のみ",
+	"display_allTabsLine": "すべてのタブのガイド線",
+	"label_centerGuideLineStyle": "線の種類",
+	"centerGuideLineStyle_solid": "実線",
+	"centerGuideLineStyle_dashed": "破線",
+	"label_centerGuideColor": "線の色",
+	"aria_centerGuideColorHex": "線の色の16進コード",
+	"hint_centerGuideColorInvalid": "#008FA6のような6桁のカラーコードを入力してください",
+	"action_restoreDefaults": "既定値に戻す",
+	"action_centerGuideSettings": "ガイド設定"
 }

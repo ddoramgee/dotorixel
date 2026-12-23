@@ -9,7 +9,9 @@ export const FIXTURE_VIEWPORT: ViewportData = {
 	panY: 0,
 	showGrid: true,
 	gridColor: '#cccccc',
-	showOnionSkin: false
+	showOnionSkin: false,
+	showCenterGuides: false,
+	centerGuideAxes: 'both'
 };
 
 export interface TabSnapshotFixtureOpts {

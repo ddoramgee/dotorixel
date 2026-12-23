@@ -1,4 +1,5 @@
 import type { CanvasCoords, CanvasPoint } from './canvas-model';
+import type { CenterGuideAxes } from './center-guides';
 
 export interface ViewportSize {
 	readonly width: number;
@@ -17,6 +18,9 @@ export interface ViewportData {
 	readonly showGrid: boolean;
 	readonly gridColor: string;
 	readonly showOnionSkin: boolean;
+	readonly showCenterGuides: boolean;
+	/** Kept while the guides are off, so turning them back on restores the choice. */
+	readonly centerGuideAxes: CenterGuideAxes;
 }
 
 /**

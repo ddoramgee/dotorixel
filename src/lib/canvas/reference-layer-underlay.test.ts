@@ -20,7 +20,9 @@ const viewport: ViewportData = {
 	panY: 4.6,
 	showGrid: false,
 	gridColor: '#000000',
-	showOnionSkin: false
+	showOnionSkin: false,
+	showCenterGuides: false,
+	centerGuideAxes: 'both'
 };
 
 describe('normalizedQuarterTurn', () => {

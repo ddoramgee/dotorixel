@@ -4,12 +4,15 @@
 		Plus,
 		Maximize2,
 		Grid3X3,
+		SlidersHorizontal,
 		Download,
 		FolderOpen,
 		Images
 	} from 'lucide-svelte';
+	import type { Snippet } from 'svelte';
 	import * as m from '$lib/paraglide/messages';
 	import { tooltip } from '$lib/tooltip';
+	import DisplaySettingsPopover from './DisplaySettingsPopover.svelte';
 	import ExportPopover from './ExportPopover.svelte';
 	import PixelPerfectIcon from './PixelPerfectIcon.svelte';
 	import type { ExportFormat } from '$lib/canvas/export';
@@ -34,6 +37,10 @@
 		isSavedWorkOpen?: boolean;
 		onOpenReferences: () => void;
 		isReferencesOpen?: boolean;
+		isDisplaySettingsOpen?: boolean;
+		onDisplaySettingsToggle: () => void;
+		/** Controls shown inside the display settings popover. */
+		displaySettings: Snippet;
 	}
 
 	let {
@@ -55,7 +62,10 @@
 		onBrowseSavedWork,
 		isSavedWorkOpen = false,
 		onOpenReferences,
-		isReferencesOpen = false
+		isReferencesOpen = false,
+		isDisplaySettingsOpen = false,
+		onDisplaySettingsToggle,
+		displaySettings
 	}: Props = $props();
 
 	const ppLabel = $derived(
@@ -71,6 +81,7 @@
 		onPixelPerfectToggle();
 	}
 
+	let displaySettingsBtnEl = $state<HTMLButtonElement>();
 	let exportBtnEl = $state<HTMLButtonElement>();
 </script>
 
@@ -121,6 +132,29 @@
 			<Grid3X3 size={16} />
 		</button>
 
+		<div class="popover-anchor">
+			<button
+				bind:this={displaySettingsBtnEl}
+				class="toolbar-btn"
+				class:is-on={isDisplaySettingsOpen}
+				onclick={onDisplaySettingsToggle}
+				aria-label={m.label_displaySettings()}
+				aria-haspopup="dialog"
+				aria-expanded={isDisplaySettingsOpen}
+				use:tooltip={m.label_displaySettings()}
+			>
+				<SlidersHorizontal size={16} />
+			</button>
+
+			{#if isDisplaySettingsOpen}
+				<DisplaySettingsPopover
+					triggerEl={displaySettingsBtnEl}
+					onClose={onDisplaySettingsToggle}
+					children={displaySettings}
+				/>
+			{/if}
+		</div>
+
 		<button
 			class="toolbar-btn"
 			class:is-on={isSavedWorkOpen}
@@ -145,7 +179,7 @@
 			<Images size={16} />
 		</button>
 
-		<div class="export-wrapper">
+		<div class="popover-anchor">
 			<button
 				bind:this={exportBtnEl}
 				class="toolbar-btn toolbar-btn--accent export-btn"
@@ -237,7 +271,7 @@
 		white-space: nowrap;
 	}
 
-	.export-wrapper {
+	.popover-anchor {
 		position: relative;
 	}
 

@@ -17,6 +17,8 @@ export interface KeyboardInputHost {
 	redo(): void;
 	/** Toggle grid visibility. */
 	toggleGrid(): void;
+	/** Toggle center guide visibility. */
+	toggleCenterGuides(): void;
 	/** Swap foreground/background colors. */
 	swapColors(): void;
 	/** Cancel an active Floating Selection, otherwise clear the active Marquee selection. */
@@ -180,7 +182,13 @@ export function createKeyboardInput(host: KeyboardInputHost): KeyboardInput {
 				host.redo();
 			}
 
-			if (isCtrlOrCmd || event.altKey || event.shiftKey) return;
+			if (isCtrlOrCmd || event.altKey) return;
+
+			if (event.shiftKey) {
+				if (event.code !== 'KeyG' || event.repeat || host.isDrawing()) return;
+				host.toggleCenterGuides();
+				return;
+			}
 
 			if (event.code === 'KeyG') {
 				if (event.repeat) return;

@@ -24,7 +24,10 @@
 		onExportConfirm={() => {}}
 		onBrowseSavedWork={() => {}}
 		onOpenReferences={() => {}}
-	/>
+		onDisplaySettingsToggle={() => {}}
+	>
+		{#snippet displaySettings()}{/snippet}
+	</TopBar>
 </Story>
 
 <Story name="GridOff">
@@ -46,5 +49,8 @@
 		onExportConfirm={() => {}}
 		onBrowseSavedWork={() => {}}
 		onOpenReferences={() => {}}
-	/>
+		onDisplaySettingsToggle={() => {}}
+	>
+		{#snippet displaySettings()}{/snippet}
+	</TopBar>
 </Story>

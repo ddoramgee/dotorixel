@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearReferenceRasterCache, renderPixelCanvas } from './renderer';
+import type { CenterGuideAppearance } from './center-guides';
 import type { ReferenceLayerUnderlay } from './reference-layer-underlay';
 import type { RenderableCanvas } from './renderer';
 import type { OnionSkinGhostRead } from './editor-session/onion-skin';
@@ -69,11 +70,16 @@ function createContext() {
 		clip: vi.fn(() => calls.push(['clip'])),
 		moveTo: vi.fn(),
 		lineTo: vi.fn(),
-		stroke: vi.fn(),
+		stroke: vi.fn(() => calls.push(['stroke'])),
 		drawImage: vi.fn((...args: unknown[]) => calls.push(['drawImage', ...args])),
 		set fillStyle(_value: string) {},
-		set strokeStyle(_value: string) {},
-		set lineWidth(_value: number) {},
+		setLineDash: vi.fn((segments: number[]) => calls.push(['setLineDash', segments])),
+		set strokeStyle(value: string) {
+			calls.push(['strokeStyle', value]);
+		},
+		set lineWidth(value: number) {
+			calls.push(['lineWidth', value]);
+		},
 		set imageSmoothingEnabled(value: boolean) {
 			calls.push(['imageSmoothingEnabled', value]);
 		},
@@ -115,7 +121,9 @@ describe('renderPixelCanvas', () => {
 			panY: 4.6,
 			showGrid: false,
 			gridColor: '#000000',
-			showOnionSkin: false
+			showOnionSkin: false,
+			showCenterGuides: false,
+			centerGuideAxes: 'both'
 		};
 		const viewportSize: ViewportSize = { width: 100, height: 100 };
 		const ctx = createContext();
@@ -150,7 +158,9 @@ describe('renderPixelCanvas', () => {
 			panY: 0,
 			showGrid: false,
 			gridColor: '#000000',
-			showOnionSkin: false
+			showOnionSkin: false,
+			showCenterGuides: false,
+			centerGuideAxes: 'both'
 		};
 		const viewportSize: ViewportSize = { width: 100, height: 100 };
 		const reference: ReferenceLayerUnderlay = {
@@ -209,7 +219,9 @@ describe('renderPixelCanvas', () => {
 			panY: 0,
 			showGrid: false,
 			gridColor: '#000000',
-			showOnionSkin: true
+			showOnionSkin: true,
+			showCenterGuides: false,
+			centerGuideAxes: 'both'
 		};
 		const viewportSize: ViewportSize = { width: 100, height: 100 };
 		const ctx = createContext();
@@ -290,7 +302,9 @@ describe('renderPixelCanvas', () => {
 			panY: 0,
 			showGrid: false,
 			gridColor: '#000000',
-			showOnionSkin: true
+			showOnionSkin: true,
+			showCenterGuides: false,
+			centerGuideAxes: 'both'
 		};
 		const viewportSize: ViewportSize = { width: 100, height: 100 };
 		const ctx = createContext();
@@ -329,7 +343,9 @@ describe('renderPixelCanvas', () => {
 			panY: 0,
 			showGrid: false,
 			gridColor: '#000000',
-			showOnionSkin: false
+			showOnionSkin: false,
+			showCenterGuides: false,
+			centerGuideAxes: 'both'
 		};
 		const viewportSize: ViewportSize = { width: 100, height: 100 };
 		const referenceA: ReferenceLayerUnderlay = {
@@ -360,5 +376,81 @@ describe('renderPixelCanvas', () => {
 		const drawCalls = ctx.calls.filter((call) => call[0] === 'drawImage');
 		expect(drawCalls[0][1]).toBe(drawCalls[4][1]);
 		expect(drawCalls[0][1]).not.toBe(drawCalls[2][1]);
+	});
+});
+
+describe('renderPixelCanvas — center guides', () => {
+	const canvas: RenderableCanvas = {
+		width: 16,
+		height: 15,
+		pixels: () => new Uint8Array(16 * 15 * 4)
+	};
+	const viewportSize: ViewportSize = { width: 200, height: 200 };
+
+	function renderGuides(
+		viewportOverrides: Partial<ViewportData> = {},
+		appearance?: CenterGuideAppearance
+	) {
+		vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
+		vi.stubGlobal('ImageData', FakeImageData);
+		const ctx = createContext();
+		renderPixelCanvas(
+			ctx as unknown as CanvasRenderingContext2D,
+			canvas,
+			{
+				pixelSize: 10,
+				zoom: 1,
+				panX: 7,
+				panY: 9,
+				showGrid: false,
+				gridColor: '#cccccc',
+				showOnionSkin: false,
+				showCenterGuides: true,
+				centerGuideAxes: 'both',
+				...viewportOverrides
+			},
+			viewportSize,
+			undefined,
+			[],
+			appearance
+		);
+		return ctx;
+	}
+
+	it('draws nothing while the guides are off', () => {
+		const ctx = renderGuides({ showCenterGuides: false });
+		expect(ctx.stroke).not.toHaveBeenCalled();
+	});
+
+	it('draws a solid 1px line at 80% opacity in the default color over the pixel composite', () => {
+		const ctx = renderGuides();
+
+		const names = ctx.calls.map((call) => call[0]);
+		expect(names.indexOf('stroke')).toBeGreaterThan(names.lastIndexOf('drawImage'));
+		expect(ctx.calls).toContainEqual(['strokeStyle', '#008FA6']);
+		expect(ctx.calls).toContainEqual(['lineWidth', 1]);
+		expect(ctx.calls).toContainEqual(['globalAlpha', 0.8]);
+		expect(ctx.calls).toContainEqual(['setLineDash', []]);
+		expect(ctx.moveTo.mock.calls).toEqual([[80.5, 0], [0, 75.5]]);
+		expect(ctx.lineTo.mock.calls).toEqual([[80.5, 150], [160, 75.5]]);
+		expect(ctx.stroke).toHaveBeenCalledOnce();
+	});
+
+	it('draws dashes of 5px on and 5px off in the shared color', () => {
+		const ctx = renderGuides({}, { lineStyle: 'dashed', color: '#112233' });
+		expect(ctx.calls).toContainEqual(['setLineDash', [5, 5]]);
+		expect(ctx.calls).toContainEqual(['strokeStyle', '#112233']);
+	});
+
+	it('keeps the line 1px wide at any zoom, including zooms that hide the grid', () => {
+		const tooSmallForGrid = renderGuides({ zoom: 0.2, showGrid: true });
+		expect(tooSmallForGrid.moveTo.mock.calls).toEqual([[16.5, 0], [0, 15.5]]);
+
+		const zoomedIn = renderGuides({ zoom: 4 });
+		expect(zoomedIn.moveTo.mock.calls).toEqual([[320.5, 0], [0, 300.5]]);
+
+		for (const ctx of [tooSmallForGrid, zoomedIn]) {
+			expect(ctx.calls.filter((call) => call[0] === 'lineWidth')).toEqual([['lineWidth', 1]]);
+		}
 	});
 });
