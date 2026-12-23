@@ -35,8 +35,9 @@ Windows` · Floating Window Chrome compare · Color Picker Loupe · Saved Work
 Browser · Export UI · Canvas Resize · Tooltip · Pixel-Perfect Toggle (Icon / Q4
 ON·OFF / Final Spec) · `194 Per-frame Duration Control (M4)` · `199 Animation
 Playback / Transport Strip (M4)` · `218 Onion Skin (M4)` ·
-`Center Guides — Display Settings` (x=28300, approved mockup without an issue
-number, showing per-tab visibility and axes plus shared line style and color).
+[Center Guides — Display Settings](../../issues/303-center-guides.md) (x=28300,
+approved mockup for issue 303, with per-tab visibility and axes plus shared
+line style and color).
 
 ## Naming conventions
 
