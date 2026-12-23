@@ -7,6 +7,7 @@ import type { Color } from '$lib/canvas/color';
 import type { ViewportData } from '$lib/canvas/viewport';
 import type { TabState } from '$lib/canvas/editor-session/tab-state.svelte';
 import type { Workspace } from '$lib/canvas/editor-session/workspace.svelte';
+import { TabViewportLayout } from '$lib/canvas/editor-session/tab-viewport-layout';
 
 function setPixel(tab: TabState, x: number, y: number, color: Color) {
 	tab.shared.foregroundColor = color;
@@ -72,11 +73,6 @@ describe('openSession', () => {
 		const INITIAL_FOREGROUND: Color = { r: 0, g: 0, b: 0, a: 255 };
 		const INITIAL_BACKGROUND: Color = { r: 255, g: 255, b: 255, a: 255 };
 
-		/**
-		 * Two saved documents: the older one (active) carries sampling targets —
-		 * PICKED_FOREGROUND and PICKED_BACKGROUND pixels — and the shared colors
-		 * start as black on white.
-		 */
 		async function openWithTwoSavedDocuments() {
 			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
 			vi.setSystemTime(OLDER_SAVE_TIME);
@@ -287,10 +283,6 @@ describe('openSession', () => {
 			}
 		});
 
-		/**
-		 * Closes the older document's tab, then reopens it the way the My Works
-		 * dialog does: `getSavedDocumentSnapshot` → `openSnapshot`.
-		 */
 		async function reopenOlderFromSavedWorks(
 			workspace: Workspace,
 			session: SessionHandle,
@@ -303,10 +295,8 @@ describe('openSession', () => {
 			return workspace.openSnapshot(snapshot);
 		}
 
-		/** Mirrors the editor's `initTabViewport` when a tab is first shown. */
 		function showTabInEditor(tab: TabState) {
-			tab.setViewportSize({ width: 800, height: 600 });
-			tab.fitToLayout(1.0);
+			new TabViewportLayout().show(tab, { width: 800, height: 600 });
 		}
 
 		function pixelAt(tab: TabState, x: number, y: number) {

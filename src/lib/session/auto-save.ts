@@ -62,8 +62,6 @@ export class AutoSave {
 	async #save(): Promise<void> {
 		if (!this.#dirty) return;
 		this.#dirty = false;
-		// Always pass an explicit set: an empty one means "workspace record only",
-		// whereas omitting it would make persistence rewrite every document.
 		const dirtyDocIds = new Set(this.#dirtyDocIds);
 		this.#dirtyDocIds.clear();
 		try {

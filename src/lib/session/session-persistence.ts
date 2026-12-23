@@ -145,12 +145,27 @@ export class SessionPersistence {
 	}
 
 	/**
-	 * Writes the workspace record and the document records named in
-	 * `dirtyDocIds`. An empty set writes the workspace record only; omitting the
-	 * set rewrites every open document. Rewritten documents get a fresh
-	 * `updatedAt`, so callers should only name documents whose content changed.
+	 * Writes the workspace record and only the open documents named in
+	 * `dirtyDocIds`; an empty set writes the workspace record alone. Each
+	 * rewritten document gets a fresh `updatedAt`, so name only documents whose
+	 * content changed. Unsaved documents no longer open in any tab are deleted.
 	 */
-	async save(snapshot: WorkspaceSnapshot, dirtyDocIds?: Set<string>): Promise<void> {
+	async save(snapshot: WorkspaceSnapshot, dirtyDocIds: ReadonlySet<string>): Promise<void> {
+		await this.#write(snapshot, (documentId) => dirtyDocIds.has(documentId));
+	}
+
+	/**
+	 * Writes the workspace record and every open document, refreshing each
+	 * document's `updatedAt`. Otherwise behaves like `save`.
+	 */
+	async saveAll(snapshot: WorkspaceSnapshot): Promise<void> {
+		await this.#write(snapshot, () => true);
+	}
+
+	async #write(
+		snapshot: WorkspaceSnapshot,
+		shouldWriteDocument: (documentId: string) => boolean
+	): Promise<void> {
 		const oldWs = await this.#storage.getWorkspace();
 		const oldDocIds = new Set(oldWs?.tabOrder ?? []);
 
@@ -163,8 +178,7 @@ export class SessionPersistence {
 		for (const tab of snapshot.tabs) {
 			tabOrder.push(tab.id);
 
-			const shouldWrite = !dirtyDocIds || dirtyDocIds.has(tab.id);
-			if (shouldWrite) {
+			if (shouldWriteDocument(tab.id)) {
 				const existing = await this.#storage.getDocument(tab.id);
 				await this.#storage.putDocument({
 					schemaVersion: 7,

@@ -484,9 +484,6 @@ export class TabState {
 	}
 
 	#applyEffects(effects: EditorEffects): void {
-		// Document edits reach persistence through the change journal; the shared
-		// color slots and recent colors live in the workspace record, so a color
-		// pick alone must not rewrite this document or refresh its updatedAt.
 		let sharedColorsChanged = false;
 		for (const effect of effects) {
 			switch (effect.type) {

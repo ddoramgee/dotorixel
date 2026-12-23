@@ -4,6 +4,7 @@
 	import type { InputPipeline } from '$lib/canvas/editor-session/input-pipeline.svelte';
 	import type { Workspace } from '$lib/canvas/editor-session/workspace.svelte';
 	import type { TabState } from '$lib/canvas/editor-session/tab-state.svelte';
+	import { TabViewportLayout } from '$lib/canvas/editor-session/tab-viewport-layout';
 	import PixelCanvasView from '$lib/canvas/PixelCanvasView.svelte';
 	import { createLayoutMode } from '$lib/ui-editor/layout-mode.svelte';
 	import TopBar from '$lib/ui-editor/TopBar.svelte';
@@ -71,7 +72,7 @@
 	const layout = createLayoutMode();
 	let activeTab: MobileTab = $state('draw');
 	let canvasContainerEl: HTMLDivElement | undefined = $state();
-	const fittedTabs = new WeakSet<TabState>();
+	const viewportLayout = new TabViewportLayout();
 	let session: SessionHandle | undefined;
 	const modal = new ModalState();
 	const activeModal = $derived(modal.active);
@@ -123,11 +124,7 @@
 	);
 
 	function initTabViewport(tab: TabState, width: number, height: number) {
-		tab.setViewportSize({ width, height });
-		if (!fittedTabs.has(tab)) {
-			fittedTabs.add(tab);
-			tab.fitToLayout(1.0);
-		}
+		viewportLayout.show(tab, { width, height });
 		if (width > 0 && height > 0) {
 			workspace.references.refitAll(tab.documentId, { width, height });
 		}
@@ -544,7 +541,7 @@
 			input = result.input;
 			session = result.session;
 			for (const tab of workspace.tabs) {
-				fittedTabs.add(tab);
+				viewportLayout.skipFirstFit(tab);
 			}
 			document.documentElement.dataset.sessionState = 'restored';
 		});

@@ -2018,10 +2018,6 @@ describe('TabState — reference sampling integration', () => {
 
 	it('a full reference-sampling cycle propagates effects through #applyEffects (foregroundColor, recentColors, workspace dirty)', async () => {
 		// Lifecycle and race coverage live in `reference-sampling-session.svelte.test.ts`.
-		// This test only verifies the wiring: the new module's commit effects
-		// reach `shared.foregroundColor`, `shared.recentColors`, and
-		// `notifier.markWorkspaceDirty` via `TabState`'s effect dispatcher —
-		// without rewriting the document the reference belongs to.
 		const SAMPLED: Color = { r: 12, g: 34, b: 56, a: 255 };
 		mockedDecodeReferenceBlob.mockResolvedValueOnce(decodedImageBy(9, 9, () => SAMPLED));
 		const { tab, shared, notifier } = makeTab({ documentId: 'doc-ref' });

@@ -77,10 +77,11 @@ function copySelectionClipboard(
  *
  * Auto-emits `DirtyNotifier` calls on tab lifecycle events (`addTab`,
  * `openDocument`, `openSnapshot`, `closeTab`); `openSnapshot` reopens an
- * already-stored document, so it marks only the workspace dirty.
- * Shared-setting setters (`setActiveTool`, `setForegroundColor`,
- * `setBackgroundColor`, `togglePixelPerfect`, `swapColors`) emit `markWorkspaceDirty` only, so they never rewrite a
- * document record or refresh its modification time. Hydration from a saved
+ * already-stored document, so it marks only the workspace dirty. The
+ * shared-setting setters (`setActiveTool`, `setForegroundColor`,
+ * `setBackgroundColor`, `togglePixelPerfect`, `swapColors`) mark the workspace
+ * dirty without marking the active document; `setActiveTool` still marks it
+ * when switching tools commits a Floating Selection. Hydration from a saved
  * snapshot does NOT emit — restoring is not a user mutation.
  */
 export class Workspace {
