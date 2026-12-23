@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { createEditorSession } from '$lib/canvas/editor-session/create-editor-session';
+	import { NO_OP_DIRTY_NOTIFIER } from '$lib/canvas/editor-session/dirty-notifier';
 	import type { InputPipeline } from '$lib/canvas/editor-session/input-pipeline.svelte';
 	import type { Workspace } from '$lib/canvas/editor-session/workspace.svelte';
 	import type { TabState } from '$lib/canvas/editor-session/tab-state.svelte';
@@ -54,7 +55,7 @@
 
 	// Transient defaults that `openSession` replaces once IDB restore resolves.
 	const initialSession = createEditorSession({
-		notifier: { markDirty() {}, markWorkspaceDirty() {}, notifyTabRemoved() {} },
+		notifier: NO_OP_DIRTY_NOTIFIER,
 		initialForegroundColor: { r: 0, g: 0, b: 0, a: 255 },
 		gridColor: '#ECE5D9'
 	});

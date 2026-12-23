@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto';
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import type { WorkspaceSnapshot, TabSnapshot } from '$lib/canvas/workspace-snapshot';
 import {
 	tabSnapshotFixture,
@@ -31,6 +31,11 @@ function makeSnapshot(
 	};
 }
 
+/** The document ids each session write carried, in write order. */
+function writtenDocumentIds(writeSpy: MockInstance<SessionStorage['writeSession']>): string[][] {
+	return writeSpy.mock.calls.map(([, documents]) => documents.map((doc) => doc.id));
+}
+
 describe('AutoSave', () => {
 	let storage: SessionStorage;
 	let persistence: SessionPersistence;
@@ -50,6 +55,7 @@ describe('AutoSave', () => {
 		storage.close();
 		indexedDB.deleteDatabase('dotorixel');
 		vi.useRealTimers();
+		vi.restoreAllMocks();
 	});
 
 	it('batches rapid changes into a single save', async () => {
@@ -110,15 +116,14 @@ describe('AutoSave', () => {
 		autoSave.markDirty('doc-2');
 		await autoSave.flush();
 
-		const putSpy = vi.spyOn(storage, 'putDocument');
+		const writeSpy = vi.spyOn(storage, 'writeSession');
 
 		// Mark only the second tab as dirty
 		autoSave.markDirty('doc-2');
 		await autoSave.flush();
 
 		// Only the dirty document was written
-		expect(putSpy).toHaveBeenCalledTimes(1);
-		expect(putSpy.mock.calls[0][0]).toHaveProperty('id', 'doc-2');
+		expect(writtenDocumentIds(writeSpy)).toEqual([['doc-2']]);
 	});
 
 	it('workspace-only changes save the workspace record without rewriting any document', async () => {
@@ -130,7 +135,7 @@ describe('AutoSave', () => {
 		autoSave.markDirty('doc-2');
 		await autoSave.flush();
 
-		const putSpy = vi.spyOn(storage, 'putDocument');
+		const writeSpy = vi.spyOn(storage, 'writeSession');
 		currentSnapshot = makeSnapshot(
 			{
 				sharedState: {
@@ -146,7 +151,7 @@ describe('AutoSave', () => {
 		autoSave.markWorkspaceDirty();
 		await autoSave.flush();
 
-		expect(putSpy).not.toHaveBeenCalled();
+		expect(writtenDocumentIds(writeSpy)).toEqual([[]]);
 		const ws = await storage.getWorkspace();
 		expect(ws!.sharedState.activeTool).toBe('line');
 		expect(ws!.sharedState.foregroundColor).toEqual({ r: 1, g: 2, b: 3, a: 255 });
@@ -161,12 +166,12 @@ describe('AutoSave', () => {
 		autoSave.markDirty('doc-2');
 		await autoSave.flush();
 
-		const putSpy = vi.spyOn(storage, 'putDocument');
+		const writeSpy = vi.spyOn(storage, 'writeSession');
 		currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
 		autoSave.notifyTabRemoved('doc-2');
 		await autoSave.flush();
 
-		expect(putSpy).not.toHaveBeenCalled();
+		expect(writtenDocumentIds(writeSpy)).toEqual([[]]);
 		expect((await storage.getWorkspace())!.tabOrder).toEqual(['doc-1']);
 	});
 
@@ -209,5 +214,186 @@ describe('AutoSave', () => {
 		const ws = await storage.getWorkspace();
 		expect(ws).toBeDefined();
 		expect(ws!.tabOrder).toHaveLength(1);
+	});
+
+	describe('strokes', () => {
+		/** Holds each save open until released, recording what it was asked to write. */
+		function holdSaves() {
+			const saves: {
+				activeTool: string;
+				documentIds: string[];
+				finish: () => void;
+				fail: (error: Error) => void;
+			}[] = [];
+			let running = 0;
+			let maxRunning = 0;
+			vi.spyOn(persistence, 'save').mockImplementation((snapshot, documentIds) => {
+				running++;
+				maxRunning = Math.max(maxRunning, running);
+				return new Promise<void>((resolve, reject) => {
+					saves.push({
+						activeTool: snapshot.sharedState.activeTool,
+						documentIds: [...documentIds],
+						finish: resolve,
+						fail: reject
+					});
+				}).finally(() => running--);
+			});
+			return { saves, maxRunning: () => maxRunning };
+		}
+
+		/** Changes something observable in the snapshot, so a save shows which state it took. */
+		function setSnapshotTool(activeTool: 'line' | 'eraser' | 'rectangle') {
+			currentSnapshot = {
+				...currentSnapshot,
+				sharedState: { ...currentSnapshot.sharedState, activeTool }
+			};
+		}
+
+		it('a committed stroke saves its document without waiting for the debounce', async () => {
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
+
+			autoSave.commitStroke('doc-1');
+			await autoSave.whenIdle();
+
+			expect(await storage.getDocument('doc-1')).toBeDefined();
+			expect((await storage.getWorkspace())!.tabOrder).toEqual(['doc-1']);
+		});
+
+		it('pointer samples of a live stroke write nothing', () => {
+			const saveSpy = vi.spyOn(persistence, 'save');
+
+			for (let sample = 0; sample < 100; sample++) {
+				autoSave.markStrokeInProgress('doc-1');
+				vi.advanceTimersByTime(100);
+			}
+
+			expect(saveSpy).not.toHaveBeenCalled();
+		});
+
+		it('strokes, the timer, and flush during a running save share one follow-up with the latest state', async () => {
+			const { saves, maxRunning } = holdSaves();
+			autoSave.commitStroke('doc-1');
+			expect(saves).toHaveLength(1);
+
+			setSnapshotTool('line');
+			autoSave.commitStroke('doc-2');
+			autoSave.markWorkspaceDirty();
+			vi.advanceTimersByTime(3000);
+			const flushed = autoSave.flush();
+			setSnapshotTool('eraser');
+			autoSave.commitStroke('doc-3');
+			expect(saves).toHaveLength(1);
+
+			saves[0].finish();
+			await vi.waitFor(() => expect(saves).toHaveLength(2));
+			expect(saves[1]).toMatchObject({ activeTool: 'eraser', documentIds: ['doc-2', 'doc-3'] });
+
+			saves[1].finish();
+			await flushed;
+			await autoSave.whenIdle();
+			expect(saves).toHaveLength(2);
+			expect(maxRunning()).toBe(1);
+		});
+
+		it('a stroke that ends during the follow-up save gets a save of its own', async () => {
+			const { saves, maxRunning } = holdSaves();
+			autoSave.commitStroke('doc-1');
+			autoSave.commitStroke('doc-1');
+			saves[0].finish();
+			await vi.waitFor(() => expect(saves).toHaveLength(2));
+
+			autoSave.commitStroke('doc-1');
+			saves[1].finish();
+			await vi.waitFor(() => expect(saves).toHaveLength(3));
+			saves[2].finish();
+			await autoSave.whenIdle();
+			expect(maxRunning()).toBe(1);
+		});
+
+		it('a failed save keeps its document pending for the next stroke', async () => {
+			const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' }), makeTab({ id: 'doc-2' })]);
+			vi.spyOn(storage, 'writeSession').mockRejectedValueOnce(new Error('disk full'));
+
+			autoSave.commitStroke('doc-1');
+			await autoSave.whenIdle();
+			expect(errorLog).toHaveBeenCalledOnce();
+			expect(await storage.getDocument('doc-1')).toBeUndefined();
+
+			autoSave.commitStroke('doc-2');
+			await autoSave.whenIdle();
+			expect(await storage.getDocument('doc-1')).toBeDefined();
+			expect(await storage.getDocument('doc-2')).toBeDefined();
+		});
+
+		it('flush retries the changes of a running save that fails', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const { saves } = holdSaves();
+			autoSave.commitStroke('doc-1');
+			const flushed = autoSave.flush();
+
+			saves[0].fail(new Error('disk full'));
+			await vi.waitFor(() => expect(saves).toHaveLength(2));
+			expect(saves[1].documentIds).toEqual(['doc-1']);
+			saves[1].finish();
+			await expect(flushed).resolves.toBeUndefined();
+		});
+
+		it('flush rejects when its own save fails, and a later flush stores the changes', async () => {
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
+			vi.spyOn(storage, 'writeSession').mockRejectedValueOnce(new Error('disk full'));
+			autoSave.markDirty('doc-1');
+
+			await expect(autoSave.flush()).rejects.toThrow('disk full');
+			await autoSave.flush();
+
+			expect(await storage.getDocument('doc-1')).toBeDefined();
+		});
+
+		it('flush in the middle of a stroke stores the document as it is', async () => {
+			const writeSpy = vi.spyOn(storage, 'writeSession');
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
+
+			autoSave.markStrokeInProgress('doc-1');
+			await autoSave.flush();
+
+			expect(writtenDocumentIds(writeSpy)).toEqual([['doc-1']]);
+		});
+
+		it('a discarded stroke does not rewrite its document', async () => {
+			const writeSpy = vi.spyOn(storage, 'writeSession');
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
+
+			autoSave.markStrokeInProgress('doc-1');
+			autoSave.discardStroke('doc-1');
+			await autoSave.flush();
+
+			expect(writtenDocumentIds(writeSpy).flat()).toEqual([]);
+		});
+
+		it('discarding a stroke keeps a change its document already had pending', async () => {
+			const writeSpy = vi.spyOn(storage, 'writeSession');
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
+
+			autoSave.markDirty('doc-1');
+			autoSave.markStrokeInProgress('doc-1');
+			autoSave.discardStroke('doc-1');
+			await autoSave.flush();
+
+			expect(writtenDocumentIds(writeSpy)).toEqual([['doc-1']]);
+		});
+
+		it('discarding a stroke that a save already stored rewrites the document', async () => {
+			const writeSpy = vi.spyOn(storage, 'writeSession');
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
+
+			autoSave.markStrokeInProgress('doc-1');
+			await autoSave.flush();
+			autoSave.discardStroke('doc-1');
+			await autoSave.flush();
+
+			expect(writtenDocumentIds(writeSpy)).toEqual([['doc-1'], ['doc-1']]);
+		});
 	});
 });

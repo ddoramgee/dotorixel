@@ -1,6 +1,9 @@
 import type { Color } from '$lib/canvas/color';
 import type { TabSnapshot } from '$lib/canvas/workspace-snapshot';
-import { createAutoSaveDirtyNotifier } from '$lib/canvas/editor-session/dirty-notifier';
+import {
+	createAutoSaveDirtyNotifier,
+	NO_OP_DIRTY_NOTIFIER
+} from '$lib/canvas/editor-session/dirty-notifier';
 import { createEditorSession } from '$lib/canvas/editor-session/create-editor-session';
 import type { InputPipeline } from '$lib/canvas/editor-session/input-pipeline.svelte';
 import type { Workspace } from '$lib/canvas/editor-session/workspace.svelte';
@@ -36,7 +39,7 @@ export interface SessionHandle {
 	getAllSavedDocuments(): Promise<SavedDocumentSummary[]>;
 	/** Return the full saved document snapshot used when reopening a saved document. */
 	getSavedDocumentSnapshot(documentId: string): Promise<TabSnapshot | null>;
-	/** Tear down timers and close the storage connection. */
+	/** Tear down timers, then close the storage connection once any requested save finishes. */
 	dispose(): void;
 }
 
@@ -102,7 +105,7 @@ export async function openSession(
 			getSavedDocumentSnapshot: (docId) => persistence.getSavedDocumentSnapshot(docId),
 			dispose: () => {
 				autoSave.dispose();
-				storage!.close();
+				void autoSave.whenIdle().then(() => storage!.close());
 			}
 		};
 
@@ -111,7 +114,7 @@ export async function openSession(
 		storage?.close();
 		console.warn('Session persistence unavailable, starting with a fresh workspace:', error);
 		const { workspace, input } = createEditorSession({
-			notifier: { markDirty() {}, markWorkspaceDirty() {}, notifyTabRemoved() {} },
+			notifier: NO_OP_DIRTY_NOTIFIER,
 			gridColor: options.gridColor,
 			initialForegroundColor: options.foregroundColor
 		});

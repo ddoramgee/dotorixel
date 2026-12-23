@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { openDB } from 'idb';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { SessionStorage } from './session-storage';
 import {
 	celPixelsForFrame,
@@ -1094,6 +1094,148 @@ describe('SessionStorage', () => {
 			const summaries = await storage.getAllSavedDocuments();
 
 			expect(summaries.map((s) => s.id)).toEqual(['valid']);
+		});
+	});
+
+	describe('writeSession', () => {
+		const NOW = new Date('2026-06-03');
+
+		function workspaceWithTabs(tabOrder: string[]): WorkspaceRecord {
+			return {
+				id: 'current',
+				tabOrder,
+				activeTabIndex: 0,
+				sharedState: {
+					activeTool: 'pencil',
+					foregroundColor: { r: 0, g: 0, b: 0, a: 255 },
+					backgroundColor: { r: 255, g: 255, b: 255, a: 255 },
+					recentColors: []
+				},
+				viewports: {}
+			};
+		}
+
+		it('keeps the stored saved flag and creation time, and stamps the modification time', async () => {
+			const createdAt = new Date('2026-06-01');
+			await storage.putDocument(makeSingleLayerV3({ id: 'kept', saved: true, createdAt }));
+
+			await storage.writeSession(
+				workspaceWithTabs(['kept', 'new']),
+				[makeSingleLayerV3({ id: 'kept', name: 'Renamed' }), makeSingleLayerV3({ id: 'new' })],
+				NOW
+			);
+
+			expect(await storage.getDocument('kept')).toMatchObject({
+				name: 'Renamed',
+				saved: true,
+				createdAt,
+				updatedAt: NOW
+			});
+			expect(await storage.getDocument('new')).toMatchObject({
+				saved: false,
+				createdAt: NOW,
+				updatedAt: NOW
+			});
+		});
+
+		it('hands the whole write to the browser before yielding', async () => {
+			const puts = vi.spyOn(IDBObjectStore.prototype, 'put');
+			const commits = vi.spyOn(IDBTransaction.prototype, 'commit');
+			try {
+				const written = storage.writeSession(
+					workspaceWithTabs(['doc-1']),
+					[makeSingleLayerV3({ id: 'doc-1' })],
+					NOW
+				);
+				expect(puts).toHaveBeenCalledTimes(2);
+				expect(commits).toHaveBeenCalledTimes(1);
+				await written;
+			} finally {
+				vi.restoreAllMocks();
+			}
+		});
+
+		it('keeps a saved flag that another connection set after this one last read the document', async () => {
+			await storage.writeSession(
+				workspaceWithTabs(['doc-1']),
+				[makeSingleLayerV3({ id: 'doc-1' })],
+				NOW
+			);
+			const otherConnection = await SessionStorage.open();
+			try {
+				await otherConnection.updateDocument('doc-1', (doc) => ({
+					...doc,
+					saved: true
+				}));
+			} finally {
+				otherConnection.close();
+			}
+
+			const later = new Date('2026-06-04');
+			await storage.writeSession(
+				workspaceWithTabs(['doc-1']),
+				[makeSingleLayerV3({ id: 'doc-1', name: 'Edited' })],
+				later
+			);
+
+			expect(await storage.getDocument('doc-1')).toMatchObject({
+				name: 'Edited',
+				saved: true,
+				createdAt: NOW,
+				updatedAt: later
+			});
+		});
+
+		it('deletes a closed unsaved document and keeps a closed saved one', async () => {
+			await storage.putDocument(makeSingleLayerV3({ id: 'unsaved' }));
+			await storage.putDocument(makeSingleLayerV3({ id: 'saved', saved: true }));
+			await storage.putWorkspace(workspaceWithTabs(['unsaved', 'saved', 'open']));
+
+			await storage.writeSession(workspaceWithTabs(['open']), [], NOW);
+
+			expect(await storage.getDocument('unsaved')).toBeUndefined();
+			expect(await storage.getDocument('saved')).toBeDefined();
+		});
+
+		it('leaves storage as it was when any part of the write fails', async () => {
+			await storage.writeSession(
+				workspaceWithTabs(['doc-1']),
+				[makeSingleLayerV3({ id: 'doc-1', name: 'Before' })],
+				NOW
+			);
+			const uncloneable = { ...workspaceWithTabs(['doc-1', 'doc-2']), viewports: () => {} };
+
+			await expect(
+				storage.writeSession(
+					uncloneable as unknown as WorkspaceRecord,
+					[
+						makeSingleLayerV3({ id: 'doc-1', name: 'After' }),
+						makeSingleLayerV3({ id: 'doc-2' })
+					],
+					NOW
+				)
+			).rejects.toThrow();
+
+			expect((await storage.getDocument('doc-1'))!.name).toBe('Before');
+			expect(await storage.getDocument('doc-2')).toBeUndefined();
+			expect((await storage.getWorkspace())!.tabOrder).toEqual(['doc-1']);
+		});
+
+		it('keeps an unreadable closed document without blocking the save', async () => {
+			await storage.putDocument({
+				...makeSingleLayerV3({ id: 'unreadable' }),
+				schemaVersion: 99
+			} as unknown as DocumentRecord);
+			await storage.putWorkspace(workspaceWithTabs(['unreadable']));
+
+			await storage.writeSession(
+				workspaceWithTabs(['new']),
+				[makeSingleLayerV3({ id: 'new' })],
+				NOW
+			);
+
+			expect(await storage.getDocument('new')).toBeDefined();
+			await expect(storage.getDocument('unreadable')).rejects.toThrow('schemaVersion');
 		});
 	});
 

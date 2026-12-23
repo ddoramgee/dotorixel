@@ -35,6 +35,9 @@ export type StoredDocument =
 /** App-facing document type — latest version wired into persistence call sites. */
 export type DocumentRecord = DocumentSchemaV7;
 
+/** What a save supplies for a document; storage owns the fields left out. */
+export type DocumentContentRecord = Omit<DocumentRecord, 'saved' | 'createdAt' | 'updatedAt'>;
+
 /** Lightweight summary for browsing saved documents (excludes schemaVersion, saved, createdAt) */
 export interface SavedDocumentSummary {
 	id: string;

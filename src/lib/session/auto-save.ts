@@ -1,14 +1,25 @@
 import type { WorkspaceSnapshot } from '$lib/canvas/workspace-snapshot';
 import type { SessionPersistence } from './session-persistence';
 
+/**
+ * Decides when the workspace reaches storage. Ordinary changes wait for a
+ * debounce; a committed stroke saves at once. Saves never overlap: whatever
+ * asks for one while another is running shares a single follow-up save, which
+ * snapshots the workspace only when it starts and so records the latest state.
+ *
+ * A failed save keeps its changes pending for the next save.
+ */
 export class AutoSave {
 	#persistence: SessionPersistence;
 	#getSnapshot: () => WorkspaceSnapshot;
 	#debounceMs: number;
 	#dirty = false;
 	#dirtyDocIds = new Set<string>();
+	/** Documents a live stroke is changing, and whether a save has already picked that stroke up. */
+	#liveStrokes = new Map<string, { wasSaved: boolean }>();
 	#timer: ReturnType<typeof setTimeout> | null = null;
-	#pendingSave: Promise<void> | null = null;
+	#runningSave: Promise<void> | null = null;
+	#followUpSave: Promise<void> | null = null;
 
 	constructor(
 		persistence: SessionPersistence,
@@ -32,31 +43,91 @@ export class AutoSave {
 	 */
 	markWorkspaceDirty(): void {
 		this.#dirty = true;
-		if (this.#timer !== null) {
-			clearTimeout(this.#timer);
-		}
+		this.#clearTimer();
 		this.#timer = setTimeout(() => {
 			this.#timer = null;
-			this.#pendingSave = this.#save().finally(() => {
-				this.#pendingSave = null;
-			});
+			this.#saveInBackground();
 		}, this.#debounceMs);
+	}
+
+	/**
+	 * A live stroke changed the document. Any save that happens before the
+	 * stroke resolves includes it, but whether the document really changed is
+	 * settled by `commitStroke` or `discardStroke`.
+	 */
+	markStrokeInProgress(documentId: string): void {
+		if (!this.#liveStrokes.has(documentId)) {
+			this.#liveStrokes.set(documentId, { wasSaved: false });
+		}
+		this.markWorkspaceDirty();
+	}
+
+	/** A stroke ended having changed the document: save now, without the debounce. */
+	commitStroke(documentId: string): void {
+		this.#liveStrokes.delete(documentId);
+		this.#dirtyDocIds.add(documentId);
+		this.#dirty = true;
+		this.#saveInBackground();
+	}
+
+	/**
+	 * A stroke ended leaving the document as it was, so its record is not
+	 * rewritten — unless a save already stored the stroke's intermediate pixels.
+	 */
+	discardStroke(documentId: string): void {
+		const stroke = this.#liveStrokes.get(documentId);
+		this.#liveStrokes.delete(documentId);
+		if (stroke?.wasSaved) this.markDirty(documentId);
 	}
 
 	notifyTabRemoved(documentId: string): void {
 		this.#dirtyDocIds.delete(documentId);
+		this.#liveStrokes.delete(documentId);
 		this.markWorkspaceDirty();
 	}
 
-	async flush(): Promise<void> {
-		if (this.#timer !== null) {
-			clearTimeout(this.#timer);
-			this.#timer = null;
+	/**
+	 * Save everything pending without waiting for the debounce. Resolves once
+	 * the state at the time of the call is stored; rejects if that save fails.
+	 */
+	flush(): Promise<void> {
+		this.#clearTimer();
+		if (this.#followUpSave) return this.#followUpSave;
+		if (!this.#runningSave) return this.#startSave();
+
+		const startFollowUp = () => {
+			this.#followUpSave = null;
+			return this.#startSave();
+		};
+		// The running save reports its own failure to whoever started it, and
+		// leaves its changes pending for the follow-up to retry.
+		this.#followUpSave = this.#runningSave.then(startFollowUp, startFollowUp);
+		return this.#followUpSave;
+	}
+
+	/** Resolves when no save is running or queued, whether or not they succeeded. */
+	async whenIdle(): Promise<void> {
+		while (this.#followUpSave ?? this.#runningSave) {
+			await (this.#followUpSave ?? this.#runningSave)?.catch(() => {});
 		}
-		if (this.#pendingSave) {
-			await this.#pendingSave;
-		}
-		await this.#save();
+	}
+
+	dispose(): void {
+		this.#clearTimer();
+	}
+
+	#saveInBackground(): void {
+		this.flush().catch((error) => {
+			console.error('Auto-save failed; the changes stay pending until the next save:', error);
+		});
+	}
+
+	#startSave(): Promise<void> {
+		const save = this.#save().finally(() => {
+			this.#runningSave = null;
+		});
+		this.#runningSave = save;
+		return save;
 	}
 
 	async #save(): Promise<void> {
@@ -64,8 +135,12 @@ export class AutoSave {
 		this.#dirty = false;
 		const dirtyDocIds = new Set(this.#dirtyDocIds);
 		this.#dirtyDocIds.clear();
+		for (const stroke of this.#liveStrokes.values()) stroke.wasSaved = true;
 		try {
-			await this.#persistence.save(this.#getSnapshot(), dirtyDocIds);
+			await this.#persistence.save(
+				this.#getSnapshot(),
+				new Set([...dirtyDocIds, ...this.#liveStrokes.keys()])
+			);
 		} catch (error) {
 			this.#dirty = true;
 			for (const id of dirtyDocIds) {
@@ -75,10 +150,9 @@ export class AutoSave {
 		}
 	}
 
-	dispose(): void {
-		if (this.#timer !== null) {
-			clearTimeout(this.#timer);
-			this.#timer = null;
-		}
+	#clearTimer(): void {
+		if (this.#timer === null) return;
+		clearTimeout(this.#timer);
+		this.#timer = null;
 	}
 }

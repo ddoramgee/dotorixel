@@ -138,6 +138,9 @@ function createJournal(
 		reclampViewport: () => events.push('reclamp'),
 		invalidateRender: () => events.push('render'),
 		markDirty: () => events.push('dirty'),
+		markStrokeInProgress: () => events.push('stroke-in-progress'),
+		commitStroke: () => events.push('stroke-committed'),
+		discardStroke: () => events.push('stroke-discarded'),
 		...overrides
 	});
 }
@@ -274,6 +277,7 @@ describe('DocumentChangeJournal', () => {
 		});
 		journal.beginEdit();
 		journal.endEdit();
+		events.length = 0;
 
 		expect(journal.undo()).toEqual({ changed: true });
 		expect(current).toBe(previous);
