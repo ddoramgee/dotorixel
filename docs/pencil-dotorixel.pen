@@ -102973,11 +102973,11 @@
                         {
                           "type": "icon",
                           "id": "f0nUSj",
-                          "x": 6,
-                          "y": 10,
+                          "x": 7,
+                          "y": 11,
                           "name": "chevron-down",
-                          "width": 16,
-                          "height": 16,
+                          "width": 14,
+                          "height": 14,
                           "library": "lucide",
                           "icon": "chevron-down",
                           "fill": "$--text-secondary"
@@ -103556,7 +103556,7 @@
               "fontFamily": "Inter",
               "fontSize": 14,
               "fontWeight": "normal",
-              "content": "The guide stays highlighted. The underline marks the open settings button."
+              "content": "In B, the chevron points up on a pressed background. The guide icon shows whether guides are visible."
             },
             {
               "type": "frame",
@@ -104247,25 +104247,14 @@
                         {
                           "type": "icon",
                           "id": "vAjMm",
-                          "x": 6,
-                          "y": 10,
+                          "x": 7,
+                          "y": 11,
                           "name": "chevron-up",
-                          "width": 16,
-                          "height": 16,
+                          "width": 14,
+                          "height": 14,
                           "library": "lucide",
                           "icon": "chevron-up",
-                          "fill": "$--text-primary"
-                        },
-                        {
-                          "type": "rectangle",
-                          "id": "ChPaD",
-                          "x": 5,
-                          "y": 34,
-                          "name": "Open indicator",
-                          "width": 18,
-                          "height": 2,
-                          "fill": "$--accent",
-                          "cornerRadius": 1
+                          "fill": "$--text-secondary"
                         }
                       ]
                     },
@@ -105605,11 +105594,11 @@
                     {
                       "type": "icon",
                       "id": "oOSzf",
-                      "x": 6,
-                      "y": 10,
+                      "x": 7,
+                      "y": 11,
                       "name": "chevron-down",
-                      "width": 16,
-                      "height": 16,
+                      "width": 14,
+                      "height": 14,
                       "library": "lucide",
                       "icon": "chevron-down",
                       "fill": "$--text-secondary"
@@ -105747,11 +105736,11 @@
                     {
                       "type": "icon",
                       "id": "dCLmL",
-                      "x": 6,
-                      "y": 10,
+                      "x": 7,
+                      "y": 11,
                       "name": "chevron-down",
-                      "width": 16,
-                      "height": 16,
+                      "width": 14,
+                      "height": 14,
                       "library": "lucide",
                       "icon": "chevron-down",
                       "fill": "$--text-secondary"
