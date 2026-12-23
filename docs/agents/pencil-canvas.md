@@ -40,7 +40,10 @@ approved mockup for issue 303, with per-tab visibility and axes plus shared
 line style and color).
 To its right, `[Compare] 303 — Desktop Center Guides · A / B / C` (x=30100)
 compares separate controls, a split guide button and grouped view controls
-at 1024 px. These alternatives are under review.
+at 1024 px. The selected desktop option is B (split guide button).
+`[Compare] 303 — Mobile Center Guides` (x=31452) explores a dedicated
+toggle in Draw and Layers, a preview above the settings sheet and toolbar
+spacing at 320 and 390 px. The mobile proposal is under review.
 
 ## Naming conventions
 

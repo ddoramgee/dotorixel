@@ -44,6 +44,17 @@ Follow [the canvas guide](../docs/agents/pencil-canvas.md) for Pencil access.
   times and saved-work ordering unchanged. A simultaneous brush edit still saves
   the affected work. Check keyboard and touch access and localized labels.
 
+## Desktop refinement (2026-12-23)
+
+The user selected B in the desktop comparison (Pencil node `jSqXm`).
+Keep the grid toggle and place a split button beside it. One click on the
+guide icon toggles the active tab's guides. Its pressed state follows visibility.
+The arrow opens guide settings without toggling the guides. Replace the general
+display settings trigger on desktop and omit the grid switch in this popover.
+Keep the guide switch, axes and shared appearance controls. Escape closes the
+popover and returns focus to the arrow without discarding the selection.
+The mobile comparison (`K1Vm12`) is pending review.
+
 ## Decisions before implementation
 
 - 2026-12-23: The user chose web first to validate the controls on desktop
