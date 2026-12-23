@@ -38,6 +38,9 @@ Playback / Transport Strip (M4)` · `218 Onion Skin (M4)` ·
 [Center Guides — Display Settings](../../issues/303-center-guides.md) (x=28300,
 approved mockup for issue 303, with per-tab visibility and axes plus shared
 line style and color).
+To its right, `[Compare] 303 — Desktop Center Guides · A / B / C` (x=30100)
+compares separate controls, a split guide button and grouped view controls
+at 1024 px. These alternatives are under review.
 
 ## Naming conventions
 
