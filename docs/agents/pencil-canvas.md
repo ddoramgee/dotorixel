@@ -43,7 +43,8 @@ compares separate controls, a split guide button and grouped view controls
 at 1024 px. The selected desktop option is B (split guide button).
 `[Compare] 303 — Mobile Center Guides` (x=31452) explores a dedicated
 toggle in Draw and Layers, a preview above the settings sheet and toolbar
-spacing at 320 and 390 px. The mobile proposal is under review.
+spacing at 320 and 390 px. Tap toggles guides and holding opens settings.
+Keep the Settings tab route. The layout remains under review.
 
 ## Naming conventions
 

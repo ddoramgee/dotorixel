@@ -106134,7 +106134,7 @@
               "fontFamily": "Inter",
               "fontSize": 13,
               "fontWeight": "600",
-              "content": "303    /    MOBILE WEB     •     PROPOSAL"
+              "content": "303    /    MOBILE WEB     •     GESTURES APPROVED     /     LAYOUT PROPOSAL"
             },
             {
               "type": "text",
@@ -106158,7 +106158,7 @@
               "fontFamily": "Inter",
               "fontSize": 19,
               "fontWeight": "600",
-              "content": "01    One-tap toggle"
+              "content": "01    Tap to toggle guides"
             },
             {
               "type": "text",
@@ -106170,7 +106170,7 @@
               "fontFamily": "Inter",
               "fontSize": 19,
               "fontWeight": "600",
-              "content": "02    Settings  →  Guide settings"
+              "content": "02    Press and hold for settings"
             },
             {
               "type": "text",
@@ -109304,7 +109304,7 @@
               "fontFamily": "Inter",
               "fontSize": 14,
               "fontWeight": "normal",
-              "content": "390 × 844     /     Draw and Layers share the same toolbar. The Settings tab retains the detailed controls."
+              "content": "Draw and Layers    /    Press and hold to open the sheet without toggling. Settings → Guide settings remains available."
             }
           ]
         }

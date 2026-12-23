@@ -53,17 +53,24 @@ The arrow opens guide settings without toggling the guides. Replace the general
 display settings trigger on desktop and omit the grid switch in this popover.
 Keep the guide switch, axes and shared appearance controls. Escape closes the
 popover and returns focus to the arrow without discarding the selection.
-The mobile comparison (`K1Vm12`) is pending review.
 
-## Decisions before implementation
+## Mobile interaction (2026-12-23)
 
-- 2026-12-23: The user chose web first to validate the controls on desktop
-  and mobile web before considering native Apple work. Choose entry points
-  for both layouts. Native Apple changes are outside this phase.
-- Proposed initial state is off, with both axes on first use. The mockup shows
-  guides and a selection together for comparison. Decide playback visibility,
-  saved-work reopen behavior and whether a shortcut is needed. Shift+G is a
-  candidate only.
+Use the center guide button next to the grid in Draw and Layers (Pencil
+`K1Vm12`). Tap to toggle once. Press and hold to open the same sheet as
+Settings → Guide settings without leaving the canvas. Retain that visible
+settings route for discovery and access without a timed gesture.
+
+Verify with guides initially on and off. A long press opens the sheet once
+and releasing the button must preserve visibility and axes. Cancel a pending
+press on pointer cancellation or drag away. Verify the next tap still works.
+
+## Web scope and behavior (2026-12-23)
+
+- Desktop and mobile web first. Native Apple changes are outside this phase.
+- Start hidden with both axes for new tabs and reopened saved works. Restore
+  visibility and axes on session resume. Keep enabled guides during playback.
+  Shift+G toggles visibility in the active tab.
 - Exclude snapping, arbitrary movable guides, mirrored strokes, animated guides,
   configurable thickness and configurable opacity. No changes to grid persistence
   or unrelated save behavior.
