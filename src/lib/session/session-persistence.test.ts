@@ -119,7 +119,7 @@ describe('SessionPersistence', () => {
 			}
 		}, [makeTab({ pixels: redPixels })]);
 
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 		const restored = await persistence.restore();
 
 		expect(restored).not.toBeNull();
@@ -139,6 +139,89 @@ describe('SessionPersistence', () => {
 		expect(restored!.activeTabIndex).toBe(0);
 	});
 
+	describe('choosing which documents to write', () => {
+		const FIRST_WRITE = new Date('2026-01-01T00:00:00Z');
+		const SECOND_WRITE = new Date('2026-01-02T00:00:00Z');
+		const WHITE_PIXEL_AT_ORIGIN = new Uint8Array(16 * 16 * 4);
+		WHITE_PIXEL_AT_ORIGIN.set([255, 255, 255, 255]);
+		const LINE_TOOL_STATE: WorkspaceSnapshot['sharedState'] = {
+			activeTool: 'line',
+			foregroundColor: { r: 1, g: 2, b: 3, a: 255 },
+			backgroundColor: { r: 4, g: 5, b: 6, a: 255 },
+			recentColors: []
+		};
+
+		function twoTabs(secondPixels?: Uint8Array) {
+			return [
+				makeTab({ id: 'doc-1' }),
+				makeTab({ id: 'doc-2', ...(secondPixels ? { pixels: secondPixels } : {}) })
+			];
+		}
+
+		async function updatedAtById() {
+			const entries = await Promise.all(
+				['doc-1', 'doc-2'].map(async (id) => [id, (await storage.getDocument(id))?.updatedAt.getTime()])
+			);
+			return Object.fromEntries(entries);
+		}
+
+		beforeEach(async () => {
+			vi.useFakeTimers({ toFake: ['Date'] });
+			vi.setSystemTime(FIRST_WRITE);
+			await persistence.saveAll(makeSnapshot({}, twoTabs()));
+			vi.setSystemTime(SECOND_WRITE);
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('an empty dirty set writes the workspace record without touching any document', async () => {
+			await persistence.save(makeSnapshot({ sharedState: LINE_TOOL_STATE }, twoTabs()), new Set());
+
+			expect(await updatedAtById()).toEqual({
+				'doc-1': FIRST_WRITE.getTime(),
+				'doc-2': FIRST_WRITE.getTime()
+			});
+			expect((await storage.getWorkspace())!.sharedState.activeTool).toBe('line');
+		});
+
+		it('a partial dirty set rewrites only the named documents, alongside the workspace record', async () => {
+			await persistence.save(
+				makeSnapshot({ sharedState: LINE_TOOL_STATE }, twoTabs(WHITE_PIXEL_AT_ORIGIN)),
+				new Set(['doc-2'])
+			);
+
+			expect(await updatedAtById()).toEqual({
+				'doc-1': FIRST_WRITE.getTime(),
+				'doc-2': SECOND_WRITE.getTime()
+			});
+			const restored = await persistence.restore();
+			expect(activeCelPixels(restored!.tabs[1], 0).slice(0, 4)).toEqual(
+				new Uint8Array([255, 255, 255, 255])
+			);
+			expect(restored!.sharedState.activeTool).toBe('line');
+		});
+
+		it('saveAll rewrites every open document and refreshes each updatedAt', async () => {
+			await persistence.saveAll(makeSnapshot({ sharedState: LINE_TOOL_STATE }, twoTabs()));
+
+			expect(await updatedAtById()).toEqual({
+				'doc-1': SECOND_WRITE.getTime(),
+				'doc-2': SECOND_WRITE.getTime()
+			});
+			expect((await storage.getWorkspace())!.sharedState.activeTool).toBe('line');
+		});
+
+		it('a dirty document that is no longer open is ignored while closed unsaved documents are deleted', async () => {
+			await persistence.save(makeSnapshot({}, [makeTab({ id: 'doc-1' })]), new Set(['doc-2']));
+
+			expect(await storage.getDocument('doc-2')).toBeUndefined();
+			expect((await storage.getDocument('doc-1'))!.updatedAt).toEqual(FIRST_WRITE);
+			expect((await storage.getWorkspace())!.tabOrder).toEqual(['doc-1']);
+		});
+	});
+
 	it('round-trips a tab Marquee through document persistence', async () => {
 		const marquee = { x: 1, y: 2, width: 3, height: 4 };
 		const tab = {
@@ -146,7 +229,7 @@ describe('SessionPersistence', () => {
 			marquee
 		} as TabSnapshot;
 
-		await persistence.save(makeSnapshot({}, [tab]));
+		await persistence.saveAll(makeSnapshot({}, [tab]));
 		const restored = await persistence.restore();
 
 		expect(restored).not.toBeNull();
@@ -160,7 +243,7 @@ describe('SessionPersistence', () => {
 			height: 1
 		};
 
-		await persistence.save(
+		await persistence.saveAll(
 			makeSnapshot({
 				sharedState: {
 					activeTool: 'pencil',
@@ -191,7 +274,7 @@ describe('SessionPersistence', () => {
 		});
 		workspace.activeTab.document.set_marquee(marqueeRegionFromDrag(2, 1, 5, 3));
 
-		await persistence.save(workspace.toSnapshot());
+		await persistence.saveAll(workspace.toSnapshot());
 		const restored = await persistence.restore();
 		const reloaded = new Workspace({
 			notifier: createFakeDirtyNotifier(),
@@ -241,7 +324,7 @@ describe('SessionPersistence', () => {
 			}
 		};
 
-		await persistence.save(makeSnapshot({}, [multiLayerTab]));
+		await persistence.saveAll(makeSnapshot({}, [multiLayerTab]));
 		const restored = await persistence.restore();
 
 		expect(restored).not.toBeNull();
@@ -277,7 +360,7 @@ describe('SessionPersistence', () => {
 			frameDurationsMs: [420, 1500]
 		});
 
-		await persistence.save(makeSnapshot({}, [tab]));
+		await persistence.saveAll(makeSnapshot({}, [tab]));
 		const restored = await persistence.restore();
 
 		expect(restored).not.toBeNull();
@@ -321,7 +404,7 @@ describe('SessionPersistence', () => {
 			}
 		};
 
-		await persistence.save(makeSnapshot({}, [tab]));
+		await persistence.saveAll(makeSnapshot({}, [tab]));
 		await persistence.saveDocumentAs(tab.id, 'Layered Saved');
 
 		const [summary] = await persistence.getAllSavedDocuments();
@@ -592,7 +675,7 @@ describe('SessionPersistence', () => {
 			makeTab({ id: 'doc-2', name: 'Untitled 2', pixels: bluePixels })
 		]);
 
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 		const restored = await persistence.restore();
 
 		expect(restored).not.toBeNull();
@@ -617,7 +700,7 @@ describe('SessionPersistence', () => {
 			makeTab({ id: 'doc-3', name: 'Untitled 3' })
 		]);
 
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 		const restored = await persistence.restore();
 
 		expect(restored).not.toBeNull();
@@ -644,7 +727,7 @@ describe('SessionPersistence', () => {
 			})
 		]);
 
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 		const restored = await persistence.restore();
 
 		expect(restored).not.toBeNull();
@@ -667,14 +750,14 @@ describe('SessionPersistence', () => {
 			})
 		]);
 
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 		const restored = await persistence.restore();
 
 		expect(restored!.tabs[0].viewport.showOnionSkin).toBe(true);
 	});
 
 	it('reads a stored viewport record without the onion skin field as off', async () => {
-		await persistence.save(makeSnapshot({}, [makeTab({ id: 'doc-1' })]));
+		await persistence.saveAll(makeSnapshot({}, [makeTab({ id: 'doc-1' })]));
 		// A workspace written before the flag existed carries no showOnionSkin key.
 		const ws = (await storage.getWorkspace())!;
 		delete ws.viewports['doc-1'].showOnionSkin;
@@ -695,7 +778,7 @@ describe('SessionPersistence', () => {
 				}
 			})
 		]);
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 		await persistence.saveDocumentAs('doc-1', 'My Art');
 
 		const saved = await persistence.getSavedDocumentSnapshot('doc-1');
@@ -710,7 +793,7 @@ describe('SessionPersistence', () => {
 			makeTab({ id: 'doc-3', name: 'Untitled 3' })
 		]);
 
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 		const restored = await persistence.restore();
 
 		expect(restored).not.toBeNull();
@@ -726,12 +809,12 @@ describe('SessionPersistence', () => {
 		]);
 
 		// First save
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 		const ws1 = await storage.getWorkspace();
 		expect(ws1!.tabOrder).toHaveLength(2);
 
 		// Second save with same IDs
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 		const ws2 = await storage.getWorkspace();
 
 		expect(ws2!.tabOrder).toEqual(ws1!.tabOrder);
@@ -743,7 +826,7 @@ describe('SessionPersistence', () => {
 	it('saves new documents with saved=false', async () => {
 		const snapshot = makeSnapshot({}, [makeTab({ id: 'doc-new' })]);
 
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 		const doc = await storage.getDocument('doc-new');
 
 		expect(doc).toBeDefined();
@@ -753,7 +836,7 @@ describe('SessionPersistence', () => {
 	it('persists a single-frame snapshot as a one-frame V7 record whose cel carries the layer pixels', async () => {
 		const tab = makeTab({ id: 'doc-frame-save' });
 
-		await persistence.save(makeSnapshot({}, [tab]));
+		await persistence.saveAll(makeSnapshot({}, [tab]));
 		const stored = await storage.getDocument('doc-frame-save');
 
 		expect(stored).toBeDefined();
@@ -792,7 +875,7 @@ describe('SessionPersistence', () => {
 		// Activate the middle frame so its restoration is exercised too.
 		const middleActive: TabSnapshot = { ...tab, activeFrameId: frameB };
 
-		await persistence.save(makeSnapshot({}, [middleActive]));
+		await persistence.saveAll(makeSnapshot({}, [middleActive]));
 		const restored = await persistence.restore();
 
 		expect(restored).not.toBeNull();
@@ -809,14 +892,14 @@ describe('SessionPersistence', () => {
 
 	it('preserves saved=true on re-save', async () => {
 		const snapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 
 		// Externally mark the document as saved (simulates save dialog)
 		const doc = await storage.getDocument('doc-1');
 		await storage.putDocument({ ...doc!, saved: true });
 
 		// Re-save the same snapshot
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 		const afterResave = await storage.getDocument('doc-1');
 
 		expect(afterResave!.saved).toBe(true);
@@ -827,7 +910,7 @@ describe('SessionPersistence', () => {
 			makeTab({ id: 'doc-1' }),
 			makeTab({ id: 'doc-2' })
 		]);
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 
 		// Mark doc-2 as saved
 		const doc2 = await storage.getDocument('doc-2');
@@ -835,7 +918,7 @@ describe('SessionPersistence', () => {
 
 		// Re-save with doc-2 tab removed
 		const oneTabSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
-		await persistence.save(oneTabSnapshot);
+		await persistence.saveAll(oneTabSnapshot);
 
 		// doc-2 should still exist because saved=true
 		expect(await storage.getDocument('doc-2')).toBeDefined();
@@ -843,7 +926,7 @@ describe('SessionPersistence', () => {
 
 	it('preserves createdAt on re-save', async () => {
 		const snapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 
 		const afterFirstSave = await storage.getDocument('doc-1');
 		const originalCreatedAt = afterFirstSave!.createdAt;
@@ -852,7 +935,7 @@ describe('SessionPersistence', () => {
 		await new Promise((r) => setTimeout(r, 10));
 
 		// Re-save the same snapshot
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 		const afterResave = await storage.getDocument('doc-1');
 
 		expect(afterResave!.createdAt).toEqual(originalCreatedAt);
@@ -864,7 +947,7 @@ describe('SessionPersistence', () => {
 			makeTab({ id: 'doc-1' }),
 			makeTab({ id: 'doc-unsaved' })
 		]);
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 
 		// Verify doc-unsaved has saved=false (default for new docs)
 		const doc = await storage.getDocument('doc-unsaved');
@@ -872,7 +955,7 @@ describe('SessionPersistence', () => {
 
 		// Re-save with doc-unsaved tab removed
 		const oneTabSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
-		await persistence.save(oneTabSnapshot);
+		await persistence.saveAll(oneTabSnapshot);
 
 		// Unsaved document should be deleted
 		expect(await storage.getDocument('doc-unsaved')).toBeUndefined();
@@ -885,7 +968,7 @@ describe('SessionPersistence', () => {
 			makeTab({ id: 'doc-3' })
 		]);
 
-		await persistence.save(threeTabSnapshot);
+		await persistence.saveAll(threeTabSnapshot);
 
 		// Re-save with middle tab removed
 		const twoTabSnapshot = makeSnapshot({}, [
@@ -893,7 +976,7 @@ describe('SessionPersistence', () => {
 			makeTab({ id: 'doc-3' })
 		]);
 
-		await persistence.save(twoTabSnapshot);
+		await persistence.saveAll(twoTabSnapshot);
 
 		// Removed tab's document is deleted
 		expect(await storage.getDocument('doc-2')).toBeUndefined();
@@ -955,14 +1038,14 @@ describe('SessionPersistence', () => {
 
 	it('isDocumentSaved returns false for a new document', async () => {
 		const snapshot = makeSnapshot({}, [makeTab({ id: 'doc-new' })]);
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 
 		expect(await persistence.isDocumentSaved('doc-new')).toBe(false);
 	});
 
 	it('saveDocumentAs sets saved=true and updates name', async () => {
 		const snapshot = makeSnapshot({}, [makeTab({ id: 'doc-1', name: 'Untitled 1' })]);
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 
 		await persistence.saveDocumentAs('doc-1', 'My Artwork');
 
@@ -974,7 +1057,7 @@ describe('SessionPersistence', () => {
 
 	it('deleteDocument removes document from IndexedDB', async () => {
 		const snapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 		expect(await storage.getDocument('doc-1')).toBeDefined();
 
 		await persistence.deleteDocument('doc-1');
@@ -989,13 +1072,13 @@ describe('SessionPersistence', () => {
 			{ references: { 'doc-1': [refA], 'doc-2': [refB] } },
 			[makeTab({ id: 'doc-1' }), makeTab({ id: 'doc-2' })]
 		);
-		await persistence.save(twoTabs);
+		await persistence.saveAll(twoTabs);
 
 		const oneTab = makeSnapshot(
 			{ references: { 'doc-1': [refA] } },
 			[makeTab({ id: 'doc-1' })]
 		);
-		await persistence.save(oneTab);
+		await persistence.saveAll(oneTab);
 
 		const ws = await storage.getWorkspace();
 		expect(ws!.references).toBeDefined();
@@ -1010,7 +1093,7 @@ describe('SessionPersistence', () => {
 			[makeTab({ id: 'doc-1' })]
 		);
 
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 		const restored = await persistence.restore();
 
 		expect(restored).not.toBeNull();
@@ -1042,7 +1125,7 @@ describe('SessionPersistence', () => {
 			[makeTab({ id: 'doc-1' })]
 		);
 
-		await persistence.save(snapshot);
+		await persistence.saveAll(snapshot);
 		const restored = await persistence.restore();
 
 		expect(restored).not.toBeNull();
@@ -1064,7 +1147,7 @@ describe('SessionPersistence', () => {
 		const expectedNext = tab.document.next_layer_number();
 		const expectedLayerIds = tab.document.layers_metadata().map((record) => record.id);
 
-		await persistence.save(ws1.toSnapshot());
+		await persistence.saveAll(ws1.toSnapshot());
 
 		// Second session: a fresh Workspace hydrated from the restored snapshot.
 		const restored = await persistence.restore();

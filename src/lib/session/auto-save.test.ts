@@ -55,11 +55,11 @@ describe('AutoSave', () => {
 	it('batches rapid changes into a single save', async () => {
 		const saveSpy = vi.spyOn(persistence, 'save');
 
-		autoSave.markDirty();
+		autoSave.markWorkspaceDirty();
 		vi.advanceTimersByTime(1000);
-		autoSave.markDirty();
+		autoSave.markWorkspaceDirty();
 		vi.advanceTimersByTime(1000);
-		autoSave.markDirty();
+		autoSave.markWorkspaceDirty();
 
 		// 3 seconds from the LAST markDirty, not the first
 		vi.advanceTimersByTime(3000);
@@ -71,7 +71,7 @@ describe('AutoSave', () => {
 	it('does not save again after dirty flag is cleared', async () => {
 		const saveSpy = vi.spyOn(persistence, 'save');
 
-		autoSave.markDirty();
+		autoSave.markWorkspaceDirty();
 		await autoSave.flush();
 		expect(saveSpy).toHaveBeenCalledTimes(1);
 
@@ -89,7 +89,7 @@ describe('AutoSave', () => {
 	});
 
 	it('flush saves immediately without waiting for debounce', async () => {
-		autoSave.markDirty();
+		autoSave.markWorkspaceDirty();
 
 		// Don't advance time at all — flush should save right away
 		await autoSave.flush();
@@ -121,6 +121,55 @@ describe('AutoSave', () => {
 		expect(putSpy.mock.calls[0][0]).toHaveProperty('id', 'doc-2');
 	});
 
+	it('workspace-only changes save the workspace record without rewriting any document', async () => {
+		currentSnapshot = makeSnapshot({}, [
+			makeTab({ id: 'doc-1' }),
+			makeTab({ id: 'doc-2' })
+		]);
+		autoSave.markDirty('doc-1');
+		autoSave.markDirty('doc-2');
+		await autoSave.flush();
+
+		const putSpy = vi.spyOn(storage, 'putDocument');
+		currentSnapshot = makeSnapshot(
+			{
+				sharedState: {
+					activeTool: 'line',
+					foregroundColor: { r: 1, g: 2, b: 3, a: 255 },
+					backgroundColor: { r: 4, g: 5, b: 6, a: 255 },
+					recentColors: []
+				}
+			},
+			[...currentSnapshot.tabs]
+		);
+
+		autoSave.markWorkspaceDirty();
+		await autoSave.flush();
+
+		expect(putSpy).not.toHaveBeenCalled();
+		const ws = await storage.getWorkspace();
+		expect(ws!.sharedState.activeTool).toBe('line');
+		expect(ws!.sharedState.foregroundColor).toEqual({ r: 1, g: 2, b: 3, a: 255 });
+	});
+
+	it('closing a tab does not rewrite the remaining documents', async () => {
+		currentSnapshot = makeSnapshot({}, [
+			makeTab({ id: 'doc-1' }),
+			makeTab({ id: 'doc-2' })
+		]);
+		autoSave.markDirty('doc-1');
+		autoSave.markDirty('doc-2');
+		await autoSave.flush();
+
+		const putSpy = vi.spyOn(storage, 'putDocument');
+		currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
+		autoSave.notifyTabRemoved('doc-2');
+		await autoSave.flush();
+
+		expect(putSpy).not.toHaveBeenCalled();
+		expect((await storage.getWorkspace())!.tabOrder).toEqual(['doc-1']);
+	});
+
 	it('deletes closed tab documents from IndexedDB on save', async () => {
 		currentSnapshot = makeSnapshot({}, [
 			makeTab({ id: 'doc-1' }),
@@ -148,7 +197,7 @@ describe('AutoSave', () => {
 	});
 
 	it('saves to IndexedDB after debounce interval', async () => {
-		autoSave.markDirty();
+		autoSave.markWorkspaceDirty();
 
 		// Before debounce: nothing saved yet
 		expect(await storage.getWorkspace()).toBeUndefined();

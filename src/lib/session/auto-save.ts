@@ -20,11 +20,18 @@ export class AutoSave {
 		this.#debounceMs = debounceMs;
 	}
 
-	markDirty(documentId?: string): void {
+	/** Schedule a save that rewrites the given document's record. */
+	markDirty(documentId: string): void {
+		this.#dirtyDocIds.add(documentId);
+		this.markWorkspaceDirty();
+	}
+
+	/**
+	 * Schedule a save of the workspace record (tab order, shared settings,
+	 * viewports) without rewriting any document that was not marked dirty.
+	 */
+	markWorkspaceDirty(): void {
 		this.#dirty = true;
-		if (documentId) {
-			this.#dirtyDocIds.add(documentId);
-		}
 		if (this.#timer !== null) {
 			clearTimeout(this.#timer);
 		}
@@ -37,8 +44,8 @@ export class AutoSave {
 	}
 
 	notifyTabRemoved(documentId: string): void {
-		this.markDirty();
 		this.#dirtyDocIds.delete(documentId);
+		this.markWorkspaceDirty();
 	}
 
 	async flush(): Promise<void> {
@@ -55,16 +62,14 @@ export class AutoSave {
 	async #save(): Promise<void> {
 		if (!this.#dirty) return;
 		this.#dirty = false;
-		const dirtyDocIds = this.#dirtyDocIds.size > 0 ? new Set(this.#dirtyDocIds) : undefined;
+		const dirtyDocIds = new Set(this.#dirtyDocIds);
 		this.#dirtyDocIds.clear();
 		try {
 			await this.#persistence.save(this.#getSnapshot(), dirtyDocIds);
 		} catch (error) {
 			this.#dirty = true;
-			if (dirtyDocIds) {
-				for (const id of dirtyDocIds) {
-					this.#dirtyDocIds.add(id);
-				}
+			for (const id of dirtyDocIds) {
+				this.#dirtyDocIds.add(id);
 			}
 			throw error;
 		}

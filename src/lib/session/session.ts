@@ -111,7 +111,7 @@ export async function openSession(
 		storage?.close();
 		console.warn('Session persistence unavailable, starting with a fresh workspace:', error);
 		const { workspace, input } = createEditorSession({
-			notifier: { markDirty() {}, notifyTabRemoved() {} },
+			notifier: { markDirty() {}, markWorkspaceDirty() {}, notifyTabRemoved() {} },
 			gridColor: options.gridColor,
 			initialForegroundColor: options.foregroundColor
 		});

@@ -168,6 +168,67 @@ test.describe('Workspace (Tabs)', () => {
 			.toBe(true);
 	});
 
+	test('reopening a saved work from Saved Works keeps every saved modification time', async ({
+		editorPage
+	}) => {
+		const { canvas, page } = editorPage;
+		const dialog = page.getByRole('dialog');
+		const readSavedUpdatedAt = () =>
+			page.evaluate(
+				() =>
+					new Promise<Record<string, number>>((resolve, reject) => {
+						const req = indexedDB.open('dotorixel');
+						req.onerror = () => reject(req.error);
+						req.onsuccess = () => {
+							const db = req.result;
+							const getAll = db.transaction('documents', 'readonly').objectStore('documents').getAll();
+							getAll.onsuccess = () => {
+								db.close();
+								const docs = getAll.result as { name: string; saved: boolean; updatedAt: Date }[];
+								resolve(
+									Object.fromEntries(
+										docs.filter((doc) => doc.saved).map((doc) => [doc.name, doc.updatedAt.getTime()])
+									)
+								);
+							};
+							getAll.onerror = () => reject(getAll.error);
+						};
+					})
+			);
+		const flushAutosaveByOpeningSavedWorks = async () => {
+			await page.getByRole('button', { name: 'Saved Works' }).click();
+			await expect(dialog).toBeVisible();
+			await page.keyboard.press('Escape');
+		};
+		const saveOnClose = async (tabName: string, savedName: string) => {
+			await page.getByRole('button', { name: `Close ${tabName}` }).click();
+			await expect(dialog).toBeVisible();
+			await dialog.locator('#save-dialog-name').fill(savedName);
+			await dialog.getByRole('button', { name: 'Save' }).click();
+			await expect(dialog).not.toBeVisible();
+		};
+
+		await canvas.clickCanvas();
+		await page.getByRole('button', { name: 'New tab' }).click();
+		await saveOnClose('Untitled 1', 'Older');
+		await page.getByRole('button', { name: '#FF8A65' }).click();
+		await canvas.clickCanvas();
+		await page.getByRole('button', { name: 'New tab' }).click();
+		await saveOnClose('Untitled 2', 'Newer');
+
+		const beforeReopen = await readSavedUpdatedAt();
+		expect(Object.keys(beforeReopen).sort()).toEqual(['Newer', 'Older']);
+		expect(beforeReopen.Older).toBeLessThan(beforeReopen.Newer);
+
+		await page.getByRole('button', { name: 'Saved Works' }).click();
+		await page.getByRole('button', { name: /^Older/ }).click();
+		await expect(page.getByRole('tab', { selected: true })).toContainText('Older');
+
+		await flushAutosaveByOpeningSavedWorks();
+
+		expect(await readSavedUpdatedAt()).toEqual(beforeReopen);
+	});
+
 	test('save dialog — Cancel keeps tab open', async ({ editorPage }) => {
 		const { canvas, page } = editorPage;
 
