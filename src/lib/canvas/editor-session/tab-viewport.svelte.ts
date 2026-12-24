@@ -17,7 +17,7 @@ export interface TabViewportDeps {
 /**
  * Per-tab binding of viewport state to the current canvas, and the single
  * authority for Navigation Bounds clamping. Owns `ViewportData` + `ViewportSize`
- * and routes every viewport mutation through one clamp sink fed by the injected
+ * and routes pan and zoom changes through one clamp sink fed by the injected
  * canvas dimensions and active-Reference footprint, so the canvas can never be
  * panned or zoomed entirely out of reach. Reads canvas dimensions and footprint
  * through injected reactive getters, and emits `markDirty(documentId)` for user
