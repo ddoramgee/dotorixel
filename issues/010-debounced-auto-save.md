@@ -50,3 +50,45 @@ The last-write-wins behavior for multiple browser tabs (PRD scenario 7) is a nat
 
 - Scenario 5: refresh immediately after drawing → beforeunload/visibilitychange saves latest state
 - Scenario 7: two browser tabs → last-write-wins (last to save overwrites)
+
+## Restore E2E follow-up (2026-12-24)
+
+Five reload tests now poll the current workspace and active document in
+one read-only transaction per attempt. The UI assertions after reload and
+[304](304-web-stroke-autosave.md)'s immediate exit tests are unchanged.
+
+In Playwright 1.58.2, an async predicate designed to succeed on call three
+returned a handle containing `false` after one `waitForFunction` call.
+The synchronous control and `expect.poll` over `page.evaluate` both took
+three calls. Logging the original waits showed four false results despite
+passing tests. Only the frame count check returned true.
+
+Each revised check took seven reads in a logged run. The first stroke
+had persisted both frames and the pixel with frame 2 active. A later read
+showed frame 1 active with the pixel still on frame 2. Onion skin went
+from one frame with the flag off to two with it on. The other three went
+from no session to 500 ms, Pixel Perfect off and the moved window linked
+to `restored.png`, respectively.
+
+The first development probe timed out on three checks. The visible canvas
+center differed from the document center and window positions were relative
+to the overlay. The checks now compare painted pixel counts and colors per
+cel and use overlay offsets. The restored pixel and window are still checked
+at their original screen positions.
+
+Local Chromium 145, Vite dev server, fresh WASM from `a605822`, isolated
+contexts, ten repeats per test and zero retries. Peak concurrency uses
+overlapping start times and durations in the Playwright results.
+
+| Peak concurrent tests | Original passes | Revised passes | Original / revised elapsed |
+| --- | --- | --- | --- |
+| 1 | 50/50 | 50/50 | 52.0 s / 231.3 s |
+| 8 | 50/50 | 50/50 | 28.7 s / 41.5 s |
+
+Neither version failed or timed out in these repeats. The original eight-worker
+run partly overlapped a separate probe. Timings are indicative and these
+runs cannot establish a change in failure rate.
+
+Full Chromium E2E passed 166/166 with eight workers and zero retries.
+Vitest passed 1,773/1,773. `bun run check` and strict TypeScript checks
+over the affected specs passed.

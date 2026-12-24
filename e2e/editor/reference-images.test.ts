@@ -1,4 +1,5 @@
 import { test, expect, waitForSessionRestored } from './fixtures';
+import { readStoredSession } from './stored-session';
 import type { Page, Locator } from '@playwright/test';
 
 // 1×1 transparent PNG, base64 — small enough to inline as a fixture.
@@ -189,36 +190,14 @@ test.describe('Reference images — round-trip persistence', () => {
 			.poll(async () => Math.round((await refWindow.boundingBox())?.y ?? -1))
 			.toBe(expectedY);
 
-		// Wait for the autosaved workspace record to reflect the new position
-		// before reloading; otherwise the restored snapshot may be from before
-		// the drag committed.
-		await page.waitForFunction(
-			(target) =>
-				new Promise<boolean>((resolve) => {
-					const req = indexedDB.open('dotorixel');
-					req.onsuccess = () => {
-						const db = req.result;
-						const tx = db.transaction('workspace', 'readonly');
-						const get = tx.objectStore('workspace').get('current');
-						get.onsuccess = () => {
-							const record = get.result as
-								| { displayStates?: Record<string, { x: number; y: number }[]> }
-								| undefined;
-							db.close();
-							const allStates = Object.values(record?.displayStates ?? {}).flat();
-							resolve(allStates.some((s) => Math.round(s.x) === target.x && Math.round(s.y) === target.y));
-						};
-						get.onerror = () => {
-							db.close();
-							resolve(false);
-						};
-					};
-					req.onerror = () => resolve(false);
-				}),
-			{ x: expectedX, y: expectedY },
-			{ timeout: 10_000 }
-		);
-		await page.waitForTimeout(200);
+		// The stored coordinates are relative to the overlay.
+		const position = await refWindow.evaluate((element) => ({
+			x: (element as HTMLElement).offsetLeft,
+			y: (element as HTMLElement).offsetTop
+		}));
+		await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({
+			windows: [{ filename: 'restored.png', ...position }]
+		});
 
 		await page.reload();
 		await page.getByRole('application', { name: 'Pixel art canvas' }).waitFor({ state: 'visible' });
