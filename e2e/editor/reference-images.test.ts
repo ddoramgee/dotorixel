@@ -247,7 +247,7 @@ async function abortNextDocumentDeletion(page: Page) {
 			const request = remove.apply(this, args);
 			if (this.name === 'documents') {
 				IDBObjectStore.prototype.delete = remove;
-				request.addEventListener('success', () => this.transaction.abort());
+				this.transaction.commit = () => this.transaction.abort();
 			}
 			return request;
 		};
@@ -341,7 +341,7 @@ test('a deletion retry blocks duplicate actions and exits cannot rewrite the dis
 	await expect(page.getByRole('alert')).toContainText('Storage is full');
 	const dialog = await failDeletionFromCloseDialog(page);
 	await cdp.send('Storage.overrideQuotaForOrigin', { origin });
-	await holdCompletion(page);
+	await holdCompletion(page, 'delete');
 	await dialog.getByRole('button', { name: 'Delete' }).click();
 	await page.waitForFunction(() => document.documentElement.dataset.writeHeld === 'yes');
 	for (const button of await dialog.getByRole('button').all()) await expect(button).toBeDisabled();

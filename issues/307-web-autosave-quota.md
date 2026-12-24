@@ -101,3 +101,32 @@ deletion retry. Holding the deletion completion event reproduced an exit
 save rewriting the deleted pixels and reference. The exit save now waits
 for the discard result. Session tests also cover an exit during a rejected
 discard and an outstanding failure on the remaining document.
+
+## Discard during page exit
+
+Waiting for a discard result before submitting another tab's pending undo
+lost that undo on reload or browser tab close. A committed delete could also
+leave a missing document in the tab order. Restoration then opened a blank
+workspace whose first automatic save could delete the surviving work.
+
+Submit pending edits of the other tabs immediately before the discard, in
+a separate transaction so aborting either write leaves the other viable.
+Commit the remaining workspace and deletion together. If quota prevents the
+workspace put, retry only the deletion to let the user free space. Restoration
+skips missing or unreadable tabs, keeping the surviving order and active
+document where possible. Cleanup considers only tabs known to this session.
+A failed restore can still leave unlisted document bodies in storage.
+
+Repeated the production Chromium experiment with two painted works and a
+pending undo. Losses fell from 63/140 to 0/140 across immediate exit with and
+without IndexedDB instrumentation, cancellation, observed success and abort,
+and a 450 ms hold on success or abort notification. Separate disk-backed
+profiles went from 9/18 to 0/18. The restored canvas and IndexedDB still
+matched after four seconds in all 158 runs. These counts include controlled
+faults and do not estimate how often users encounter the race.
+
+Separate checks removed one document, damaged its frame list, and damaged
+the shared workspace state. The remaining bodies survived automatic saves.
+With a one-byte Chromium origin quota, the workspace put aborted, the
+delete-only retry succeeded, and the other work's warning remained until
+retry saved its pending pixels after the limit was lifted.

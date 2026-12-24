@@ -100,7 +100,18 @@ export class AutoSave {
 
 	/** An open tab stays editable after a failed delete. A save must not recreate it after success. */
 	async discardTab(documentId: string, closeTab: () => void): Promise<void> {
-		const deletion = this.#persistence.deleteDocument(documentId);
+		while (this.#pendingDiscards.size) await Promise.allSettled(this.#pendingDiscards);
+		// Queue both transactions before yielding. An abort must not roll back
+		// another tab's edits, and unload may never deliver the delete callback.
+		const pending = [...this.#dirtyDocIds, ...this.#liveStrokes.keys()];
+		if (pending.some((id) => id !== documentId)) {
+			const write = this.#save(documentId);
+			this.#pendingDiscards.add(write);
+			write.catch((error) => {
+				console.error('Failed to save the remaining tabs before discard:', error);
+			}).finally(() => this.#pendingDiscards.delete(write));
+		}
+		const deletion = this.#persistence.discardTab(this.#getSaveSource(), documentId);
 		this.#pendingDiscards.add(deletion);
 		try {
 			await deletion;
@@ -135,6 +146,7 @@ export class AutoSave {
 
 	/** Resolves when no save is running or queued, whether or not they succeeded. */
 	async whenIdle(): Promise<void> {
+		await Promise.allSettled(this.#pendingDiscards);
 		while (this.#followUpSave ?? this.#runningSave) {
 			await (this.#followUpSave ?? this.#runningSave)?.catch(() => {});
 		}
@@ -175,7 +187,7 @@ export class AutoSave {
 		return save;
 	}
 
-	async #save(): Promise<void> {
+	async #save(discardId?: string): Promise<void> {
 		while (this.#pendingDiscards.size) await Promise.allSettled(this.#pendingDiscards);
 		if (!this.#dirty) return;
 		this.#dirty = false;
@@ -183,6 +195,10 @@ export class AutoSave {
 		this.#dirtyDocIds.clear();
 		for (const stroke of this.#liveStrokes.values()) stroke.wasIncludedInSaveAttempt = true;
 		const documentIds = new Set([...dirtyDocIds, ...this.#liveStrokes.keys()]);
+		if (discardId !== undefined) {
+			documentIds.delete(discardId);
+			if (dirtyDocIds.delete(discardId)) this.markDirty(discardId);
+		}
 		const saveSequence = ++this.#saveSequence;
 		const hadDocuments = documentIds.size > 0;
 		this.#inFlightDocuments.add(documentIds);

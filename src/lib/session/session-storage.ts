@@ -243,11 +243,23 @@ export class SessionStorage {
 		return saved;
 	}
 
-	async deleteDocument(id: string): Promise<void> {
+	async deleteDocument(id: string, remaining?: WorkspaceRecord): Promise<void> {
 		const tx = this.#db.transaction(SESSION_STORES, 'readwrite');
-		removeDocument(tx, id);
-		await tx.done;
-		this.#knownRetention.delete(id);
+		try {
+			if (remaining) reportThroughTransaction(tx.objectStore('workspace').put(remaining));
+			removeDocument(tx, id);
+			tx.commit();
+			await tx.done;
+			this.#knownRetention.delete(id);
+		} catch (error) {
+			abortQuietly(tx);
+			// A full origin can reject even a smaller workspace put. A delete-only
+			// transaction frees space; restore skips the stale tab in that case.
+			if (remaining && error instanceof DOMException && error.name === 'QuotaExceededError') {
+				return this.deleteDocument(id);
+			}
+			throw error;
+		}
 	}
 
 	async getWorkspace(): Promise<WorkspaceRecord | undefined> {
@@ -270,7 +282,8 @@ export class SessionStorage {
 	async writeSession(
 		workspace: WorkspaceRecord,
 		documents: readonly DocumentContentRecord[],
-		now: Date
+		now: Date,
+		cleanupCandidates?: ReadonlySet<string>
 	): Promise<void> {
 		const tx = this.#db.transaction(SESSION_STORES, 'readwrite');
 		const documentStore = tx.objectStore('documents');
@@ -294,6 +307,7 @@ export class SessionStorage {
 
 		const openIds = new Set(workspace.tabOrder);
 		for (const id of previous?.tabOrder ?? []) {
+			if (cleanupCandidates && !cleanupCandidates.has(id)) continue;
 			if (!openIds.has(id)) await this.#deleteIfClosedAndUnsaved(id);
 		}
 	}

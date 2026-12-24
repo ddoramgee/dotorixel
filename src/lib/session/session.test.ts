@@ -54,6 +54,31 @@ describe('openSession', () => {
 		}
 	});
 
+	it('submits the surviving edit and tab order before discard completion is delivered', async () => {
+		const { workspace, session } = await openSession({});
+		const storage = await SessionStorage.open();
+		try {
+			const first = workspace.activeTab;
+			const second = workspace.addTab();
+			setPixel(second, 0, 0, { r: 12, g: 34, b: 56, a: 255 });
+			await session.flush();
+			await session.saveDocumentAs(second.documentId, second.name);
+			second.undo();
+			const discard = session.discardTab(first.documentId, () => workspace.closeTab(0));
+			const nextRead = storage.getWorkspace();
+			const body = storage.getDocument(second.documentId);
+			await discard;
+			expect((await nextRead)?.tabOrder).toEqual([second.documentId]);
+			const survivor = await body;
+			expect(survivor?.saved).toBe(true);
+			const layer = survivor?.layers[0];
+			expect(layer?.kind === 'pixel' && layer.cels[0].pixels[3]).toBe(0);
+		} finally {
+			storage.close();
+			session.dispose();
+		}
+	});
+
 	it('an exit during a rejected discard still stores the open tab and its pixels', async () => {
 		const { workspace, session } = await openSession({});
 		try {
@@ -93,7 +118,9 @@ describe('openSession', () => {
 			const secondId = workspace.addTab().documentId;
 			session.markDirty(firstId);
 			const quota = new DOMException('Storage full', 'QuotaExceededError');
-			const writes = vi.spyOn(SessionStorage.prototype, 'writeSession').mockRejectedValueOnce(quota);
+			const writes = vi.spyOn(SessionStorage.prototype, 'writeSession')
+				.mockRejectedValueOnce(quota)
+				.mockRejectedValueOnce(quota);
 			await expect(session.flush()).rejects.toBe(quota);
 			await session.discardTab(secondId, () => workspace.closeTab(1));
 			expect(notify.mock.calls).toEqual([['quota']]);

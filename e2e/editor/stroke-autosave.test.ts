@@ -72,6 +72,34 @@ test.describe('Stroke auto-save', () => {
 			.toBe(false);
 	});
 
+	test('reload during discard keeps a pending undo and only the surviving tab', async ({
+		editorPage
+	}) => {
+		const { canvas, page, history } = editorPage;
+		const stored = () => page.evaluate(readStoredActiveDocument);
+		await canvas.clickCanvas();
+		await expect.poll(stored).toMatchObject({ tabCount: 1, paintedPixelCount: 1 });
+		await page.getByRole('button', { name: 'New tab' }).click();
+		const blank = await canvas.readPixelAtCenter();
+		await canvas.clickCanvas();
+		await expect.poll(stored).toMatchObject({ tabCount: 2, paintedPixelCount: 1 });
+		await history.undo();
+		await expect.poll(() => canvas.readPixelAtCenter()).toEqual(blank);
+		await page.getByRole('button', { name: 'Close Untitled 1' }).click();
+		await holdCompletion(page, 'delete');
+		expect(await stored()).toMatchObject({ tabCount: 2, paintedPixelCount: 1 });
+		await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+		await page.waitForFunction(() => document.documentElement.dataset.writeHeld === 'yes');
+		expect(await stored()).toMatchObject({ tabCount: 1, paintedPixelCount: 0 });
+
+		await page.reload();
+		await waitForSessionRestored(page);
+		await expect(page.getByRole('tab')).toHaveCount(1);
+		await expect(page.getByRole('tab')).toContainText('Untitled 2');
+		await expect.poll(() => canvas.readPixelAtCenter()).toEqual(blank);
+		expect(await stored()).toMatchObject({ tabCount: 1, paintedPixelCount: 0 });
+	});
+
 	test('reload preserves a burst even before the first write reports completion', async ({
 		editorPage
 	}) => {
