@@ -20,8 +20,8 @@ export interface TabViewportDeps {
  * and routes every viewport mutation through one clamp sink fed by the injected
  * canvas dimensions and active-Reference footprint, so the canvas can never be
  * panned or zoomed entirely out of reach. Reads canvas dimensions and footprint
- * through injected reactive getters, and emits `markDirty(documentId)` on every
- * persisted viewport change the user makes, except to the center guides.
+ * through injected reactive getters, and emits `markDirty(documentId)` for user
+ * changes to zoom and pan.
  *
  * The viewport adopted at construction is taken as-is (a restored snapshot is
  * not re-clamped); it self-corrects on the first `reclamp` — e.g. the initial
@@ -29,9 +29,9 @@ export interface TabViewportDeps {
  * a `setViewportSize` measurement triggers and the `fitToLayout` applied when a
  * tab is first shown — are not edits: they persist through
  * `markWorkspaceDirty()` (the viewport lives in the workspace record), so
- * merely showing or reopening a tab never rewrites its document record. Center
- * guide changes persist the same way: they are a viewing aid, so they must not
- * refresh the document's modification time.
+ * merely showing or reopening a tab never rewrites its document record. Grid,
+ * onion skin and center guides persist the same way to preserve the document's
+ * modification time.
  * `setViewportSize` tracks DOM-measurement layout state that
  * `TabState.toSnapshot()` does not serialize, so it marks anything dirty only
  * when the re-clamp it triggers actually relocates pan.
@@ -93,11 +93,11 @@ export class TabViewport {
 	}
 
 	toggleGrid(): void {
-		this.apply({ ...this.viewport, showGrid: !this.viewport.showGrid });
+		this.#commitToWorkspace({ ...this.viewport, showGrid: !this.viewport.showGrid });
 	}
 
 	toggleOnionSkin(): void {
-		this.apply({ ...this.viewport, showOnionSkin: !this.viewport.showOnionSkin });
+		this.#commitToWorkspace({ ...this.viewport, showOnionSkin: !this.viewport.showOnionSkin });
 	}
 
 	toggleCenterGuides(): void {

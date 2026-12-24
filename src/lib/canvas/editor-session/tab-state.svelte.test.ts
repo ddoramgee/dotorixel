@@ -1857,11 +1857,12 @@ describe('TabState — auto-dirty emission', () => {
 		expect(notifier.dirtyCalls).toEqual(['doc-test']);
 	});
 
-	it('toggleGrid emits markDirty', () => {
+	it('toggleGrid marks only the workspace dirty', () => {
 		const { tab, notifier } = makeTab();
 		notifier.reset();
 		tab.toggleGrid();
-		expect(notifier.dirtyCalls).toEqual(['doc-test']);
+		expect(notifier.dirtyCalls).toEqual([]);
+		expect(notifier.workspaceDirtyCount).toBe(1);
 	});
 
 	it('toggleExportUI does NOT emit markDirty', () => {
@@ -4026,7 +4027,7 @@ describe('TabState — playback', () => {
 });
 
 describe('TabState — onion skin flag', () => {
-	it('starts off for a fresh tab and toggles through the viewport chain, marking dirty', () => {
+	it('starts off for a fresh tab and toggles on, marking only the workspace dirty', () => {
 		const { tab, notifier } = makeTab();
 		expect(tab.viewport.showOnionSkin).toBe(false);
 
@@ -4034,8 +4035,8 @@ describe('TabState — onion skin flag', () => {
 		tab.toggleOnionSkin();
 
 		expect(tab.viewport.showOnionSkin).toBe(true);
-		// Grid parity: the flag persists via the workspace auto-save chain.
-		expect(notifier.dirtyCalls).toEqual(['doc-test']);
+		expect(notifier.dirtyCalls).toEqual([]);
+		expect(notifier.workspaceDirtyCount).toBe(1);
 	});
 
 	it('rides the viewport into the tab snapshot for workspace persistence', () => {

@@ -119,7 +119,7 @@ describe('TabViewport', () => {
 	});
 
 	describe('toggleGrid', () => {
-		it('flips showGrid and emits markDirty', () => {
+		it('flips showGrid and marks only the workspace dirty', () => {
 			const { tabViewport, notifier } = makeViewport();
 			const startedShowing = tabViewport.viewport.showGrid;
 
@@ -129,12 +129,13 @@ describe('TabViewport', () => {
 			tabViewport.toggleGrid();
 			expect(tabViewport.viewport.showGrid).toBe(startedShowing);
 
-			expect(notifier.dirtyCalls).toEqual(['doc-1', 'doc-1']);
+			expect(notifier.dirtyCalls).toEqual([]);
+			expect(notifier.workspaceDirtyCount).toBe(2);
 		});
 	});
 
 	describe('toggleOnionSkin', () => {
-		it('flips showOnionSkin and emits markDirty', () => {
+		it('flips showOnionSkin and marks only the workspace dirty', () => {
 			const { tabViewport, notifier } = makeViewport();
 			const startedShowing = tabViewport.viewport.showOnionSkin;
 
@@ -144,7 +145,8 @@ describe('TabViewport', () => {
 			tabViewport.toggleOnionSkin();
 			expect(tabViewport.viewport.showOnionSkin).toBe(startedShowing);
 
-			expect(notifier.dirtyCalls).toEqual(['doc-1', 'doc-1']);
+			expect(notifier.dirtyCalls).toEqual([]);
+			expect(notifier.workspaceDirtyCount).toBe(2);
 		});
 	});
 
@@ -316,7 +318,7 @@ describe('TabViewport', () => {
 	});
 
 	describe('markDirty fan-out', () => {
-		it('every viewport-value mutation emits exactly one markDirty per call', () => {
+		it('each navigation action emits exactly one markDirty per call', () => {
 			const { tabViewport, notifier } = makeViewport();
 
 			tabViewport.apply({ ...tabViewport.viewport, zoom: 2.0 });
@@ -324,9 +326,8 @@ describe('TabViewport', () => {
 			tabViewport.zoomOut();
 			tabViewport.zoomReset();
 			tabViewport.zoomFit();
-			tabViewport.toggleGrid();
 
-			expect(notifier.dirtyCalls.length).toBe(6);
+			expect(notifier.dirtyCalls.length).toBe(5);
 			expect(notifier.dirtyCalls.every((id) => id === 'doc-1')).toBe(true);
 		});
 	});

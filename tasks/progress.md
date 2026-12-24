@@ -6,8 +6,8 @@ None.
 
 ## Last Completed
 
-[305 — Web playback stops on selection nudge and paste](../issues/305-web-playback-selection-edits.md).
-Rejected edits leave playback running.
+[306 — Web grid and onion skin preserve saved work order](../issues/306-web-view-toggle-persistence.md).
+Both flags persist per tab without changing document modification times.
 
 ## Next Up
 
@@ -33,6 +33,6 @@ Rejected edits leave playback running.
 - Apple Reference placement deactivation cleanup — cancel retained drafts when leaving the Reference Layer
 - Apple drag interruption recovery — first reproduce residual state after interruption on a physical device
 - Apple bindings staleness guard — regenerate Swift bindings on binding-surface change; hit again in 285 and 382
-- Apple toggleGrid dirty marking — align with the 292 onion-skin toggle's workspace mark; check the web siblings
+- Apple toggleGrid dirty marking — align with the 292 onion-skin toggle's workspace mark
 - Web hydration opacity validation — port the Apple `from_layers` opacity guard
 - Web shared-state document rewrite — avoid document writes for workspace-only changes
