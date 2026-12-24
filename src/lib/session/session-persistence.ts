@@ -1,4 +1,5 @@
 import type {
+	WorkspaceSaveSource,
 	WorkspaceSnapshot,
 	TabSnapshot,
 	LayerSnapshot,
@@ -17,6 +18,7 @@ import { decodeReferenceBlob } from '$lib/reference-images/decode-reference-blob
 import type { SessionStorage } from './session-storage';
 import type {
 	DisplayStateRecord,
+	DocumentContentRecord,
 	DocumentRecord,
 	LayerRecordV6,
 	MarqueeRecord,
@@ -24,7 +26,8 @@ import type {
 	SavedDocumentSummary,
 	SelectionClipboardRecord,
 	SharedStateRecord,
-	ViewportRecord
+	ViewportRecord,
+	WorkspaceRecord
 } from './session-storage-types';
 
 const DEFAULT_VIEWPORT: ViewportData = {
@@ -169,10 +172,12 @@ export class SessionPersistence {
 	 * Writes the workspace record and only the open documents named in
 	 * `dirtyDocIds`; an empty set writes the workspace record alone. Each
 	 * rewritten document gets a fresh `updatedAt`, so name only documents whose
-	 * content changed. Unsaved documents no longer open in any tab are deleted.
+	 * content changed. Live tabs are read and the workspace and selected
+	 * documents submitted in one transaction before yielding. Cleanup of
+	 * closed, unsaved documents runs separately after that commit.
 	 */
-	async save(snapshot: WorkspaceSnapshot, dirtyDocIds: ReadonlySet<string>): Promise<void> {
-		await this.#write(snapshot, (documentId) => dirtyDocIds.has(documentId));
+	async save(source: WorkspaceSaveSource, dirtyDocIds: ReadonlySet<string>): Promise<void> {
+		await this.#write(source, (documentId) => dirtyDocIds.has(documentId));
 	}
 
 	/**
@@ -184,24 +189,22 @@ export class SessionPersistence {
 	}
 
 	async #write(
-		snapshot: WorkspaceSnapshot,
+		source: WorkspaceSaveSource,
 		shouldWriteDocument: (documentId: string) => boolean
 	): Promise<void> {
-		const oldWs = await this.#storage.getWorkspace();
-		const oldDocIds = new Set(oldWs?.tabOrder ?? []);
-
-		const now = new Date();
 		const tabOrder: string[] = [];
+		const documents: DocumentContentRecord[] = [];
 		const viewports: Record<string, TabSnapshot['viewport']> = {};
 		const references: Record<string, ReferenceImageRecord[]> = {};
 		const displayStates: Record<string, DisplayStateRecord[]> = {};
 
-		for (const tab of snapshot.tabs) {
-			tabOrder.push(tab.id);
+		for (const entry of source.tabs) {
+			const { id, viewport } = entry;
+			tabOrder.push(id);
 
-			if (shouldWriteDocument(tab.id)) {
-				const existing = await this.#storage.getDocument(tab.id);
-				await this.#storage.putDocument({
+			if (shouldWriteDocument(id)) {
+				const tab = 'toSnapshot' in entry ? entry.toSnapshot() : entry;
+				documents.push({
 					schemaVersion: 7,
 					id: tab.id,
 					name: tab.name,
@@ -213,56 +216,44 @@ export class SessionPersistence {
 					layers: tab.layers.map((layer) => serializeLayer(layer)),
 					activeLayerId: tab.activeLayerId,
 					nextLayerNumber: tab.nextLayerNumber,
-					timelinePanelCollapsed: tab.timelinePanelCollapsed,
-					saved: existing?.saved ?? false,
-					createdAt: existing?.createdAt ?? now,
-					updatedAt: now
+					timelinePanelCollapsed: tab.timelinePanelCollapsed
 				});
 			}
 
-			viewports[tab.id] = { ...tab.viewport };
+			viewports[id] = { ...viewport };
 
-			const refs = snapshot.references?.[tab.id];
+			const refs = source.references?.[id];
 			if (refs && refs.length > 0) {
-				references[tab.id] = refs.map((r) => ({ ...r }));
+				references[id] = refs.map((r) => ({ ...r }));
 			}
 
-			const states = snapshot.displayStates?.[tab.id];
+			const states = source.displayStates?.[id];
 			if (states && states.length > 0) {
-				displayStates[tab.id] = states.map((s) => ({ ...s }));
+				displayStates[id] = states.map((s) => ({ ...s }));
 			}
 		}
 
-		await this.#storage.putWorkspace({
+		const workspace: WorkspaceRecord = {
 			id: 'current',
 			tabOrder,
-			activeTabIndex: snapshot.activeTabIndex,
+			activeTabIndex: source.activeTabIndex,
 			sharedState: {
-				activeTool: snapshot.sharedState.activeTool,
-				foregroundColor: { ...snapshot.sharedState.foregroundColor },
-				backgroundColor: { ...snapshot.sharedState.backgroundColor },
-				recentColors: [...snapshot.sharedState.recentColors],
-				pixelPerfect: snapshot.sharedState.pixelPerfect,
-				selectionClipboard: copySelectionClipboard(snapshot.sharedState.selectionClipboard),
-				centerGuideAppearance: snapshot.sharedState.centerGuideAppearance && {
-					...snapshot.sharedState.centerGuideAppearance
+				activeTool: source.sharedState.activeTool,
+				foregroundColor: { ...source.sharedState.foregroundColor },
+				backgroundColor: { ...source.sharedState.backgroundColor },
+				recentColors: [...source.sharedState.recentColors],
+				pixelPerfect: source.sharedState.pixelPerfect,
+				selectionClipboard: copySelectionClipboard(source.sharedState.selectionClipboard),
+				centerGuideAppearance: source.sharedState.centerGuideAppearance && {
+					...source.sharedState.centerGuideAppearance
 				}
 			},
 			viewports,
 			references,
 			displayStates
-		});
+		};
 
-		// Delete unsaved documents that are no longer in any tab
-		const currentDocIds = new Set(tabOrder);
-		for (const oldId of oldDocIds) {
-			if (!currentDocIds.has(oldId)) {
-				const doc = await this.#storage.getDocument(oldId);
-				if (doc && !doc.saved) {
-					await this.#storage.deleteDocument(oldId);
-				}
-			}
-		}
+		await this.#storage.writeSession(workspace, documents, new Date());
 	}
 
 	async isDocumentSaved(id: string): Promise<boolean> {
@@ -271,9 +262,7 @@ export class SessionPersistence {
 	}
 
 	async saveDocumentAs(id: string, name: string): Promise<void> {
-		const doc = await this.#storage.getDocument(id);
-		if (!doc) return;
-		await this.#storage.putDocument({ ...doc, saved: true, name });
+		await this.#storage.updateDocument(id, (doc) => ({ ...doc, saved: true, name }));
 	}
 
 	async getAllSavedDocuments(): Promise<SavedDocumentSummary[]> {

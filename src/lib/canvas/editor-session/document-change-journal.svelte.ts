@@ -86,6 +86,9 @@ export interface DocumentChangeJournalDeps {
 	readonly reclampViewport: () => void;
 	readonly invalidateRender: () => void;
 	readonly markDirty: () => void;
+	readonly markStrokeInProgress: () => void;
+	readonly commitStroke: () => void;
+	readonly discardStroke: () => void;
 }
 
 function translateMarqueeRegion(
@@ -140,15 +143,24 @@ export class DocumentChangeJournal {
 	 * Resolves the pending Edit Baseline against the current document — the
 	 * undo entry commits (clearing the redo future) only when the edit
 	 * actually changed the document; a no-op edit leaves History untouched.
-	 * No-op when no baseline is pending (e.g. an eyedropper stroke).
+	 * The same verdict decides whether the stroke is committed to storage or
+	 * discarded. No pending baseline (e.g. an eyedropper stroke) counts as no
+	 * change.
 	 */
 	endEdit(): void {
-		this.#history.end_edit(this.#deps.getDocument());
+		const didChange = this.#history.end_edit(this.#deps.getDocument());
 		this.#historyVersion++;
+		if (didChange) {
+			this.#deps.commitStroke();
+		} else {
+			this.#deps.discardStroke();
+		}
 	}
 
+	/** A live stroke changed the canvas; `endEdit` settles whether it lasts. */
 	recordCanvasChanged(): void {
-		this.#invalidateRenderAndMarkDirty();
+		this.#deps.invalidateRender();
+		this.#deps.markStrokeInProgress();
 	}
 
 	recordPreviewChanged(): void {

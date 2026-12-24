@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto';
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import type { WorkspaceSnapshot, TabSnapshot } from '$lib/canvas/workspace-snapshot';
 import {
 	tabSnapshotFixture,
@@ -31,6 +31,10 @@ function makeSnapshot(
 	};
 }
 
+function writtenDocumentIds(writeSpy: MockInstance<SessionStorage['writeSession']>): string[][] {
+	return writeSpy.mock.calls.map(([, documents]) => documents.map((doc) => doc.id));
+}
+
 describe('AutoSave', () => {
 	let storage: SessionStorage;
 	let persistence: SessionPersistence;
@@ -50,6 +54,7 @@ describe('AutoSave', () => {
 		storage.close();
 		indexedDB.deleteDatabase('dotorixel');
 		vi.useRealTimers();
+		vi.restoreAllMocks();
 	});
 
 	it('batches rapid changes into a single save', async () => {
@@ -110,15 +115,14 @@ describe('AutoSave', () => {
 		autoSave.markDirty('doc-2');
 		await autoSave.flush();
 
-		const putSpy = vi.spyOn(storage, 'putDocument');
+		const writeSpy = vi.spyOn(storage, 'writeSession');
 
 		// Mark only the second tab as dirty
 		autoSave.markDirty('doc-2');
 		await autoSave.flush();
 
 		// Only the dirty document was written
-		expect(putSpy).toHaveBeenCalledTimes(1);
-		expect(putSpy.mock.calls[0][0]).toHaveProperty('id', 'doc-2');
+		expect(writtenDocumentIds(writeSpy)).toEqual([['doc-2']]);
 	});
 
 	it('workspace-only changes save the workspace record without rewriting any document', async () => {
@@ -130,7 +134,7 @@ describe('AutoSave', () => {
 		autoSave.markDirty('doc-2');
 		await autoSave.flush();
 
-		const putSpy = vi.spyOn(storage, 'putDocument');
+		const writeSpy = vi.spyOn(storage, 'writeSession');
 		currentSnapshot = makeSnapshot(
 			{
 				sharedState: {
@@ -146,7 +150,7 @@ describe('AutoSave', () => {
 		autoSave.markWorkspaceDirty();
 		await autoSave.flush();
 
-		expect(putSpy).not.toHaveBeenCalled();
+		expect(writtenDocumentIds(writeSpy)).toEqual([[]]);
 		const ws = await storage.getWorkspace();
 		expect(ws!.sharedState.activeTool).toBe('line');
 		expect(ws!.sharedState.foregroundColor).toEqual({ r: 1, g: 2, b: 3, a: 255 });
@@ -161,12 +165,12 @@ describe('AutoSave', () => {
 		autoSave.markDirty('doc-2');
 		await autoSave.flush();
 
-		const putSpy = vi.spyOn(storage, 'putDocument');
+		const writeSpy = vi.spyOn(storage, 'writeSession');
 		currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
 		autoSave.notifyTabRemoved('doc-2');
 		await autoSave.flush();
 
-		expect(putSpy).not.toHaveBeenCalled();
+		expect(writtenDocumentIds(writeSpy)).toEqual([[]]);
 		expect((await storage.getWorkspace())!.tabOrder).toEqual(['doc-1']);
 	});
 
@@ -209,5 +213,317 @@ describe('AutoSave', () => {
 		const ws = await storage.getWorkspace();
 		expect(ws).toBeDefined();
 		expect(ws!.tabOrder).toHaveLength(1);
+	});
+
+	describe('strokes', () => {
+		function holdSaves() {
+			const saves: {
+				activeTool: string;
+				documentIds: string[];
+				finish: () => void;
+				fail: (error: Error) => void;
+			}[] = [];
+			let running = 0;
+			let maxRunning = 0;
+			vi.spyOn(persistence, 'save').mockImplementation((snapshot, documentIds) => {
+				running++;
+				maxRunning = Math.max(maxRunning, running);
+				return new Promise<void>((resolve, reject) => {
+					saves.push({
+						activeTool: snapshot.sharedState.activeTool,
+						documentIds: [...documentIds],
+						finish: resolve,
+						fail: reject
+					});
+				}).finally(() => running--);
+			});
+			return { saves, maxRunning: () => maxRunning };
+		}
+
+		function setSnapshotTool(activeTool: 'line' | 'eraser' | 'rectangle') {
+			currentSnapshot = {
+				...currentSnapshot,
+				sharedState: { ...currentSnapshot.sharedState, activeTool }
+			};
+		}
+
+		it('a committed stroke saves its document without waiting for the debounce', async () => {
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
+
+			autoSave.commitStroke('doc-1');
+			await autoSave.whenIdle();
+
+			expect(await storage.getDocument('doc-1')).toBeDefined();
+			expect((await storage.getWorkspace())!.tabOrder).toEqual(['doc-1']);
+		});
+
+		it('pointer samples of a live stroke write nothing', () => {
+			const saveSpy = vi.spyOn(persistence, 'save');
+
+			for (let sample = 0; sample < 100; sample++) {
+				autoSave.markStrokeInProgress('doc-1');
+				vi.advanceTimersByTime(100);
+			}
+
+			expect(saveSpy).not.toHaveBeenCalled();
+		});
+
+		it('strokes, the timer, and flush during a running save share one follow-up with the latest state', async () => {
+			const { saves, maxRunning } = holdSaves();
+			autoSave.commitStroke('doc-1');
+			expect(saves).toHaveLength(1);
+
+			setSnapshotTool('line');
+			autoSave.commitStroke('doc-2');
+			autoSave.markWorkspaceDirty();
+			vi.advanceTimersByTime(3000);
+			const flushed = autoSave.flush();
+			setSnapshotTool('eraser');
+			autoSave.commitStroke('doc-3');
+			expect(saves).toHaveLength(1);
+
+			saves[0].finish();
+			await vi.waitFor(() => expect(saves).toHaveLength(2));
+			expect(saves[1]).toMatchObject({ activeTool: 'eraser', documentIds: ['doc-2', 'doc-3'] });
+
+			saves[1].finish();
+			await flushed;
+			await autoSave.whenIdle();
+			expect(saves).toHaveLength(2);
+			expect(maxRunning()).toBe(1);
+		});
+
+		it('queues the latest stroke in IndexedDB before the exit handler returns', async () => {
+			const pixels = new Uint8Array([0, 0, 0, 255]);
+			currentSnapshot = makeSnapshot({}, [tabSnapshotFixture({ id: 'doc-1', pixels })]);
+			autoSave.commitStroke('doc-1');
+			pixels[0] = 255;
+			autoSave.commitStroke('doc-1');
+
+			const exiting = autoSave.flush('exit');
+			// Queue a read now, before a completion callback can start another write.
+			const queued = await storage.getDocument('doc-1');
+			await exiting;
+			expect(queued?.layers[0]).toMatchObject({ cels: [{ pixels }] });
+			expect(await storage.getDocument('doc-1')).toEqual(queued);
+		});
+
+		it('submits each new live edit once on exit and restores cancelled pixels', async () => {
+			const pixels = new Uint8Array([0, 0, 0, 255]);
+			currentSnapshot = makeSnapshot({}, [tabSnapshotFixture({ id: 'doc-1', pixels })]);
+			const writes = vi.spyOn(storage, 'writeSession');
+			autoSave.commitStroke('doc-1');
+			pixels[0] = 255;
+			autoSave.markStrokeInProgress('doc-1');
+			const first = autoSave.flush('exit');
+			const submitted = storage.getDocument('doc-1');
+			const repeated = autoSave.flush('exit');
+			expect(writes).toHaveBeenCalledTimes(2);
+
+			pixels[1] = 255;
+			autoSave.markStrokeInProgress('doc-1');
+			const latest = autoSave.flush('exit');
+			expect(writes).toHaveBeenCalledTimes(3);
+			const updated = storage.getDocument('doc-1');
+
+			pixels[0] = pixels[1] = 0;
+			autoSave.discardStroke('doc-1');
+			await Promise.all([first, repeated, latest, autoSave.whenIdle()]);
+			expect((await submitted)?.layers[0]).toMatchObject({
+				cels: [{ pixels: new Uint8Array([255, 0, 0, 255]) }]
+			});
+			expect((await updated)?.layers[0]).toMatchObject({
+				cels: [{ pixels: new Uint8Array([255, 255, 0, 255]) }]
+			});
+			expect((await storage.getDocument('doc-1'))?.layers[0]).toMatchObject({ cels: [{ pixels }] });
+		});
+
+		it('retries a failed live stroke exit write while the page remains open', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const { saves } = holdSaves();
+			autoSave.commitStroke('doc-1');
+			autoSave.markStrokeInProgress('doc-2');
+			const exiting = autoSave.flush('exit');
+			expect(saves[1]?.documentIds).toEqual(['doc-2']);
+			saves[1].fail(new Error('exit failed'));
+			saves[0].finish();
+			await vi.waitFor(() => expect(saves[2]?.documentIds).toEqual(['doc-2']));
+			saves[2].finish();
+			await exiting;
+		});
+
+		it('a single exit submits a debounced edit during a stroke save without an existing follow-up', async () => {
+			const { saves } = holdSaves();
+			autoSave.commitStroke('doc-1');
+			autoSave.markDirty('doc-2');
+			expect(saves).toHaveLength(1);
+
+			const exiting = autoSave.flush('exit');
+			expect(saves.map((save) => save.documentIds)).toEqual([['doc-1'], ['doc-2']]);
+			const hidden = autoSave.flush('exit');
+			saves[0].finish();
+			saves[1].finish();
+			await Promise.all([exiting, hidden, autoSave.whenIdle()]);
+			vi.advanceTimersByTime(3000);
+			expect(saves).toHaveLength(2);
+		});
+
+		it('repeated exits drain queued writes and preserve later edits if the page stays open', async () => {
+			const { saves } = holdSaves();
+			autoSave.commitStroke('doc-1');
+			autoSave.commitStroke('doc-2');
+			const exiting = autoSave.flush('exit');
+			autoSave.markStrokeInProgress('cancelled');
+			autoSave.discardStroke('cancelled');
+			const hidden = autoSave.flush('exit');
+			expect(saves.map((save) => save.documentIds)).toEqual([['doc-1'], ['doc-2']]);
+
+			saves[0].finish();
+			await vi.advanceTimersByTimeAsync(0);
+			setSnapshotTool('eraser');
+			autoSave.commitStroke('doc-3');
+			expect(saves).toHaveLength(2);
+			saves[1].finish();
+			await vi.waitFor(() => expect(saves).toHaveLength(3));
+			expect(saves[2]).toMatchObject({ activeTool: 'eraser', documentIds: ['doc-3'] });
+			saves[2].finish();
+			await Promise.all([exiting, hidden, autoSave.whenIdle()]);
+			expect(saves).toHaveLength(3);
+		});
+
+		it('retries failed writes with the latest snapshot after an exit is interrupted', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const { saves } = holdSaves();
+			autoSave.commitStroke('doc-1');
+			autoSave.commitStroke('doc-2');
+			const exiting = autoSave.flush('exit');
+			saves[0].fail(new Error('first write failed'));
+			setSnapshotTool('rectangle');
+			saves[1].fail(new Error('exit write failed'));
+
+			await vi.waitFor(() => expect(saves).toHaveLength(3));
+			expect(saves[2].activeTool).toBe('rectangle');
+			expect(saves[2].documentIds.sort()).toEqual(['doc-1', 'doc-2']);
+			saves[2].finish();
+			await exiting;
+		});
+
+		it('keeps exit changes pending if both the exit write and its follow-up fail', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const { saves } = holdSaves();
+			autoSave.commitStroke('doc-1');
+			autoSave.commitStroke('doc-2');
+			const exiting = autoSave.flush('exit');
+			saves[0].finish();
+			saves[1].fail(new Error('exit write failed'));
+			await vi.waitFor(() => expect(saves).toHaveLength(3));
+			saves[2].fail(new Error('retry failed'));
+			await expect(exiting).rejects.toThrow('retry failed');
+
+			const retry = autoSave.flush();
+			expect(saves[3].documentIds).toEqual(['doc-2']);
+			saves[3].finish();
+			await retry;
+		});
+
+		it('a stroke that ends during the follow-up save gets a save of its own', async () => {
+			const { saves, maxRunning } = holdSaves();
+			autoSave.commitStroke('doc-1');
+			autoSave.commitStroke('doc-1');
+			saves[0].finish();
+			await vi.waitFor(() => expect(saves).toHaveLength(2));
+
+			autoSave.commitStroke('doc-1');
+			saves[1].finish();
+			await vi.waitFor(() => expect(saves).toHaveLength(3));
+			saves[2].finish();
+			await autoSave.whenIdle();
+			expect(maxRunning()).toBe(1);
+		});
+
+		it('a failed save keeps its document pending for the next stroke', async () => {
+			const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' }), makeTab({ id: 'doc-2' })]);
+			vi.spyOn(storage, 'writeSession').mockRejectedValueOnce(new Error('disk full'));
+
+			autoSave.commitStroke('doc-1');
+			await autoSave.whenIdle();
+			expect(errorLog).toHaveBeenCalledOnce();
+			expect(await storage.getDocument('doc-1')).toBeUndefined();
+
+			autoSave.commitStroke('doc-2');
+			await autoSave.whenIdle();
+			expect(await storage.getDocument('doc-1')).toBeDefined();
+			expect(await storage.getDocument('doc-2')).toBeDefined();
+		});
+
+		it('flush retries the changes of a running save that fails', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const { saves } = holdSaves();
+			autoSave.commitStroke('doc-1');
+			const flushed = autoSave.flush();
+
+			saves[0].fail(new Error('disk full'));
+			await vi.waitFor(() => expect(saves).toHaveLength(2));
+			expect(saves[1].documentIds).toEqual(['doc-1']);
+			saves[1].finish();
+			await expect(flushed).resolves.toBeUndefined();
+		});
+
+		it('flush rejects when its own save fails, and a later flush stores the changes', async () => {
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
+			vi.spyOn(storage, 'writeSession').mockRejectedValueOnce(new Error('disk full'));
+			autoSave.markDirty('doc-1');
+
+			await expect(autoSave.flush()).rejects.toThrow('disk full');
+			await autoSave.flush();
+
+			expect(await storage.getDocument('doc-1')).toBeDefined();
+		});
+
+		it('flush in the middle of a stroke stores the document as it is', async () => {
+			const writeSpy = vi.spyOn(storage, 'writeSession');
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
+
+			autoSave.markStrokeInProgress('doc-1');
+			await autoSave.flush();
+
+			expect(writtenDocumentIds(writeSpy)).toEqual([['doc-1']]);
+		});
+
+		it('a discarded stroke does not rewrite its document', async () => {
+			const writeSpy = vi.spyOn(storage, 'writeSession');
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
+
+			autoSave.markStrokeInProgress('doc-1');
+			autoSave.discardStroke('doc-1');
+			await autoSave.flush();
+
+			expect(writtenDocumentIds(writeSpy).flat()).toEqual([]);
+		});
+
+		it('discarding a stroke keeps a change its document already had pending', async () => {
+			const writeSpy = vi.spyOn(storage, 'writeSession');
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
+
+			autoSave.markDirty('doc-1');
+			autoSave.markStrokeInProgress('doc-1');
+			autoSave.discardStroke('doc-1');
+			await autoSave.flush();
+
+			expect(writtenDocumentIds(writeSpy)).toEqual([['doc-1']]);
+		});
+
+		it('discarding a stroke that a save already stored rewrites the document', async () => {
+			const writeSpy = vi.spyOn(storage, 'writeSession');
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
+
+			autoSave.markStrokeInProgress('doc-1');
+			await autoSave.flush();
+			autoSave.discardStroke('doc-1');
+			await autoSave.flush();
+
+			expect(writtenDocumentIds(writeSpy)).toEqual([['doc-1'], ['doc-1']]);
+		});
 	});
 });

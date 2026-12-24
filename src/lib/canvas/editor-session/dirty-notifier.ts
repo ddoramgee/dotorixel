@@ -3,7 +3,7 @@ import type { AutoSave } from '$lib/session/auto-save';
 /**
  * Port that editor-session layers (TabState, Workspace) use to signal that
  * persistable state has changed. Implementations decide how to react — e.g.
- * the production adapter debounces through `AutoSave`, while tests use a
+ * the production adapter schedules saves through `AutoSave`, while tests use a
  * recording fake.
  *
  * Production adapter: `createAutoSaveDirtyNotifier(autoSave)`.
@@ -18,6 +18,15 @@ export interface DirtyNotifier {
 	 * rewritten, so document modification times stay intact.
 	 */
 	markWorkspaceDirty(): void;
+	/**
+	 * A live stroke changed the document's pixels. Fires per pointer sample, so
+	 * it must stay cheap; `commitStroke` or `discardStroke` settles the outcome.
+	 */
+	markStrokeInProgress(documentId: string): void;
+	/** A stroke ended having changed the document; it should be stored without delay. */
+	commitStroke(documentId: string): void;
+	/** A stroke ended (or was cancelled) leaving the document as it was before. */
+	discardStroke(documentId: string): void;
 	/** A document was removed; flush any pending state for it. */
 	notifyTabRemoved(documentId: string): void;
 }
@@ -30,6 +39,19 @@ export function createAutoSaveDirtyNotifier(autoSave: AutoSave): DirtyNotifier {
 	return {
 		markDirty: (documentId) => autoSave.markDirty(documentId),
 		markWorkspaceDirty: () => autoSave.markWorkspaceDirty(),
+		markStrokeInProgress: (documentId) => autoSave.markStrokeInProgress(documentId),
+		commitStroke: (documentId) => autoSave.commitStroke(documentId),
+		discardStroke: (documentId) => autoSave.discardStroke(documentId),
 		notifyTabRemoved: (documentId) => autoSave.notifyTabRemoved(documentId)
 	};
 }
+
+/** A notifier for sessions without storage: every signal is ignored. */
+export const NO_OP_DIRTY_NOTIFIER: DirtyNotifier = {
+	markDirty() {},
+	markWorkspaceDirty() {},
+	markStrokeInProgress() {},
+	commitStroke() {},
+	discardStroke() {},
+	notifyTabRemoved() {}
+};

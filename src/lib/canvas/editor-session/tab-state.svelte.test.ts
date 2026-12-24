@@ -7,6 +7,7 @@ import {
 	documentFromLayerSource,
 	marqueeRegionFromDrag
 } from '../wasm-backend';
+import { NO_OP_DIRTY_NOTIFIER } from './dirty-notifier';
 import { createFakeDirtyNotifier } from './fake-dirty-notifier';
 import { createFakeFrameScheduler } from './fake-frame-scheduler';
 import { SharedState } from '../shared-state.svelte';
@@ -354,15 +355,15 @@ describe('TabState — ownership', () => {
 });
 
 describe('TabState — effect dispatcher', () => {
-	it('canvasChanged bumps renderVersion and marks dirty', () => {
+	it('canvasChanged bumps renderVersion and reports the stroke to the notifier', () => {
 		const { tab, notifier } = makeTab();
 		const before = tab.renderVersion;
 
 		drawLine(tab, { x: 0, y: 0 }, { x: 3, y: 0 });
 
 		expect(tab.renderVersion).toBeGreaterThan(before);
-		expect(notifier.dirtyCalls.length).toBeGreaterThan(0);
-		expect(notifier.dirtyCalls.every((id) => id === 'doc-test')).toBe(true);
+		expect(notifier.strokeCalls.length).toBeGreaterThan(0);
+		expect(notifier.strokeCalls.every(({ documentId }) => documentId === 'doc-test')).toBe(true);
 	});
 
 	it('selection drag previews transiently and marks dirty only on commit', () => {
@@ -443,12 +444,11 @@ describe('TabState — effect dispatcher', () => {
 			shared,
 			keyboard: { getShiftHeld: () => false },
 			notifier: {
+				...NO_OP_DIRTY_NOTIFIER,
 				markDirty() {
 					if (!tab) throw new Error('Expected TabState to be initialized');
 					dirtySnapshots.push(tab.toSnapshot().marquee);
-				},
-				markWorkspaceDirty() {},
-				notifyTabRemoved() {}
+				}
 			},
 			documentId: 'doc-test',
 			name: 'Untitled 1',
@@ -479,12 +479,11 @@ describe('TabState — effect dispatcher', () => {
 			shared,
 			keyboard: { getShiftHeld: () => false },
 			notifier: {
+				...NO_OP_DIRTY_NOTIFIER,
 				markDirty() {
 					if (!tab) throw new Error('Expected TabState to be initialized');
 					dirtySnapshots.push(tab.toSnapshot().marquee);
-				},
-				markWorkspaceDirty() {},
-				notifyTabRemoved() {}
+				}
 			},
 			documentId: 'doc-test',
 			name: 'Untitled 1',
@@ -1786,10 +1785,62 @@ describe('TabState — effect dispatcher', () => {
 });
 
 describe('TabState — auto-dirty emission', () => {
-	it('drawStart/draw/drawEnd cycle emits markDirty at least once', () => {
+	it('a pixel-changing stroke is committed once, when it ends', () => {
+		const { tab, notifier } = makeTab();
+		const signals = () => notifier.strokeCalls.map(({ signal }) => signal);
+
+		tab.drawStart(0, 'mouse');
+		tab.draw({ x: 0, y: 0 }, null);
+		tab.draw({ x: 3, y: 0 }, { x: 0, y: 0 });
+		expect(new Set(signals())).toEqual(new Set(['in-progress']));
+
+		tab.drawEnd();
+		expect(signals().filter((signal) => signal !== 'in-progress')).toEqual(['committed']);
+	});
+
+	it('repainting pixels with the color they already have is discarded', () => {
 		const { tab, notifier } = makeTab();
 		drawLine(tab, { x: 0, y: 0 }, { x: 3, y: 0 });
-		expect(notifier.dirtyCalls.length).toBeGreaterThan(0);
+		notifier.reset();
+
+		drawLine(tab, { x: 0, y: 0 }, { x: 3, y: 0 });
+
+		expect(notifier.strokeCalls.at(-1)?.signal).toBe('discarded');
+		expect(notifier.strokeCalls.some(({ signal }) => signal === 'committed')).toBe(false);
+		expect(notifier.dirtyCalls).toEqual([]);
+	});
+
+	it('a cancelled shape is discarded, while a cancelled freehand stroke that left pixels is committed', () => {
+		const { tab, notifier, shared } = makeTab();
+		const cancelStroke = () => {
+			tab.drawStart(0, 'mouse');
+			tab.draw({ x: 0, y: 0 }, null);
+			tab.draw({ x: 3, y: 0 }, { x: 0, y: 0 });
+			tab.drawCancel();
+		};
+
+		shared.activeTool = 'line';
+		cancelStroke();
+		expect(notifier.strokeCalls.at(-1)?.signal).toBe('discarded');
+
+		shared.activeTool = 'pencil';
+		cancelStroke();
+		expect(notifier.strokeCalls.at(-1)?.signal).toBe('committed');
+	});
+
+	it('an Eyedropper pick never commits a stroke', () => {
+		const { tab, notifier, shared } = makeTab();
+		drawLine(tab, { x: 0, y: 0 }, { x: 3, y: 0 });
+		notifier.reset();
+
+		shared.activeTool = 'eyedropper';
+		tab.drawStart(0, 'mouse');
+		tab.draw({ x: 0, y: 0 }, null);
+		tab.draw({ x: 3, y: 0 }, { x: 0, y: 0 });
+		tab.drawEnd();
+
+		expect(notifier.strokeCalls.map(({ signal }) => signal)).toEqual(['discarded']);
+		expect(notifier.dirtyCalls).toEqual([]);
 	});
 
 	it('resize emits markDirty with this tab documentId', () => {

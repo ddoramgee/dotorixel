@@ -65,6 +65,21 @@ export interface WorkspaceSnapshot {
 	readonly displayStates?: Readonly<Record<string, readonly ReferenceWindowState[]>>;
 }
 
+/**
+ * Input to a synchronous save submission. A live tab exposes its viewport
+ * immediately but defers copying its document until selected for writing.
+ * Only a full WorkspaceSnapshot can be restored.
+ */
+export interface WorkspaceSaveSource extends Omit<WorkspaceSnapshot, 'tabs'> {
+	readonly tabs: readonly (TabSnapshot | LiveTabSource)[];
+}
+
+interface LiveTabSource {
+	readonly id: string;
+	readonly viewport: ViewportData;
+	readonly toSnapshot: () => TabSnapshot;
+}
+
 export interface TabSnapshot {
 	readonly id: string;
 	readonly name: string;

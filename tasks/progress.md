@@ -6,9 +6,12 @@ None.
 
 ## Last Completed
 
-[303 — Web center guides](../issues/303-center-guides.md)
-support per-tab visibility and axes, with line style and color shared
-across tabs. Changing guides preserves artwork modification times.
+[304 — Web stroke auto-save](../issues/304-web-stroke-autosave.md)
+requests a save at stroke end and batches changes while saving. The first
+exit signal submits pending document edits, including undo and unfinished strokes.
+Auto-save copies pixels only for selected tabs and preserves explicit
+saves and deletions from other editors, including older V7 works. Cleanup checks the latest workspace before
+deleting a closed work. Ordinary edits still use the debounce.
 
 ## Next Up
 

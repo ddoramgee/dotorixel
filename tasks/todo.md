@@ -32,7 +32,7 @@
 - FG/BG swap UI improvements
 - Dark mode toggle UI — design tokens support dark theme (`data-theme="dark"`), no UI to switch yet
 - Document error conditions on `PixelCanvas` public API — `new`, `with_color`, `from_pixels`, `restore_pixels` all return `Result` but only document partial constraints; add `Err` variant descriptions per Rust API Guidelines C-FAILURE
-- IndexedDB quota exceeded error handling — auto-save silently fails when storage is full; show user-facing notification with actionable guidance
+- IndexedDB quota exceeded error handling — auto-save only logs to the console when storage is full; show user-facing notification with actionable guidance
 - Document rename — allow renaming documents from tab and saved work browser
 - Canvas resize via border drag — drag canvas edges to change canvas dimensions
 - Timelapse recording — capture drawing process for playback/export

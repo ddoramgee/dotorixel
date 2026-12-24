@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto';
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { openSession, type SessionHandle } from './session';
 import { SessionStorage } from './session-storage';
 import type { Color } from '$lib/canvas/color';
@@ -112,6 +112,28 @@ describe('openSession', () => {
 
 		afterEach(() => {
 			vi.useRealTimers();
+		});
+
+		it('reads no Cel pixels for settings and skips the untouched tab when a stroke commits', async () => {
+			const { workspace, session } = await openWithTwoSavedDocuments();
+			const [older, newer] = workspace.tabs;
+			const olderRead = vi.spyOn(older.document, 'cel_pixels_at');
+			const newerRead = vi.spyOn(newer.document, 'cel_pixels_at');
+			try {
+				workspace.setForegroundColor(PICKED_FOREGROUND);
+				await session.flush();
+				expect(olderRead).not.toHaveBeenCalled();
+				expect(newerRead).not.toHaveBeenCalled();
+
+				setPixel(older, 0, 0, PICKED_FOREGROUND);
+				await session.flush();
+				expect(olderRead).toHaveBeenCalled();
+				expect(newerRead).not.toHaveBeenCalled();
+			} finally {
+				olderRead.mockRestore();
+				newerRead.mockRestore();
+				session.dispose();
+			}
 		});
 
 		it('keeps both modification times and the list order when only settings change on the older document', async () => {
@@ -327,6 +349,27 @@ describe('openSession', () => {
 			await expectPickedColorsRestored(olderId);
 		});
 
+		it('keeps both modification times and the list order when strokes on the older document are cancelled or change nothing', async () => {
+			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			const tab = workspace.activeTab;
+			const pixelsBefore = tab.document.composite();
+			try {
+				workspace.setActiveTool('line');
+				tab.drawStart(0, 'mouse');
+				tab.draw({ x: 0, y: 5 }, null);
+				tab.draw({ x: 9, y: 5 }, { x: 0, y: 5 });
+				tab.drawCancel();
+				setPixel(tab, SAMPLE_FOREGROUND_AT.x, SAMPLE_FOREGROUND_AT.y, PICKED_FOREGROUND);
+				vi.advanceTimersByTime(3000);
+				await session.flush();
+
+				expect(tab.document.composite()).toEqual(pixelsBefore);
+				expect(await savedListOrder(session)).toEqual(UNCHANGED_ORDER(olderId, newerId));
+			} finally {
+				session.dispose();
+			}
+		});
+
 		it('keeps a drawing and an eyedropper pick made in the same save cycle, and refreshes only the drawn document', async () => {
 			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
 			const drawColor: Color = { r: 255, g: 0, b: 0, a: 255 };
@@ -502,6 +545,140 @@ describe('openSession', () => {
 				expect(restored.shared.activeTool).toBe('line');
 			} finally {
 				restoredSession.dispose();
+			}
+		});
+	});
+
+	describe('strokes with the debounce timer frozen', () => {
+		const RED: Color = { r: 255, g: 0, b: 0, a: 255 };
+		const BLUE: Color = { r: 0, g: 0, b: 255, a: 255 };
+
+		beforeEach(() => {
+			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+			vi.restoreAllMocks();
+		});
+
+		function pixelAt(tab: TabState, x: number, y: number) {
+			const offset = (y * tab.document.width + x) * 4;
+			return Array.from(tab.document.composite().slice(offset, offset + 4));
+		}
+
+		async function storedPixelAt(documentId: string, x: number, y: number) {
+			const storage = await SessionStorage.open();
+			try {
+				const doc = await storage.getDocument(documentId);
+				const layer = doc?.layers[0];
+				if (layer?.kind !== 'pixel') return undefined;
+				const offset = (y * doc!.width + x) * 4;
+				return Array.from(layer.cels[0].pixels.slice(offset, offset + 4));
+			} finally {
+				storage.close();
+			}
+		}
+
+		it('restores the first stroke of a new work and its workspace when the session closes right after it', async () => {
+			const { workspace, session } = await openSession({});
+			const firstId = workspace.activeTab.documentId;
+			const secondId = workspace.addTab().documentId;
+			setPixel(workspace.activeTab, 3, 4, RED);
+			session.dispose();
+
+			await vi.waitFor(async () => expect(await storedPixelAt(secondId, 3, 4)).toEqual([255, 0, 0, 255]));
+			const { workspace: restored, session: restoredSession } = await openSession({});
+			try {
+				expect(restored.tabs.map((tab) => tab.documentId)).toEqual([firstId, secondId]);
+				expect(restored.activeTab.documentId).toBe(secondId);
+				expect(pixelAt(restored.activeTab, 3, 4)).toEqual([255, 0, 0, 255]);
+			} finally {
+				restoredSession.dispose();
+			}
+		});
+
+		it('saves a pending frame edit and a live stroke together, then removes the cancelled preview', async () => {
+			const { workspace, session } = await openSession({});
+			const untouched = workspace.activeTab;
+			const edited = workspace.addTab();
+			const drawing = workspace.addTab();
+			try {
+				await session.flush();
+				await session.saveDocumentAs(edited.documentId, 'Animation');
+				const untouchedRead = vi.spyOn(untouched.document, 'cel_pixels_at');
+				workspace.setActiveTab(1);
+				edited.addFrame();
+				workspace.setActiveTab(2);
+				workspace.setForegroundColor(RED);
+				workspace.setActiveTool('line');
+				drawing.drawStart(0, 'mouse');
+				drawing.draw({ x: 0, y: 1 }, null);
+				drawing.draw({ x: 4, y: 1 }, { x: 0, y: 1 });
+				await session.flush('exit');
+				expect(await storedPixelAt(drawing.documentId, 2, 1)).toEqual([255, 0, 0, 255]);
+				expect((await session.getSavedDocumentSnapshot(edited.documentId))?.frames).toHaveLength(2);
+
+				drawing.drawCancel();
+				await session.flush();
+				expect(await storedPixelAt(drawing.documentId, 2, 1)).toEqual([0, 0, 0, 0]);
+				expect(untouchedRead).not.toHaveBeenCalled();
+			} finally {
+				session.dispose();
+			}
+		});
+
+		it('retries a failed pixel read with fresh content from all pending tabs', async () => {
+			const { workspace, session } = await openSession({});
+			const first = workspace.activeTab;
+			const second = workspace.addTab();
+			try {
+				vi.spyOn(second.document, 'cel_pixels_at').mockImplementationOnce(() => {
+					throw new Error('pixel read failed');
+				});
+				await expect(session.flush()).rejects.toThrow('pixel read failed');
+				setPixel(second, 1, 0, BLUE);
+				await session.flush();
+
+				expect(await storedPixelAt(first.documentId, 0, 0)).toEqual([0, 0, 0, 0]);
+				expect(await storedPixelAt(second.documentId, 1, 0)).toEqual([0, 0, 255, 255]);
+			} finally {
+				session.dispose();
+			}
+		});
+
+		it('stores every one of several strokes drawn back to back, in fewer saves than strokes', async () => {
+			const writeSpy = vi.spyOn(SessionStorage.prototype, 'writeSession');
+			const { workspace, session } = await openSession({});
+			const documentId = workspace.activeTab.documentId;
+			try {
+				for (let x = 0; x < 10; x++) setPixel(workspace.activeTab, x, 0, RED);
+
+				await vi.waitFor(async () => expect(await storedPixelAt(documentId, 9, 0)).toEqual([255, 0, 0, 255]));
+				for (let x = 0; x < 10; x++) {
+					expect(await storedPixelAt(documentId, x, 0)).toEqual([255, 0, 0, 255]);
+				}
+				expect(writeSpy).toHaveBeenCalledTimes(2);
+			} finally {
+				session.dispose();
+			}
+		});
+
+		it('keeps both the new name and the latest stroke when a work is saved while a stroke is being stored', async () => {
+			const { workspace, session } = await openSession({});
+			const documentId = workspace.activeTab.documentId;
+			try {
+				setPixel(workspace.activeTab, 0, 0, RED);
+				await session.flush();
+
+				setPixel(workspace.activeTab, 1, 0, BLUE);
+				await session.saveDocumentAs(documentId, 'Named');
+				await session.flush();
+
+				expect(await storedPixelAt(documentId, 1, 0)).toEqual([0, 0, 255, 255]);
+				expect((await session.getAllSavedDocuments()).map((doc) => doc.name)).toEqual(['Named']);
+			} finally {
+				session.dispose();
 			}
 		});
 	});

@@ -147,7 +147,9 @@ const NO_GHOSTS: readonly OnionSkinGhostRead[] = [];
  * across tabs.
  *
  * Auto-emits `notifier.markDirty(documentId)` on every persistable document
- * mutation — pixel changes, viewport changes, resizes, and grid toggle. Shared
+ * mutation — commands, viewport changes, resizes, and grid toggle. A stroke
+ * emits `markStrokeInProgress` while it changes pixels, then `commitStroke` or
+ * `discardStroke` once History has judged whether it changed the document. Shared
  * color updates from this tab's draw / sampling flow (color picks, recent
  * colors) emit `notifier.markWorkspaceDirty()` instead, so they never rewrite
  * the document. Transient UI state (`isExportUIOpen`, `resizeAnchor`) does not
@@ -468,7 +470,10 @@ export class TabState {
 				this.#clearLayerProjectionCache();
 				this.renderVersion++;
 			},
-			markDirty: () => this.#notifier.markDirty(this.documentId)
+			markDirty: () => this.#notifier.markDirty(this.documentId),
+			markStrokeInProgress: () => this.#notifier.markStrokeInProgress(this.documentId),
+			commitStroke: () => this.#notifier.commitStroke(this.documentId),
+			discardStroke: () => this.#notifier.discardStroke(this.documentId)
 		});
 		this.#playback = new PlaybackController({
 			getFrames: () =>
