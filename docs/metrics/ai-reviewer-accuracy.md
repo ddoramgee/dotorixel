@@ -10,7 +10,7 @@ only Miss rows may be grouped, with an explicit (×N) count.
 
 | Reviewer | Total | Accept | Reject | Miss | Accept % | Recall |
 |----------|-------|--------|--------|------|----------|--------|
-| greptile-apps[bot] | 232 | 176 | 56 | 337 | 76% | 34% |
+| greptile-apps[bot] | 234 | 178 | 56 | 337 | 76% | 35% |
 | cubic-dev-ai[bot] | 392 | 309 | 83 | 226 | 79% | 58% |
 | coderabbitai[bot] | 345 | 248 | 97 | 276 | 72% | 47% |
 
@@ -18,6 +18,8 @@ only Miss rows may be grouped, with an explicit (×N) count.
 
 | PR | Reviewer | Verdict | Summary |
 |----|----------|---------|---------|
+| #395 | greptile-apps[bot] | Accept | [Unfinished strokes](https://github.com/ddoramgee/dotorixel/pull/395#discussion_r5044436077) could be lost on reload while a previous save was pending. Submit live edits on exit. |
+| #395 | greptile-apps[bot] | Accept | [Deleted inline-only V7 saves](https://github.com/ddoramgee/dotorixel/pull/395#discussion_r5044436083) could reappear after a stale edit. Establish retention metadata when reading the saved work. |
 | #389 | cubic-dev-ai[bot] | Accept | Partial: date the issue's validation results; omit the PR-preparation rerun disclaimer because the PR body already records it and the existing results remain valid. |
 | #389 | greptile-apps[bot] | Miss | Missed the optional validation-date clarification accepted from cubic; CodeRabbit explicitly skipped review and is not counted as a reviewing participant. |
 | #388 | cubic-dev-ai[bot] | Accept | Remove the three Dual Shell comparison entries from Next Up; their source task remains Deferred in todo.md. |

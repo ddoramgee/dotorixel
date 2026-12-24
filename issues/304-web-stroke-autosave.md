@@ -17,7 +17,7 @@ Against a production build of `e0031ad`, an immediate exit lost it in 45 of 60 a
   further requests share one follow-up that snapshots the latest changes.
   Pointer samples restart the debounce. A pause or flush can save a live stroke.
 - Undo and other ordinary edits keep the three-second debounce. On the first
-  exit signal, pending document edits go to IndexedDB even during a save.
+  exit signal, pending edits including live strokes go to IndexedDB even during a save.
   Repeated signals without new edits do not rewrite those documents.
 - The workspace and selected bodies commit together. Each closed document
   gets a separate cleanup transaction checking the latest workspace and
@@ -443,3 +443,37 @@ put counts after those events were 1 then 2 before the fix and 2 then 2
 afterwards, including the original stroke. These trials establish a gap
 with one signal. They did not reproduce user-visible loss on normal Chromium
 reload or close and do not cover forced termination.
+
+## Follow-up — unfinished strokes and deleted V7 works
+
+On `4994f08`, a stroke in progress was tracked separately from completed
+edits. While the first write awaited completion, even two exit signals
+skipped the second stroke. Exit now considers both sets and uses the dirty
+flag to avoid resubmitting the same pixels. A new sample marks the state
+dirty again. Unit tests cover new samples, cancellation restoring the
+original pixels and a failed exit write retried while the page stays open.
+
+The two production builds used the same WASM binary and Chromium. Each
+trial withheld the completion notification after the first pixel committed,
+pressed a second pixel and kept the pointer down. Controlled trials dispatched
+beforeunload and opened a second page to inspect restoration. Actual reload
+delivered beforeunload and hidden visibility. The restored canvas and active
+IndexedDB document agreed on every trial.
+
+| Second pixel lost | `4994f08` | Fix |
+|---|---|---|
+| One simulated signal | 10/10 | 0/10 |
+| Two simulated signals | 10/10 | 0/10 |
+| Actual reload | 10/10 | 0/10 |
+
+After the fix, the first signal raised the document put count from one to
+two and the second left it at two. These checks require a lifecycle signal.
+
+With two isolated IndexedDB connections, A read a saved V7 document with
+only inline metadata. B deleted it. Editing in A then brought it back into
+Saved Works. Now `getDocument` uses a read-write transaction to establish
+missing retention metadata for an inline-only save before remembering it.
+The first read adds one metadata record, preserving the original body and
+creation time. A concurrent delete removes that record too. The stale edit
+reopens as unsaved with its new pixels. There is no schema upgrade or bulk
+migration. The first metadata write requires writable storage.

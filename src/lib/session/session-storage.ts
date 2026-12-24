@@ -57,9 +57,9 @@ function normalizeToV7(stored: StoredDocument): DocumentRecord {
 type DocumentRetention = Pick<DocumentRecord, 'saved' | 'createdAt'>;
 
 // The existing keyPath is "id". Array keys are disjoint from the string
-// workspace key, so V7 databases need no upgrade or rewrite. Only explicit
-// document writes own this record. Auto-save can replace pixels immediately
-// without overwriting a concurrent decision to keep the document.
+// workspace key, so V7 databases need no upgrade or rewrite. Explicit saves
+// and the first read of an inline-only save establish this record. Auto-save
+// can replace pixels without overwriting a concurrent decision to keep them.
 interface RetentionRecord extends DocumentRetention {
 	id: [string];
 }
@@ -96,6 +96,10 @@ async function readDocument(tx: SessionTransaction, id: string) {
 
 function writeDocument(tx: SessionTransaction<'readwrite'>, doc: DocumentRecord): void {
 	reportThroughTransaction(tx.objectStore('documents').put(doc));
+	writeRetention(tx, doc);
+}
+
+function writeRetention(tx: SessionTransaction<'readwrite'>, doc: DocumentRecord): void {
 	const retention: RetentionRecord = { id: [doc.id], saved: doc.saved, createdAt: doc.createdAt };
 	reportThroughTransaction(tx.objectStore('workspace').put(retention));
 }
@@ -161,11 +165,21 @@ export class SessionStorage {
 
 	/** Read a document, normalizing any historical version to the current schema. */
 	async getDocument(id: string): Promise<DocumentRecord | undefined> {
-		const tx = this.#db.transaction(SESSION_STORES);
-		const found = await readDocument(tx, id);
-		if (!found) return undefined;
-		this.#remember(found.record, found.hasRetention);
-		return found.record;
+		const tx = this.#db.transaction(SESSION_STORES, 'readwrite');
+		try {
+			const found = await readDocument(tx, id);
+			if (!found) return undefined;
+			const { record, hasRetention } = found;
+			// Give inline-only saves the same deletion signal as new saves.
+			// Another connection cannot delete the work between read and put.
+			if (record.saved && !hasRetention) writeRetention(tx, record);
+			await tx.done;
+			this.#remember(record, hasRetention || record.saved);
+			return record;
+		} catch (error) {
+			abortQuietly(tx);
+			throw error;
+		}
 	}
 
 	async putDocument(doc: DocumentRecord): Promise<void> {

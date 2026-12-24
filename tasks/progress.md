@@ -8,9 +8,9 @@ None.
 
 [304 — Web stroke auto-save](../issues/304-web-stroke-autosave.md)
 requests a save at stroke end and batches changes while saving. The first
-exit signal submits pending document edits, including undo.
+exit signal submits pending document edits, including undo and unfinished strokes.
 Auto-save copies pixels only for selected tabs and preserves explicit
-saves from other editors. Cleanup checks the latest workspace before
+saves and deletions from other editors, including older V7 works. Cleanup checks the latest workspace before
 deleting a closed work. Ordinary edits still use the debounce.
 
 ## Next Up

@@ -1209,6 +1209,32 @@ describe('SessionStorage', () => {
 			expect(await storage.getAllSavedDocuments()).toMatchObject([{ id: 'legacy' }]);
 		});
 
+		it('keeps edits to a deleted inline-only V7 work out of Saved Works', async () => {
+			const original = makeSingleLayerV3({ id: 'legacy', saved: true, createdAt: NOW });
+			const raw = await openDB('dotorixel', 7);
+			try {
+				await raw.put('documents', original);
+			} finally {
+				raw.close();
+			}
+
+			const other = await SessionStorage.open();
+			try {
+				const edited = (await storage.getDocument('legacy'))!;
+				expect(edited).toEqual(original);
+				await other.deleteDocument('legacy');
+				activeCelPixels(edited, 0)[0] = 255;
+				const later = new Date('2026-06-04');
+				await storage.writeSession(workspaceWithTabs(['legacy']), [edited], later);
+				expect(await other.getAllSavedDocuments()).toEqual([]);
+				const reopened = (await other.getDocument('legacy'))!;
+				expect(reopened).toMatchObject({ saved: false, createdAt: later, updatedAt: later });
+				expect(activeCelPixels(reopened, 0)).toEqual(new Uint8Array([255, 0, 0, 255]));
+			} finally {
+				other.close();
+			}
+		});
+
 		it('keeps another connection’s explicit save when the writer exits immediately', async () => {
 			const other = await SessionStorage.open();
 			const persistence = new SessionPersistence(other);

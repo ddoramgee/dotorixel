@@ -124,6 +124,26 @@ test.describe('Stroke auto-save', () => {
 			.toBeGreaterThan(1);
 	});
 
+	test('reload keeps an unfinished stroke while the first save completion is held', async ({
+		editorPage
+	}) => {
+		const { canvas, page } = editorPage;
+		await holdCompletion(page);
+		await canvas.clickCanvas();
+		await page.waitForFunction(() => document.documentElement.dataset.writeHeld === 'yes');
+
+		const box = (await canvas.canvasLocator.boundingBox())!;
+		const art = await page.evaluate(readArtGeometry);
+		await page.mouse.move(
+			box.x + (art.artLeft + 2.5 * art.pixelSize) * (art.cssWidth / art.canvasWidth),
+			box.y + (art.artTop + 2.5 * art.pixelSize) * (art.cssHeight / art.canvasHeight)
+		);
+		await page.mouse.down();
+		await page.reload();
+		await waitForSessionRestored(page);
+		expect((await page.evaluate(readStoredActiveDocument))?.paintedPixelCount).toBe(2);
+	});
+
 	test('one exit signal stores undo while the stroke completion is held', async ({ editorPage }) => {
 		const { canvas, page, history } = editorPage;
 		await holdCompletion(page);

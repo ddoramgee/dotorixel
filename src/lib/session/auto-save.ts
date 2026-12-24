@@ -97,8 +97,11 @@ export class AutoSave {
 		// An ordinary edit may still be waiting for its debounce, with no
 		// follow-up queued. Submit it on the first exit signal. IndexedDB
 		// orders the commits and #save consumes the pending document IDs.
-		const savePending = this.#runningSave || this.#followUpSave;
-		if (reason === 'exit' && savePending && this.#dirtyDocIds.size > 0) {
+		const pendingSave = this.#runningSave ?? this.#followUpSave;
+		// A live stroke stays registered after submission. Only new changes
+		// set #dirty again, so repeated exit signals do not resubmit it.
+		const hasPendingDocument = this.#dirtyDocIds.size > 0 || this.#liveStrokes.size > 0;
+		if (reason === 'exit' && pendingSave && this.#dirty && hasPendingDocument) {
 			const write = this.#save().catch((error) => {
 				console.error('Exit save failed; retrying in the queued save:', error);
 			});

@@ -311,6 +311,50 @@ describe('AutoSave', () => {
 			expect(await storage.getDocument('doc-1')).toEqual(queued);
 		});
 
+		it('submits each new live edit once on exit and restores cancelled pixels', async () => {
+			const pixels = new Uint8Array([0, 0, 0, 255]);
+			currentSnapshot = makeSnapshot({}, [tabSnapshotFixture({ id: 'doc-1', pixels })]);
+			const writes = vi.spyOn(storage, 'writeSession');
+			autoSave.commitStroke('doc-1');
+			pixels[0] = 255;
+			autoSave.markStrokeInProgress('doc-1');
+			const first = autoSave.flush('exit');
+			const submitted = storage.getDocument('doc-1');
+			const repeated = autoSave.flush('exit');
+			expect(writes).toHaveBeenCalledTimes(2);
+
+			pixels[1] = 255;
+			autoSave.markStrokeInProgress('doc-1');
+			const latest = autoSave.flush('exit');
+			expect(writes).toHaveBeenCalledTimes(3);
+			const updated = storage.getDocument('doc-1');
+
+			pixels[0] = pixels[1] = 0;
+			autoSave.discardStroke('doc-1');
+			await Promise.all([first, repeated, latest, autoSave.whenIdle()]);
+			expect((await submitted)?.layers[0]).toMatchObject({
+				cels: [{ pixels: new Uint8Array([255, 0, 0, 255]) }]
+			});
+			expect((await updated)?.layers[0]).toMatchObject({
+				cels: [{ pixels: new Uint8Array([255, 255, 0, 255]) }]
+			});
+			expect((await storage.getDocument('doc-1'))?.layers[0]).toMatchObject({ cels: [{ pixels }] });
+		});
+
+		it('retries a failed live stroke exit write while the page remains open', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const { saves } = holdSaves();
+			autoSave.commitStroke('doc-1');
+			autoSave.markStrokeInProgress('doc-2');
+			const exiting = autoSave.flush('exit');
+			expect(saves[1]?.documentIds).toEqual(['doc-2']);
+			saves[1].fail(new Error('exit failed'));
+			saves[0].finish();
+			await vi.waitFor(() => expect(saves[2]?.documentIds).toEqual(['doc-2']));
+			saves[2].finish();
+			await exiting;
+		});
+
 		it('a single exit submits a debounced edit during a stroke save without an existing follow-up', async () => {
 			const { saves } = holdSaves();
 			autoSave.commitStroke('doc-1');
