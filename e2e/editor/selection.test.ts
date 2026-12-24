@@ -216,8 +216,8 @@ for (const edit of ['nudge', 'paste']) {
 		await expect.poll(readSource).not.toEqual(sourceBlank);
 		const painted = await readSource();
 		await tools.selectTool('Selection');
-		// Cut a centered 2×2 Marquee so Paste returns the pixel to its original position.
-		await canvas.dragCanvas({ x: src.x - size * scale, y: src.y - size * scale }, src);
+		const centered2x2TopLeft = { x: src.x - size * scale, y: src.y - size * scale };
+		await canvas.dragCanvas(centered2x2TopLeft, src);
 		if (edit === 'paste') await page.keyboard.press('ControlOrMeta+x');
 
 		await expect.poll(readDestination).toEqual(blank);
