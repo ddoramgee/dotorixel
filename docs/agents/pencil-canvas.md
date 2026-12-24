@@ -44,6 +44,11 @@ toggle in Draw and Layers, a preview above the settings sheet and toolbar
 spacing at 320 and 390 px. Tap toggles guides and holding opens settings.
 Keep the Settings tab route. The layout remains under review.
 
+`[Compare] 307 — Web Auto-save Quota Warning · A / B / C` (x=31222)
+shows [307](../../issues/307-web-autosave-quota.md) on mobile and desktop.
+PR #399 adopted B (top banner). A (floating card) and C (bottom status bar)
+remain for comparison.
+
 The initial 303 display settings mockup (`mDddq`) is in LEGACY at
 (6560, 18000) for historical reference.
 
