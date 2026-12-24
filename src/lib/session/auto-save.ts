@@ -17,8 +17,9 @@ export class AutoSave {
 	#debounceMs: number;
 	#onProblemChange?: (problem: SaveProblem | null) => void;
 	#problem: SaveProblem | null = null;
-	#attempt = 0;
-	#lastWorkspaceFailure = 0;
+	#saveSequence = 0;
+	#inFlightDocuments = new Set<Set<string>>();
+	#workspaceFailedAt: number | null = null;
 	#failedDocuments = new Map<string, number>();
 	#dirty = false;
 	#dirtyDocIds = new Set<string>();
@@ -96,6 +97,13 @@ export class AutoSave {
 		this.markWorkspaceDirty();
 	}
 
+	notifyDocumentDeleted(documentId: string): void {
+		this.#dirtyDocIds.delete(documentId);
+		for (const documents of this.#inFlightDocuments) documents.delete(documentId);
+		this.#failedDocuments.delete(documentId);
+		this.#clearResolvedProblem();
+	}
+
 	/**
 	 * Save everything pending without waiting for the debounce. Resolves once
 	 * the state at the time of the call is stored; rejects if that save fails.
@@ -160,35 +168,53 @@ export class AutoSave {
 		this.#dirtyDocIds.clear();
 		for (const stroke of this.#liveStrokes.values()) stroke.wasIncludedInSaveAttempt = true;
 		const documentIds = new Set([...dirtyDocIds, ...this.#liveStrokes.keys()]);
-		// Exit writes can overlap. Only a later snapshot can recover a failed write.
-		const attempt = ++this.#attempt;
+		const saveSequence = ++this.#saveSequence;
+		const hadDocuments = documentIds.size > 0;
+		this.#inFlightDocuments.add(documentIds);
 		try {
 			const source = this.#getSaveSource();
 			await this.#persistence.save(source, documentIds);
-			if (!this.#problem) return;
-			for (const { id } of source.tabs) {
-				const failedAt = this.#failedDocuments.get(id);
-				if (documentIds.has(id) && failedAt !== undefined && failedAt < attempt) {
-					this.#failedDocuments.delete(id);
-				}
-			}
-			if (!this.#failedDocuments.size && this.#lastWorkspaceFailure < attempt) {
-				this.#setProblem(null);
-			}
+			this.#resolveSavedFailures(source, documentIds, saveSequence);
 		} catch (error) {
-			this.#lastWorkspaceFailure = Math.max(this.#lastWorkspaceFailure, attempt);
+			const allDocumentsDiscarded = hadDocuments && documentIds.size === 0;
+			if (allDocumentsDiscarded) throw error;
+			this.#workspaceFailedAt = Math.max(this.#workspaceFailedAt ?? 0, saveSequence);
 			for (const id of documentIds) {
-				this.#failedDocuments.set(id, Math.max(this.#failedDocuments.get(id) ?? 0, attempt));
+				this.#failedDocuments.set(id, Math.max(this.#failedDocuments.get(id) ?? 0, saveSequence));
 			}
 			this.#dirty = true;
 			for (const id of dirtyDocIds) {
-				this.#dirtyDocIds.add(id);
+				if (documentIds.has(id)) this.#dirtyDocIds.add(id);
 			}
 			this.#setProblem(
 				error instanceof DOMException && error.name === 'QuotaExceededError' ? 'quota' : 'unknown'
 			);
 			throw error;
+		} finally {
+			this.#inFlightDocuments.delete(documentIds);
 		}
+	}
+
+	#resolveSavedFailures(
+		source: WorkspaceSaveSource,
+		documentIds: ReadonlySet<string>,
+		saveSequence: number
+	): void {
+		if (!this.#problem) return;
+		for (const { id } of source.tabs) {
+			const failedAt = this.#failedDocuments.get(id);
+			if (documentIds.has(id) && failedAt !== undefined && failedAt < saveSequence) {
+				this.#failedDocuments.delete(id);
+			}
+		}
+		if (this.#workspaceFailedAt !== null && this.#workspaceFailedAt < saveSequence) {
+			this.#workspaceFailedAt = null;
+		}
+		this.#clearResolvedProblem();
+	}
+
+	#clearResolvedProblem(): void {
+		if (!this.#failedDocuments.size && this.#workspaceFailedAt === null) this.#setProblem(null);
 	}
 
 	#setProblem(problem: SaveProblem | null): void {

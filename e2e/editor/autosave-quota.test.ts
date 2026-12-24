@@ -1,10 +1,11 @@
-import { test, expect, holdCompletion, waitForSessionRestored } from './fixtures';
+import { test, expect, holdCompletion, readArtGeometry, waitForSessionRestored } from './fixtures';
 import { readStoredSession } from './stored-session';
 
 test('quota warning persists until retry stores the stroke', async ({ editorPage }) => {
 	const { page, canvas } = editorPage;
 	const cdp = await page.context().newCDPSession(page);
 	const origin = new URL(page.url()).origin;
+	const originalBounds = await canvas.canvasLocator.boundingBox();
 	const blank = await canvas.readPixelAtCenter();
 	await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 1 });
 	expect(await cdp.send('Storage.getUsageAndQuota', { origin })).toMatchObject({
@@ -34,7 +35,7 @@ test('quota warning persists until retry stores the stroke', async ({ editorPage
 	expect((await page.evaluate(readStoredSession))?.frames[0].paintedPixels).toEqual([
 		{ r: 0, g: 0, b: 0, a: 255 }
 	]);
-	// The banner changes the visible center. Compare pixels at the restored size.
+	await expect.poll(() => canvas.canvasLocator.boundingBox()).toEqual(originalBounds);
 	await expect.poll(() => canvas.readPixelAtCenter()).not.toEqual(blank);
 	const painted = await canvas.readPixelAtCenter();
 	await page.reload();
@@ -86,18 +87,27 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
 			expect(during.y).toBeCloseTo(banner.y + banner.height, 0);
 			expect(during.height).toBeCloseTo(before.height - banner.height, 0);
 
-			// Sample the actual point clicked, away from grid lines and the first stroke.
-			const position = { x: 80, y: 80 };
+			const art = await page.evaluate(readArtGeometry);
+			const column = Math.floor(art.artPixelsAcross / 4);
+			const row = Math.floor(art.artPixelsDown / 4);
+			const pixel = {
+				x: Math.floor(art.artLeft + (column + 0.5) * art.pixelSize),
+				y: Math.floor(art.artTop + (row + 0.5) * art.pixelSize)
+			};
+			const cssPosition = {
+				x: pixel.x * art.cssWidth / art.canvasWidth,
+				y: pixel.y * art.cssHeight / art.canvasHeight
+			};
 			const readPoint = () => surface.evaluate((el, { x, y }) => {
 				const ctx = (el as HTMLCanvasElement).getContext('2d')!;
 				return Array.from(ctx.getImageData(x, y, 1, 1).data);
-			}, position);
+			}, pixel);
 			const black = [0, 0, 0, 255];
 			expect(await readPoint()).not.toEqual(black);
 			const failed = page.waitForEvent('console', (msg) =>
 				msg.text().includes('QuotaExceededError')
 			);
-			await surface.click({ position });
+			await surface.click({ position: cssPosition });
 			await failed;
 			await expect.poll(readPoint).toEqual(black);
 			await cdp.send('Storage.overrideQuotaForOrigin', { origin });
@@ -109,3 +119,29 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
 		});
 	});
 }
+
+test('discarding a failed document allows the remaining tab to recover', async ({ editorPage }) => {
+	const { page, canvas } = editorPage;
+	const cdp = await page.context().newCDPSession(page);
+	const origin = new URL(page.url()).origin;
+	await page.getByRole('button', { name: 'New tab' }).click();
+	await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 1 });
+	await canvas.clickCanvas();
+	const alert = page.getByRole('alert');
+	await expect(alert).toContainText('Storage is full');
+	const close = page.getByRole('button', { name: 'Close Untitled 2' });
+	await close.click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('button', { name: 'Cancel' }).click();
+	await expect(page.getByRole('tab')).toHaveCount(2);
+	await expect(alert).toBeVisible();
+	await close.click();
+	await dialog.getByRole('button', { name: 'Delete' }).click();
+	await expect(page.getByRole('tab')).toHaveCount(1);
+	await cdp.send('Storage.overrideQuotaForOrigin', { origin });
+	await canvas.clickCanvas();
+	await expect.poll(async () =>
+		(await page.evaluate(readStoredSession))?.frames[0].paintedPixels
+	).toHaveLength(1);
+	await expect(alert).toHaveCount(0);
+});

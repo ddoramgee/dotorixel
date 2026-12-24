@@ -33,6 +33,27 @@ describe('openSession', () => {
 		session.dispose();
 	});
 
+	it('keeps the warning after a failed deletion until the delete actually commits', async () => {
+		const notify = vi.fn();
+		const { workspace, session } = await openSession({ onSaveProblemChange: notify });
+		try {
+			const id = workspace.addTab().documentId;
+			const error = new DOMException('Storage full', 'QuotaExceededError');
+			vi.spyOn(SessionStorage.prototype, 'writeSession').mockRejectedValueOnce(error);
+			await expect(session.flush()).rejects.toBe(error);
+			workspace.closeTab(1);
+			vi.spyOn(SessionStorage.prototype, 'deleteDocument').mockRejectedValueOnce(error);
+			await expect(session.deleteDocument(id)).rejects.toBe(error);
+			await session.flush();
+			expect(notify.mock.calls).toEqual([['quota']]);
+			await session.deleteDocument(id);
+			expect(notify.mock.calls).toEqual([['quota'], [null]]);
+		} finally {
+			session.dispose();
+			vi.restoreAllMocks();
+		}
+	});
+
 	it('restores both untouched tabs when a second tab is added before the first save', async () => {
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		try {

@@ -65,3 +65,19 @@ Chromium checks at 390 × 844 and 1440 × 900 verify the banner position,
 44 px minimum button height, drawing at the clicked point while the alert is
 visible, and restoration of the canvas bounds after recovery. At 320 px the
 Korean, English and Japanese messages wrap without clipping.
+
+### Follow-up — discarding an unsaved document
+
+On `0f2ab76`, Chromium's one-byte origin quota rejected a stroke in a new
+second tab. The user chose Delete and IndexedDB committed the deletion.
+After the quota was restored, the first tab stored a pixel, but its successful
+save and a further retry both left the warning visible. Closing the second
+tab had cleared its pending edits while leaving its failed document ID
+waiting for a write that could never happen.
+
+The session now retires that ID only when explicit deletion commits. It also
+removes the ID from pending save attempts so a late rejection cannot put
+it back. A missing tab, cancellation or rejected deletion cannot acknowledge
+a failed document. The workspace and other failed documents still require
+their own recovery. Chromium covers cancellation and deletion with the real
+quota override. Session tests simulate deletion failure and delayed writes.

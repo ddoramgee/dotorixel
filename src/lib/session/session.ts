@@ -106,7 +106,10 @@ export async function openSession(
 			flush: (reason) => autoSave.flush(reason),
 			isDocumentSaved: (docId) => persistence.isDocumentSaved(docId),
 			saveDocumentAs: (docId, name) => persistence.saveDocumentAs(docId, name),
-			deleteDocument: (docId) => persistence.deleteDocument(docId),
+			deleteDocument: async (docId) => {
+				await persistence.deleteDocument(docId);
+				autoSave.notifyDocumentDeleted(docId);
+			},
 			getAllSavedDocuments: () => persistence.getAllSavedDocuments(),
 			getSavedDocumentSnapshot: (docId) => persistence.getSavedDocumentSnapshot(docId),
 			dispose: () => {

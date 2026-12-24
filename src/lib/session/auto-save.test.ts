@@ -297,6 +297,63 @@ describe('AutoSave', () => {
 			expect(notify).toHaveBeenLastCalledWith(null);
 		});
 
+		it('does not revive a discarded document when its save fails late', async () => {
+			const notify = vi.fn();
+			autoSave = new AutoSave(persistence, () => currentSnapshot, 3000, notify);
+			const { saves } = holdSaves();
+			const id = currentSnapshot.tabs[0].id;
+			autoSave.markDirty(id);
+			const pending = autoSave.flush();
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'other' })]);
+			autoSave.notifyTabRemoved(id);
+			autoSave.notifyDocumentDeleted(id);
+			saves[0].fail(new Error('late failure'));
+			await expect(pending).rejects.toThrow('late failure');
+			const retry = autoSave.flush();
+			expect(saves[1].documentIds).toEqual([]);
+			saves[1].finish();
+			await retry;
+			expect(notify).not.toHaveBeenCalled();
+		});
+
+		it('still retries the other document in a failed batch after discarding one', async () => {
+			const notify = vi.fn();
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'a' }), makeTab({ id: 'b' })]);
+			autoSave = new AutoSave(persistence, () => currentSnapshot, 3000, notify);
+			const { saves } = holdSaves();
+			autoSave.markDirty('a');
+			autoSave.markDirty('b');
+			const pending = autoSave.flush();
+			autoSave.notifyTabRemoved('a');
+			autoSave.notifyDocumentDeleted('a');
+			saves[0].fail(new Error('late failure'));
+			await expect(pending).rejects.toThrow();
+			expect(notify.mock.calls).toEqual([['unknown']]);
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'b' })]);
+			const retry = autoSave.flush();
+			expect(saves[1].documentIds).toEqual(['b']);
+			saves[1].finish();
+			await retry;
+			expect(notify.mock.calls).toEqual([['unknown'], [null]]);
+		});
+
+		it('waits for workspace recovery after the failed document is deleted', async () => {
+			const notify = vi.fn();
+			autoSave = new AutoSave(persistence, () => currentSnapshot, 3000, notify);
+			const id = currentSnapshot.tabs[0].id;
+			const error = new DOMException('Storage full', 'QuotaExceededError');
+			vi.spyOn(storage, 'writeSession').mockRejectedValueOnce(error).mockRejectedValueOnce(error);
+			autoSave.markDirty(id);
+			await expect(autoSave.flush()).rejects.toBe(error);
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'other' })]);
+			autoSave.notifyTabRemoved(id);
+			autoSave.notifyDocumentDeleted(id);
+			await expect(autoSave.flush()).rejects.toBe(error);
+			expect(notify.mock.calls).toEqual([['quota']]);
+			await autoSave.flush();
+			expect(notify.mock.calls).toEqual([['quota'], [null]]);
+		});
+
 		it('does not treat a missing document or an empty flush as recovery', async () => {
 			const notify = vi.fn();
 			const original = currentSnapshot;
