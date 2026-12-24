@@ -163,6 +163,35 @@ describe('openSession', () => {
 			}
 		});
 
+		it.each([
+			['toggleGrid', 'showGrid'],
+			['toggleOnionSkin', 'showOnionSkin']
+		] as const)('%s persists without reordering saved documents or changing timestamps', async (toggle, flag) => {
+			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
+			const tab = workspace.activeTab;
+			const initial = tab.viewport[flag];
+			try {
+				await session.flush();
+				tab[toggle]();
+				await session.flush();
+				expect(await savedListOrder(session)).toEqual([
+					{ id: newerId, updatedAt: NEWER_SAVE_TIME.getTime() },
+					{ id: olderId, updatedAt: OLDER_SAVE_TIME.getTime() }
+				]);
+			} finally {
+				session.dispose();
+			}
+
+			const { workspace: restored, session: restoredSession } = await openSession({});
+			try {
+				expect(restored.activeTab.documentId).toBe(olderId);
+				expect(restored.activeTab.viewport[flag]).toBe(!initial);
+				expect(restored.tabs[1].viewport[flag]).toBe(initial);
+			} finally {
+				restoredSession.dispose();
+			}
+		});
+
 		it('restores center guides after guide-only edits, keeping modification times and list order', async () => {
 			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
 			try {
@@ -239,6 +268,8 @@ describe('openSession', () => {
 			const { workspace, session, olderId, newerId } = await openWithTwoSavedDocuments();
 			const drawColor: Color = { r: 255, g: 0, b: 0, a: 255 };
 			try {
+				workspace.activeTab.toggleGrid();
+				workspace.activeTab.toggleOnionSkin();
 				setPixel(workspace.activeTab, 0, 0, drawColor);
 				changeEverySharedSetting(workspace);
 				await session.flush();
@@ -253,6 +284,7 @@ describe('openSession', () => {
 
 			const { workspace: restored, session: restoredSession } = await openSession({});
 			try {
+				expect(restored.tabs[0].viewport).toMatchObject({ showGrid: false, showOnionSkin: true });
 				const pixels = restored.tabs[0].document.composite();
 				expect(Array.from(pixels.slice(0, 4))).toEqual([255, 0, 0, 255]);
 				expect(restored.shared.foregroundColor).toEqual(PICKED_FOREGROUND);

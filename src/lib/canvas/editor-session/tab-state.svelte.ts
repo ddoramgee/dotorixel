@@ -147,7 +147,8 @@ const NO_GHOSTS: readonly OnionSkinGhostRead[] = [];
  * across tabs.
  *
  * Auto-emits `notifier.markDirty(documentId)` on every persistable document
- * mutation — commands, viewport changes, resizes, and grid toggle. A stroke
+ * mutation — commands, zoom, pan and resizes. Grid, onion skin and center
+ * guide changes only mark the workspace dirty. A stroke
  * emits `markStrokeInProgress` while it changes pixels, then `commitStroke` or
  * `discardStroke` once History has judged whether it changed the document. Shared
  * color updates from this tab's draw / sampling flow (color picks, recent
