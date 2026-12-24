@@ -1,6 +1,8 @@
 import type { WorkspaceSaveSource } from '$lib/canvas/workspace-snapshot';
 import type { SessionPersistence } from './session-persistence';
 
+export type SaveProblem = 'quota' | 'unknown';
+
 /**
  * Decides when the workspace reaches storage. Ordinary changes wait for a
  * debounce. A committed stroke requests a save immediately. Requests during
@@ -13,6 +15,11 @@ export class AutoSave {
 	#persistence: SessionPersistence;
 	#getSaveSource: () => WorkspaceSaveSource;
 	#debounceMs: number;
+	#onProblemChange?: (problem: SaveProblem | null) => void;
+	#problem: SaveProblem | null = null;
+	#attempt = 0;
+	#lastWorkspaceFailure = 0;
+	#failedDocuments = new Map<string, number>();
 	#dirty = false;
 	#dirtyDocIds = new Set<string>();
 	#liveStrokes = new Map<string, { wasIncludedInSaveAttempt: boolean }>();
@@ -24,11 +31,13 @@ export class AutoSave {
 	constructor(
 		persistence: SessionPersistence,
 		getSaveSource: () => WorkspaceSaveSource,
-		debounceMs = 3000
+		debounceMs = 3000,
+		onProblemChange?: (problem: SaveProblem | null) => void
 	) {
 		this.#persistence = persistence;
 		this.#getSaveSource = getSaveSource;
 		this.#debounceMs = debounceMs;
+		this.#onProblemChange = onProblemChange;
 	}
 
 	/** Schedule a save that rewrites the given document's record. */
@@ -150,18 +159,42 @@ export class AutoSave {
 		const dirtyDocIds = new Set(this.#dirtyDocIds);
 		this.#dirtyDocIds.clear();
 		for (const stroke of this.#liveStrokes.values()) stroke.wasIncludedInSaveAttempt = true;
+		const documentIds = new Set([...dirtyDocIds, ...this.#liveStrokes.keys()]);
+		// Exit writes can overlap. Only a later snapshot can recover a failed write.
+		const attempt = ++this.#attempt;
 		try {
-			await this.#persistence.save(
-				this.#getSaveSource(),
-				new Set([...dirtyDocIds, ...this.#liveStrokes.keys()])
-			);
+			const source = this.#getSaveSource();
+			await this.#persistence.save(source, documentIds);
+			if (!this.#problem) return;
+			for (const { id } of source.tabs) {
+				const failedAt = this.#failedDocuments.get(id);
+				if (documentIds.has(id) && failedAt !== undefined && failedAt < attempt) {
+					this.#failedDocuments.delete(id);
+				}
+			}
+			if (!this.#failedDocuments.size && this.#lastWorkspaceFailure < attempt) {
+				this.#setProblem(null);
+			}
 		} catch (error) {
+			this.#lastWorkspaceFailure = Math.max(this.#lastWorkspaceFailure, attempt);
+			for (const id of documentIds) {
+				this.#failedDocuments.set(id, Math.max(this.#failedDocuments.get(id) ?? 0, attempt));
+			}
 			this.#dirty = true;
 			for (const id of dirtyDocIds) {
 				this.#dirtyDocIds.add(id);
 			}
+			this.#setProblem(
+				error instanceof DOMException && error.name === 'QuotaExceededError' ? 'quota' : 'unknown'
+			);
 			throw error;
 		}
+	}
+
+	#setProblem(problem: SaveProblem | null): void {
+		if (problem === this.#problem) return;
+		this.#problem = problem;
+		this.#onProblemChange?.(problem);
 	}
 
 	#clearTimer(): void {

@@ -1,0 +1,55 @@
+---
+title: Web auto-save quota warning and retry
+status: done
+created: 2026-12-24
+---
+
+## Problem Statement
+
+A full IndexedDB quota leaves edits pending with only a console error.
+
+## Solution
+
+Keep a single localized warning visible until the affected changes reach storage.
+Offer a retry using the session's existing flush.
+
+## User Stories
+
+1. As an artist, I want to know which action keeps my unsaved changes safe.
+2. As an artist, I want to retry after freeing space without changing my artwork.
+3. As a screen reader user, I want one alert across repeated failures.
+
+## Implementation Decisions
+
+Observe actual save attempts, including overlapping exit writes. Preserve the
+debounce, stroke batching and pending edits described in 010, 304 and 306.
+
+## Testing Decisions
+
+Exercise the editor in isolated Chromium and the AutoSave public interface.
+Check repeated failures, unrelated writes, recovery and pixel restoration.
+
+## Out of Scope
+
+Apple, storage migrations and changes to explicit document retention.
+
+## Results
+
+| File | Description |
+|------|-------------|
+| `auto-save.ts`, `session.ts` | Report failure and recovery through the session. Track overlapping saves by submission order and affected document. |
+| `+page.svelte`, `messages/{en,ja,ko}.json` | Show one persistent alert with a retry button and guidance to keep the tab open. |
+| `auto-save.test.ts`, `autosave-quota.test.ts` | Cover overlapping exit saves, missing documents, empty flushes, repeated failures and pixel recovery. |
+
+### Key Decisions
+
+- Only a QuotaExceededError DOMException triggers capacity advice. Other failures get a generic unsaved-changes warning.
+- Retry uses the same pending changes as the next automatic save. A workspace-only save cannot acknowledge a failed document write.
+
+### Notes
+
+Chromium's per-origin quota override at one byte produced a real IndexedDB
+transaction failure on a stroke. Before the fix the error only appeared in
+the console. After two failures, lifting the override and retrying stored one
+opaque black pixel and restored it on reload. The separate generic failure
+test injects an UnknownError whose message mentions QuotaExceededError.

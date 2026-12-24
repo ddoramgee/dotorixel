@@ -247,6 +247,74 @@ describe('AutoSave', () => {
 			};
 		}
 
+		it('keeps one warning across unrelated exit writes and failed retries', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const notify = vi.fn();
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'a' }), makeTab({ id: 'b' })]);
+			autoSave = new AutoSave(persistence, () => currentSnapshot, 3000, notify);
+			const { saves } = holdSaves();
+			const quota = new DOMException('Storage full', 'QuotaExceededError');
+			autoSave.commitStroke('a');
+			autoSave.markDirty('b');
+			const exiting = autoSave.flush('exit');
+			saves[0].fail(quota);
+			await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('quota'));
+			saves[1].finish();
+			await vi.waitFor(() => expect(saves).toHaveLength(3));
+			expect(saves[2].documentIds).toEqual(['a']);
+			saves[2].fail(quota);
+			await expect(exiting).rejects.toBe(quota);
+			expect(notify.mock.calls).toEqual([['quota']]);
+
+			const retry = autoSave.flush();
+			saves[3].finish();
+			await retry;
+			expect(notify.mock.calls).toEqual([['quota'], [null]]);
+		});
+
+		it('tracks recovery per document when a newer exit failure arrives first', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const notify = vi.fn();
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'a' }), makeTab({ id: 'b' })]);
+			autoSave = new AutoSave(persistence, () => currentSnapshot, 3000, notify);
+			const { saves } = holdSaves();
+			autoSave.markDirty('a');
+			const first = autoSave.flush();
+			saves[0].fail(new Error('first failure'));
+			await expect(first).rejects.toThrow();
+			const retry = autoSave.flush();
+			autoSave.markDirty('b');
+			const exiting = autoSave.flush('exit');
+			saves[2].fail(new DOMException('Storage full', 'QuotaExceededError'));
+			await vi.waitFor(() => expect(notify).toHaveBeenLastCalledWith('quota'));
+			saves[1].finish();
+			await retry;
+			await vi.waitFor(() => expect(saves).toHaveLength(4));
+			expect(notify.mock.calls).toEqual([['unknown'], ['quota']]);
+			expect(saves[3].documentIds).toEqual(['b']);
+			saves[3].finish();
+			await exiting;
+			expect(notify).toHaveBeenLastCalledWith(null);
+		});
+
+		it('does not treat a missing document or an empty flush as recovery', async () => {
+			const notify = vi.fn();
+			const original = currentSnapshot;
+			const id = original.tabs[0].id;
+			autoSave = new AutoSave(persistence, () => currentSnapshot, 3000, notify);
+			vi.spyOn(storage, 'writeSession').mockRejectedValueOnce(new Error('QuotaExceededError'));
+			autoSave.markDirty(id);
+			await expect(autoSave.flush()).rejects.toThrow();
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'other' })]);
+			await autoSave.flush();
+			await autoSave.flush();
+			expect(notify.mock.calls).toEqual([['unknown']]);
+			currentSnapshot = original;
+			autoSave.markDirty(id);
+			await autoSave.flush();
+			expect(notify.mock.calls).toEqual([['unknown'], [null]]);
+		});
+
 		it('a committed stroke saves its document without waiting for the debounce', async () => {
 			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
 

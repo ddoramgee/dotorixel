@@ -42,6 +42,7 @@
 	import { TOOL_CURSORS } from '$lib/canvas/tool-registry';
 	import * as m from '$lib/paraglide/messages';
 	import type { ReferenceImage } from '$lib/reference-images/reference-image-types';
+	import type { SaveProblem } from '$lib/session/auto-save';
 	import { openSession, type SessionHandle } from '$lib/session/session';
 	import type { SavedDocumentSummary } from '$lib/session/session-storage-types';
 	import {
@@ -78,6 +79,19 @@
 	let canvasContainerEl: HTMLDivElement | undefined = $state();
 	const viewportLayout = new TabViewportLayout();
 	let session: SessionHandle | undefined;
+	let saveProblem = $state<SaveProblem | null>(null);
+	let isRetrying = $state(false);
+
+	async function retrySave() {
+		isRetrying = true;
+		try {
+			await session?.flush();
+		} catch (error) {
+			console.error('Save retry failed:', error);
+		} finally {
+			isRetrying = false;
+		}
+	}
 	const modal = new ModalState();
 	const activeModal = $derived(modal.active);
 	let referenceErrors = $state<string[]>([]);
@@ -545,6 +559,7 @@
 		document.documentElement.dataset.sessionState = 'loading';
 
 		openSession({
+			onSaveProblemChange: (problem) => { saveProblem = problem; },
 			gridColor: '#ECE5D9',
 			foregroundColor: { r: 0, g: 0, b: 0, a: 255 }
 		}).then((result) => {
@@ -1069,8 +1084,16 @@
 	style="display: none"
 />
 
-{#if referenceLayerErrors.length > 0}
+{#if saveProblem || referenceLayerErrors.length > 0}
 	<div class="toast-stack" aria-live="polite">
+		{#if saveProblem}
+			<div class="toast" role="alert">
+				<span>{saveProblem === 'quota' ? m.autosave_quota() : m.autosave_failed()}</span>
+				<button type="button" class="retry-save" disabled={isRetrying} onclick={retrySave}>
+					{m.autosave_retry()}
+				</button>
+			</div>
+		{/if}
 		{#each referenceLayerErrors as error (error.id)}
 			<div class="toast" role="alert">
 				<span>{error.message}</span>
@@ -1253,6 +1276,18 @@
 
 	.toast span {
 		min-width: 0;
+	}
+
+	.retry-save {
+		flex: none;
+		min-height: 44px;
+		padding: 0 var(--ds-space-2);
+		border: var(--ds-border-width) solid var(--ds-border-subtle);
+		border-radius: var(--ds-radius-sm);
+		background: var(--ds-bg-hover);
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
 	}
 
 	.toast-dismiss {

@@ -9,7 +9,7 @@ import type { InputPipeline } from '$lib/canvas/editor-session/input-pipeline.sv
 import type { Workspace } from '$lib/canvas/editor-session/workspace.svelte';
 import { SessionStorage } from './session-storage';
 import { SessionPersistence } from './session-persistence';
-import { AutoSave } from './auto-save';
+import { AutoSave, type SaveProblem } from './auto-save';
 import type { SavedDocumentSummary } from './session-storage-types';
 
 /** Handle for controlling session persistence (auto-save, flush, cleanup). */
@@ -63,6 +63,7 @@ export interface OpenSessionOptions {
 	foregroundColor?: Color;
 	gridColor?: string;
 	debounceMs?: number;
+	onSaveProblemChange?: (problem: SaveProblem | null) => void;
 }
 
 /**
@@ -86,7 +87,8 @@ export async function openSession(
 				if (!workspaceRef) throw new Error('openSession: workspace not yet assigned');
 				return workspaceRef.toSaveSource();
 			},
-			options.debounceMs
+			options.debounceMs,
+			options.onSaveProblemChange
 		);
 		const notifier = createAutoSaveDirtyNotifier(autoSave);
 
