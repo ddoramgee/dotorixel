@@ -545,6 +545,8 @@ export class TabState {
 
 	#recordFloatingPreviewChanged(changed: boolean): void {
 		if (changed) {
+			// The playhead composite would hide the live Floating Selection.
+			this.#playback.stop();
 			this.#documentChangeJournal.recordPreviewChanged();
 		}
 	}
@@ -796,6 +798,7 @@ export class TabState {
 	nudgeMarquee = (dx: number, dy: number): void => {
 		if (this.isDrawing) return;
 		if (!this.layerProjection.isActiveLayerEditable) return;
+		if (dx === 0 && dy === 0) return;
 		this.#recordFloatingPreviewChanged(this.#floatingSelection.nudgeMarquee({ dx, dy }));
 	};
 

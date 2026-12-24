@@ -2,6 +2,7 @@
 
 | # | Task | Date |
 |---|------|------|
+| 305 | [Web playback stops on selection nudge and paste](../issues/305-web-playback-selection-edits.md) | 2026-12-24 |
 | 304 | [Web stroke auto-save — store a finished stroke without the debounce](../issues/304-web-stroke-autosave.md) | 2026-12-23 |
 | 303 | [Web center guides and shared display settings](../issues/303-center-guides.md) | 2026-12-23 |
 | 301 | [Web unsaved inactive-frame protection on tab close](../issues/301-web-unsaved-inactive-frame-protection.md) | 2026-12-21 |

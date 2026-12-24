@@ -3897,6 +3897,32 @@ describe('TabState — playback', () => {
 		expect(playbackCelPixel(tab, frameId, 1, 1).a).toBe(0); // source pixel cleared
 	});
 
+	it('keeps playback running for missing or stationary Marquees and invalid clipboard data', () => {
+		const { tab } = makeFramesTab([RED, GREEN]);
+		tab.startPlayback();
+		tab.nudgeMarquee(1, 0);
+		tab.document.set_marquee(marqueeRegionFromDrag(0, 0, 1, 1));
+		tab.nudgeMarquee(0, 0);
+		tab.pasteSelectionClipboard({ width: 2, height: 1, pixels: makePixelRgba(BLUE) });
+
+		expect(tab.isPlaying).toBe(true);
+		expect(tab.floatingSelectionOffset).toBeUndefined();
+		expect(getPixel(tab, 0, 0)).toEqual(GREEN);
+	});
+
+	it('keeps playback running for nudge and paste on a Reference Layer', () => {
+		const { document } = makeReferenceDocumentWithPlacement({ x: 0, y: 0, scale: 1 });
+		const { tab } = makeTab({ document, frameScheduler: createFakeFrameScheduler().scheduler });
+		tab.addFrame();
+		tab.document.set_marquee(marqueeRegionFromDrag(0, 0, 1, 1));
+		tab.startPlayback();
+		tab.nudgeMarquee(1, 0);
+		tab.pasteSelectionClipboard({ width: 1, height: 1, pixels: makePixelRgba(BLUE) });
+
+		expect(tab.isPlaying).toBe(true);
+		expect(tab.floatingSelectionOffset).toBeUndefined();
+	});
+
 	it('stops playback on a structural document change such as removing the playhead frame', () => {
 		const { tab, manual, frameIds } = makeFramesTab([RED, GREEN]);
 
