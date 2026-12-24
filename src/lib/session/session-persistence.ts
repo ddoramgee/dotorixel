@@ -262,8 +262,12 @@ export class SessionPersistence {
 
 		if (discardId !== undefined) return this.#storage.deleteDocument(discardId, workspace);
 		const cleanupCandidates = this.#lastKnownOpenTabIds;
-		this.#lastKnownOpenTabIds = new Set(tabOrder);
+		const pendingTabIds = new Set([...cleanupCandidates, ...tabOrder]);
+		this.#lastKnownOpenTabIds = pendingTabIds;
 		await this.#storage.writeSession(workspace, documents, new Date(), cleanupCandidates);
+		if (this.#lastKnownOpenTabIds === pendingTabIds) {
+			this.#lastKnownOpenTabIds = new Set(tabOrder);
+		}
 	}
 
 	async isDocumentSaved(id: string): Promise<boolean> {
