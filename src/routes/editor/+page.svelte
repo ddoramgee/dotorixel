@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { CircleAlert } from 'lucide-svelte';
 	import { onMount, untrack } from 'svelte';
 	import { createEditorSession } from '$lib/canvas/editor-session/create-editor-session';
 	import { NO_OP_DIRTY_NOTIFIER } from '$lib/canvas/editor-session/dirty-notifier';
@@ -42,6 +43,7 @@
 	import { TOOL_CURSORS } from '$lib/canvas/tool-registry';
 	import * as m from '$lib/paraglide/messages';
 	import type { ReferenceImage } from '$lib/reference-images/reference-image-types';
+	import type { SaveProblem } from '$lib/session/auto-save';
 	import { openSession, type SessionHandle } from '$lib/session/session';
 	import type { SavedDocumentSummary } from '$lib/session/session-storage-types';
 	import {
@@ -78,6 +80,19 @@
 	let canvasContainerEl: HTMLDivElement | undefined = $state();
 	const viewportLayout = new TabViewportLayout();
 	let session: SessionHandle | undefined;
+	let saveProblem = $state<SaveProblem | null>(null);
+	let isRetrying = $state(false);
+
+	async function retrySave() {
+		isRetrying = true;
+		try {
+			await session?.flush();
+		} catch (error) {
+			console.error('Save retry failed:', error);
+		} finally {
+			isRetrying = false;
+		}
+	}
 	const modal = new ModalState();
 	const activeModal = $derived(modal.active);
 	let referenceErrors = $state<string[]>([]);
@@ -294,10 +309,11 @@
 		const closeIndex = active.tabIndex;
 		const tab = workspace.tabs[closeIndex];
 		const docId = tab.documentId;
-		modal.close();
-		workspace.closeTab(closeIndex);
-		workspace.references.removeDoc(docId);
-		await session?.deleteDocument(docId);
+		await session?.discardTab(docId, () => {
+			modal.close();
+			workspace.closeTab(closeIndex);
+			workspace.references.removeDoc(docId);
+		});
 	}
 
 	function handleSaveDialogCancel() {
@@ -545,6 +561,7 @@
 		document.documentElement.dataset.sessionState = 'loading';
 
 		openSession({
+			onSaveProblemChange: (problem) => { saveProblem = problem; },
 			gridColor: '#ECE5D9',
 			foregroundColor: { r: 0, g: 0, b: 0, a: 255 }
 		}).then((result) => {
@@ -648,6 +665,21 @@
 	/>
 {/snippet}
 
+{#snippet saveBanner()}
+	{#if saveProblem}
+		<div class="save-banner" role="alert">
+			<CircleAlert size={20} color="#924600" aria-hidden="true" />
+			<div class="save-message">
+				<strong>{m.autosave_failed_title()}</strong>
+				<span>{saveProblem === 'quota' ? m.autosave_quota() : m.autosave_failed()}</span>
+			</div>
+			<button type="button" class="retry-save" disabled={isRetrying} onclick={retrySave}>
+				{m.autosave_retry()}
+			</button>
+		</div>
+	{/if}
+{/snippet}
+
 {#if layout.isDocked}
 	<div class="editor-docked">
 		<TopBar
@@ -684,6 +716,7 @@
 			onTabClose={handleCloseTab}
 			onNewTab={handleAddTab}
 		/>
+		{@render saveBanner()}
 
 		<LeftToolbar
 			activeTool={workspace.shared.activeTool}
@@ -839,6 +872,7 @@
 			onTabClose={handleCloseTab}
 			onNewTab={handleAddTab}
 		/>
+		{@render saveBanner()}
 
 		<div class="content-area">
 			{#if activeTab === 'draw' || activeTab === 'layers'}
@@ -1128,6 +1162,7 @@
 		grid-template:
 			'topbar   topbar   topbar'    calc(44px + env(safe-area-inset-top, 0px))
 			'tabstrip tabstrip tabstrip'  36px
+			'banner   banner   banner'    auto
 			'toolbar  canvas   panel'     1fr
 			'toolbar  timeline panel'     auto
 			'status   status   status'    calc(28px + env(safe-area-inset-bottom, 0px))
@@ -1139,6 +1174,7 @@
 			grid-template:
 				'topbar   topbar   topbar'    calc(48px + env(safe-area-inset-top, 0px))
 				'tabstrip tabstrip tabstrip'  36px
+				'banner   banner   banner'    auto
 				'toolbar  canvas   panel'     1fr
 				'toolbar  timeline panel'     auto
 				'status   status   status'    calc(28px + env(safe-area-inset-bottom, 0px))
@@ -1223,6 +1259,59 @@
 		-webkit-touch-callout: default;
 		-webkit-user-select: text;
 		user-select: text;
+	}
+
+	.save-banner {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 10px;
+		flex: none;
+		padding: 10px 14px;
+		background: #fff0ce;
+		color: #58422f;
+		font: 500 12px/1.45 'Noto Sans KR', system-ui, sans-serif;
+	}
+
+	.editor-docked > .save-banner {
+		grid-area: banner;
+		padding-inline: var(--ds-space-6);
+	}
+
+	.save-message {
+		display: grid;
+		gap: 3px;
+		overflow-wrap: anywhere;
+	}
+
+	.save-message:lang(ko) {
+		word-break: keep-all;
+		text-wrap: balance;
+	}
+
+	.save-message strong {
+		color: #39250f;
+		font-size: 14px;
+		font-weight: 700;
+	}
+
+	.retry-save {
+		min-width: 83px;
+		min-height: var(--ds-touch-target-min);
+		padding: 0 var(--ds-space-4);
+		border: 1px solid #ae681c;
+		border-radius: 8px;
+		background: #fffdf9;
+		color: #824209;
+		font: inherit;
+		font-size: var(--ds-font-size-md);
+		font-weight: 700;
+		cursor: pointer;
+	}
+
+	.retry-save:disabled {
+		opacity: 0.65;
+		cursor: wait;
 	}
 
 	.toast-stack {

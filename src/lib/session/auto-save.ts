@@ -1,6 +1,8 @@
 import type { WorkspaceSaveSource } from '$lib/canvas/workspace-snapshot';
 import type { SessionPersistence } from './session-persistence';
 
+export type SaveProblem = 'quota' | 'unknown';
+
 /**
  * Decides when the workspace reaches storage. Ordinary changes wait for a
  * debounce. A committed stroke requests a save immediately. Requests during
@@ -13,6 +15,12 @@ export class AutoSave {
 	#persistence: SessionPersistence;
 	#getSaveSource: () => WorkspaceSaveSource;
 	#debounceMs: number;
+	#onProblemChange?: (problem: SaveProblem | null) => void;
+	#problem: SaveProblem | null = null;
+	#saveSequence = 0;
+	#inFlightDocuments = new Set<Set<string>>();
+	#workspaceFailedAt: number | null = null;
+	#failedDocuments = new Map<string, number>();
 	#dirty = false;
 	#dirtyDocIds = new Set<string>();
 	#liveStrokes = new Map<string, { wasIncludedInSaveAttempt: boolean }>();
@@ -20,15 +28,18 @@ export class AutoSave {
 	#runningSave: Promise<void> | null = null;
 	#followUpSave: Promise<void> | null = null;
 	#exitWrites: Promise<void>[] = [];
+	#pendingDiscards = new Set<Promise<void>>();
 
 	constructor(
 		persistence: SessionPersistence,
 		getSaveSource: () => WorkspaceSaveSource,
-		debounceMs = 3000
+		debounceMs = 3000,
+		onProblemChange?: (problem: SaveProblem | null) => void
 	) {
 		this.#persistence = persistence;
 		this.#getSaveSource = getSaveSource;
 		this.#debounceMs = debounceMs;
+		this.#onProblemChange = onProblemChange;
 	}
 
 	/** Schedule a save that rewrites the given document's record. */
@@ -87,6 +98,37 @@ export class AutoSave {
 		this.markWorkspaceDirty();
 	}
 
+	/** An open tab stays editable after a failed delete. A save must not recreate it after success. */
+	async discardTab(documentId: string, closeTab: () => void): Promise<void> {
+		while (this.#pendingDiscards.size) await Promise.allSettled(this.#pendingDiscards);
+		// Queue both transactions before yielding. An abort must not roll back
+		// another tab's edits, and unload may never deliver the delete callback.
+		const pending = [...this.#dirtyDocIds, ...this.#liveStrokes.keys()];
+		if (pending.some((id) => id !== documentId)) {
+			const write = this.#save(documentId);
+			this.#pendingDiscards.add(write);
+			write.catch((error) => {
+				console.error('Failed to save the remaining tabs before discard:', error);
+			}).finally(() => this.#pendingDiscards.delete(write));
+		}
+		const deletion = this.#persistence.discardTab(this.#getSaveSource(), documentId);
+		this.#pendingDiscards.add(deletion);
+		try {
+			await deletion;
+			this.notifyDocumentDeleted(documentId);
+			closeTab();
+		} finally {
+			this.#pendingDiscards.delete(deletion);
+		}
+	}
+
+	notifyDocumentDeleted(documentId: string): void {
+		this.#dirtyDocIds.delete(documentId);
+		for (const documents of this.#inFlightDocuments) documents.delete(documentId);
+		this.#failedDocuments.delete(documentId);
+		this.#clearResolvedProblem();
+	}
+
 	/**
 	 * Save everything pending without waiting for the debounce. Resolves once
 	 * the state at the time of the call is stored; rejects if that save fails.
@@ -104,6 +146,7 @@ export class AutoSave {
 
 	/** Resolves when no save is running or queued, whether or not they succeeded. */
 	async whenIdle(): Promise<void> {
+		await Promise.allSettled(this.#pendingDiscards);
 		while (this.#followUpSave ?? this.#runningSave) {
 			await (this.#followUpSave ?? this.#runningSave)?.catch(() => {});
 		}
@@ -144,24 +187,71 @@ export class AutoSave {
 		return save;
 	}
 
-	async #save(): Promise<void> {
+	async #save(discardId?: string): Promise<void> {
+		while (this.#pendingDiscards.size) await Promise.allSettled(this.#pendingDiscards);
 		if (!this.#dirty) return;
 		this.#dirty = false;
 		const dirtyDocIds = new Set(this.#dirtyDocIds);
 		this.#dirtyDocIds.clear();
 		for (const stroke of this.#liveStrokes.values()) stroke.wasIncludedInSaveAttempt = true;
+		const documentIds = new Set([...dirtyDocIds, ...this.#liveStrokes.keys()]);
+		if (discardId !== undefined) {
+			documentIds.delete(discardId);
+			if (dirtyDocIds.delete(discardId)) this.markDirty(discardId);
+		}
+		const saveSequence = ++this.#saveSequence;
+		const hadDocuments = documentIds.size > 0;
+		this.#inFlightDocuments.add(documentIds);
 		try {
-			await this.#persistence.save(
-				this.#getSaveSource(),
-				new Set([...dirtyDocIds, ...this.#liveStrokes.keys()])
-			);
+			const source = this.#getSaveSource();
+			await this.#persistence.save(source, documentIds);
+			this.#resolveSavedFailures(source, documentIds, saveSequence);
 		} catch (error) {
+			const allDocumentsDiscarded = hadDocuments && documentIds.size === 0;
+			if (allDocumentsDiscarded) throw error;
+			this.#workspaceFailedAt = Math.max(this.#workspaceFailedAt ?? 0, saveSequence);
+			for (const id of documentIds) {
+				this.#failedDocuments.set(id, Math.max(this.#failedDocuments.get(id) ?? 0, saveSequence));
+			}
 			this.#dirty = true;
 			for (const id of dirtyDocIds) {
-				this.#dirtyDocIds.add(id);
+				if (documentIds.has(id)) this.#dirtyDocIds.add(id);
 			}
+			this.#setProblem(
+				error instanceof DOMException && error.name === 'QuotaExceededError' ? 'quota' : 'unknown'
+			);
 			throw error;
+		} finally {
+			this.#inFlightDocuments.delete(documentIds);
 		}
+	}
+
+	#resolveSavedFailures(
+		source: WorkspaceSaveSource,
+		documentIds: ReadonlySet<string>,
+		saveSequence: number
+	): void {
+		if (!this.#problem) return;
+		for (const { id } of source.tabs) {
+			const failedAt = this.#failedDocuments.get(id);
+			if (documentIds.has(id) && failedAt !== undefined && failedAt < saveSequence) {
+				this.#failedDocuments.delete(id);
+			}
+		}
+		if (this.#workspaceFailedAt !== null && this.#workspaceFailedAt < saveSequence) {
+			this.#workspaceFailedAt = null;
+		}
+		this.#clearResolvedProblem();
+	}
+
+	#clearResolvedProblem(): void {
+		if (!this.#failedDocuments.size && this.#workspaceFailedAt === null) this.#setProblem(null);
+	}
+
+	#setProblem(problem: SaveProblem | null): void {
+		if (problem === this.#problem) return;
+		this.#problem = problem;
+		this.#onProblemChange?.(problem);
 	}
 
 	#clearTimer(): void {

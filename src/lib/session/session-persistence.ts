@@ -163,6 +163,7 @@ async function recordToTabSnapshot(
 
 export class SessionPersistence {
 	#storage: SessionStorage;
+	#lastKnownOpenTabIds = new Set<string>();
 
 	constructor(storage: SessionStorage) {
 		this.#storage = storage;
@@ -190,7 +191,8 @@ export class SessionPersistence {
 
 	async #write(
 		source: WorkspaceSaveSource,
-		shouldWriteDocument: (documentId: string) => boolean
+		shouldWriteDocument: (documentId: string) => boolean,
+		discardId?: string
 	): Promise<void> {
 		const tabOrder: string[] = [];
 		const documents: DocumentContentRecord[] = [];
@@ -198,8 +200,13 @@ export class SessionPersistence {
 		const references: Record<string, ReferenceImageRecord[]> = {};
 		const displayStates: Record<string, DisplayStateRecord[]> = {};
 
+		let activeTabIndex = source.activeTabIndex;
 		for (const entry of source.tabs) {
 			const { id, viewport } = entry;
+			if (id === discardId) {
+				if (tabOrder.length < activeTabIndex) activeTabIndex--;
+				continue;
+			}
 			tabOrder.push(id);
 
 			if (shouldWriteDocument(id)) {
@@ -236,7 +243,7 @@ export class SessionPersistence {
 		const workspace: WorkspaceRecord = {
 			id: 'current',
 			tabOrder,
-			activeTabIndex: source.activeTabIndex,
+			activeTabIndex: Math.min(activeTabIndex, tabOrder.length - 1),
 			sharedState: {
 				activeTool: source.sharedState.activeTool,
 				foregroundColor: { ...source.sharedState.foregroundColor },
@@ -253,7 +260,14 @@ export class SessionPersistence {
 			displayStates
 		};
 
-		await this.#storage.writeSession(workspace, documents, new Date());
+		if (discardId !== undefined) return this.#storage.deleteDocument(discardId, workspace);
+		const cleanupCandidates = this.#lastKnownOpenTabIds;
+		const pendingTabIds = new Set([...cleanupCandidates, ...tabOrder]);
+		this.#lastKnownOpenTabIds = pendingTabIds;
+		await this.#storage.writeSession(workspace, documents, new Date(), cleanupCandidates);
+		if (this.#lastKnownOpenTabIds === pendingTabIds) {
+			this.#lastKnownOpenTabIds = new Set(tabOrder);
+		}
 	}
 
 	async isDocumentSaved(id: string): Promise<boolean> {
@@ -276,45 +290,48 @@ export class SessionPersistence {
 		return recordToTabSnapshot(doc, DEFAULT_VIEWPORT);
 	}
 
+	async discardTab(source: WorkspaceSaveSource, id: string): Promise<void> {
+		await this.#write(source, () => false, id);
+	}
+
 	async deleteDocument(id: string): Promise<void> {
 		await this.#storage.deleteDocument(id);
 	}
 
 	async restore(): Promise<WorkspaceSnapshot | null> {
+		this.#lastKnownOpenTabIds.clear();
 		try {
 			const ws = await this.#storage.getWorkspace();
 			if (!ws) return null;
 
 			const tabs: TabSnapshot[] = [];
-			for (const docId of ws.tabOrder) {
-				const doc = await this.#storage.getDocument(docId);
-				if (!doc) return null;
-
-				const viewport = hydrateViewport(ws.viewports[docId] ?? DEFAULT_VIEWPORT);
-
-				tabs.push(await recordToTabSnapshot(doc, viewport));
+			const references: Record<string, ReferenceImage[]> = {};
+			const displayStates: Record<string, ReferenceWindowState[]> = {};
+			let activeTabIndex = 0;
+			for (const [index, docId] of ws.tabOrder.entries()) {
+				try {
+					const doc = await this.#storage.getDocument(docId);
+					if (!doc) continue;
+					const viewport = hydrateViewport(ws.viewports[docId] ?? DEFAULT_VIEWPORT);
+					const tab = await recordToTabSnapshot(doc, viewport);
+					const refs = ws.references?.[docId]?.map((r) => ({ ...r }));
+					const states = ws.displayStates?.[docId]?.map((s) => ({ ...s }));
+					if (refs) references[docId] = refs;
+					if (states) displayStates[docId] = states;
+					if (index < ws.activeTabIndex) activeTabIndex++;
+					tabs.push(tab);
+				} catch (error) {
+					console.warn(`Skipping unreadable tab ${docId}`, error);
+				}
 			}
 
 			if (tabs.length === 0) return null;
-
-			const references: Record<string, ReferenceImage[]> = {};
-			if (ws.references) {
-				for (const [docId, refs] of Object.entries(ws.references)) {
-					references[docId] = refs.map((r) => ({ ...r }));
-				}
-			}
-
-			const displayStates: Record<string, ReferenceWindowState[]> = {};
-			if (ws.displayStates) {
-				for (const [docId, states] of Object.entries(ws.displayStates)) {
-					displayStates[docId] = states.map((s) => ({ ...s }));
-				}
-			}
-
+			const sharedState = hydrateSharedState(ws.sharedState);
+			this.#lastKnownOpenTabIds = new Set(tabs.map((tab) => tab.id));
 			return {
 				tabs,
-				activeTabIndex: Math.min(ws.activeTabIndex, tabs.length - 1),
-				sharedState: hydrateSharedState(ws.sharedState),
+				activeTabIndex: Math.min(activeTabIndex, tabs.length - 1),
+				sharedState,
 				references,
 				displayStates
 			};

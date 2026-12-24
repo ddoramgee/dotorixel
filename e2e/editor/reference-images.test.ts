@@ -1,4 +1,4 @@
-import { test, expect, waitForSessionRestored } from './fixtures';
+import { test, expect, holdCompletion, waitForSessionRestored } from './fixtures';
 import { readStoredSession } from './stored-session';
 import type { Page, Locator } from '@playwright/test';
 
@@ -238,4 +238,126 @@ test.describe('Reference images — tab isolation', () => {
 		await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
 		await expect(refWindow).toHaveCount(1);
 	});
+});
+
+async function abortNextDocumentDeletion(page: Page) {
+	await page.evaluate(() => {
+		const remove = IDBObjectStore.prototype.delete;
+		IDBObjectStore.prototype.delete = function (...args) {
+			const request = remove.apply(this, args);
+			if (this.name === 'documents') {
+				IDBObjectStore.prototype.delete = remove;
+				this.transaction.commit = () => this.transaction.abort();
+			}
+			return request;
+		};
+	});
+}
+
+async function addTabWithReference(page: Page) {
+	await page.getByRole('button', { name: 'New tab' }).click();
+	await dropFilesOnto(
+		page,
+		page.locator('.canvas-area'),
+		[{ name: 'pose.png', type: 'image/png', base64: TINY_PNG_BASE64 }],
+		{ x: 640, y: 120 }
+	);
+	await expect(page.locator(REFERENCE_WINDOW_SELECTOR)).toHaveCount(1);
+}
+
+async function failDeletionFromCloseDialog(page: Page) {
+	await page.getByRole('button', { name: 'Close Untitled 2' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Save your work?' });
+	await abortNextDocumentDeletion(page);
+	await dialog.getByRole('button', { name: 'Delete' }).click();
+	await expect(dialog.getByRole('alert')).toContainText('Could not delete');
+	await expect(page.getByRole('tab')).toHaveCount(2);
+	await expect(page.locator(REFERENCE_WINDOW_SELECTOR)).toHaveCount(1);
+	return dialog;
+}
+
+test('after a failed deletion, cancel keeps both works editable and restores the reference', async ({
+	editorPage
+}) => {
+	const { page, canvas } = editorPage;
+	const paintedPixels = async () => (await page.evaluate(readStoredSession))?.frames[0].paintedPixels;
+	await canvas.clickCanvas();
+	await expect.poll(paintedPixels).toHaveLength(1);
+	await addTabWithReference(page);
+	await canvas.clickCanvas();
+	await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({
+		windows: [{ filename: 'pose.png' }]
+	});
+
+	const dialog = await failDeletionFromCloseDialog(page);
+	await dialog.getByRole('button', { name: 'Cancel' }).click();
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	const box = (await canvas.canvasLocator.boundingBox())!;
+	await canvas.canvasLocator.click({ position: { x: box.width / 2 - 60, y: box.height / 2 } });
+	await expect.poll(paintedPixels).toHaveLength(2);
+	await page.reload();
+	await waitForSessionRestored(page);
+	await expect(page.getByRole('tab')).toHaveCount(2);
+	await expect(page.locator(REFERENCE_WINDOW_SELECTOR)).toHaveCount(1);
+	await expect.poll(() => canvas.readPixelAtCenter()).toEqual({ r: 0, g: 0, b: 0, a: 255 });
+	await page.getByRole('tab').first().click();
+	await expect(page.locator(REFERENCE_WINDOW_SELECTOR)).toHaveCount(0);
+	await expect.poll(() => canvas.readPixelAtCenter()).toEqual({ r: 0, g: 0, b: 0, a: 255 });
+});
+
+test('failed deletion after a quota failure still allows a named save', async ({ editorPage }) => {
+	const { page, canvas } = editorPage;
+	const cdp = await page.context().newCDPSession(page);
+	const origin = new URL(page.url()).origin;
+	await addTabWithReference(page);
+	await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 1 });
+	await canvas.clickCanvas();
+	await expect(page.getByRole('alert')).toContainText('Storage is full');
+	const dialog = await failDeletionFromCloseDialog(page);
+	await dialog.getByRole('textbox').fill('Recovered');
+	const save = dialog.getByRole('button', { name: 'Save', exact: true });
+	await save.click();
+	await expect(dialog.getByRole('alert')).toContainText('Could not save');
+	await expect(dialog.getByRole('textbox')).toHaveValue('Recovered');
+	await cdp.send('Storage.overrideQuotaForOrigin', { origin });
+	await save.click();
+	await expect(dialog).toHaveCount(0);
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Saved Works' }).click();
+	await page.getByRole('button', { name: /^Recovered/ }).click();
+	await expect(page.getByRole('tab', { selected: true })).toContainText('Recovered');
+	await expect.poll(() => canvas.readPixelAtCenter()).toEqual({ r: 0, g: 0, b: 0, a: 255 });
+});
+
+test('a deletion retry blocks duplicate actions and exits cannot rewrite the discarded work', async ({
+	editorPage
+}) => {
+	const { page, canvas } = editorPage;
+	const cdp = await page.context().newCDPSession(page);
+	const origin = new URL(page.url()).origin;
+	await addTabWithReference(page);
+	await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 1 });
+	await canvas.clickCanvas();
+	await expect(page.getByRole('alert')).toContainText('Storage is full');
+	const dialog = await failDeletionFromCloseDialog(page);
+	await cdp.send('Storage.overrideQuotaForOrigin', { origin });
+	await holdCompletion(page, 'delete');
+	await dialog.getByRole('button', { name: 'Delete' }).click();
+	await page.waitForFunction(() => document.documentElement.dataset.writeHeld === 'yes');
+	for (const button of await dialog.getByRole('button').all()) await expect(button).toBeDisabled();
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Enter');
+	await page.mouse.click(5, 5);
+	await expect(dialog).toBeVisible();
+	await page.evaluate(() => window.dispatchEvent(new Event('beforeunload')));
+	expect((await page.evaluate(readStoredSession))?.frames[0].paintedPixels ?? []).toEqual([]);
+	await page.evaluate(() => window.dispatchEvent(new Event('release-write')));
+	await expect(page.getByRole('tab')).toHaveCount(1);
+	await expect(page.locator(REFERENCE_WINDOW_SELECTOR)).toHaveCount(0);
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	await page.reload();
+	await waitForSessionRestored(page);
+	await expect(page.getByRole('tab')).toHaveCount(1);
+	await expect(page.locator(REFERENCE_WINDOW_SELECTOR)).toHaveCount(0);
+	expect((await page.evaluate(readStoredSession))?.frames[0].paintedPixels).toEqual([]);
 });

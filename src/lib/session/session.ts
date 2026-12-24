@@ -9,7 +9,7 @@ import type { InputPipeline } from '$lib/canvas/editor-session/input-pipeline.sv
 import type { Workspace } from '$lib/canvas/editor-session/workspace.svelte';
 import { SessionStorage } from './session-storage';
 import { SessionPersistence } from './session-persistence';
-import { AutoSave } from './auto-save';
+import { AutoSave, type SaveProblem } from './auto-save';
 import type { SavedDocumentSummary } from './session-storage-types';
 
 /** Handle for controlling session persistence (auto-save, flush, cleanup). */
@@ -37,6 +37,11 @@ export interface SessionHandle {
 	isDocumentSaved(documentId: string): Promise<boolean>;
 	/** Mark a document as saved with a new name. */
 	saveDocumentAs(documentId: string, name: string): Promise<void>;
+	/**
+	 * With persistence, close the tab after deletion commits and before saves waiting
+	 * on this discard take their snapshots. NO_OP_SESSION closes the tab immediately.
+	 */
+	discardTab(documentId: string, closeTab: () => void): Promise<void>;
 	/** Remove a document from persistent storage immediately. */
 	deleteDocument(documentId: string): Promise<void>;
 	/** Return all explicitly saved documents, sorted by most recently modified. */
@@ -53,6 +58,7 @@ const NO_OP_SESSION: SessionHandle = {
 	async flush() {},
 	async isDocumentSaved() { return false; },
 	async saveDocumentAs() {},
+	async discardTab(_, closeTab) { closeTab(); },
 	async deleteDocument() {},
 	async getAllSavedDocuments() { return []; },
 	async getSavedDocumentSnapshot() { return null; },
@@ -63,6 +69,7 @@ export interface OpenSessionOptions {
 	foregroundColor?: Color;
 	gridColor?: string;
 	debounceMs?: number;
+	onSaveProblemChange?: (problem: SaveProblem | null) => void;
 }
 
 /**
@@ -86,7 +93,8 @@ export async function openSession(
 				if (!workspaceRef) throw new Error('openSession: workspace not yet assigned');
 				return workspaceRef.toSaveSource();
 			},
-			options.debounceMs
+			options.debounceMs,
+			options.onSaveProblemChange
 		);
 		const notifier = createAutoSaveDirtyNotifier(autoSave);
 
@@ -104,7 +112,11 @@ export async function openSession(
 			flush: (reason) => autoSave.flush(reason),
 			isDocumentSaved: (docId) => persistence.isDocumentSaved(docId),
 			saveDocumentAs: (docId, name) => persistence.saveDocumentAs(docId, name),
-			deleteDocument: (docId) => persistence.deleteDocument(docId),
+			discardTab: (docId, closeTab) => autoSave.discardTab(docId, closeTab),
+			deleteDocument: async (docId) => {
+				await persistence.deleteDocument(docId);
+				autoSave.notifyDocumentDeleted(docId);
+			},
 			getAllSavedDocuments: () => persistence.getAllSavedDocuments(),
 			getSavedDocumentSnapshot: (docId) => persistence.getSavedDocumentSnapshot(docId),
 			dispose: () => {

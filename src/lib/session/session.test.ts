@@ -33,6 +33,107 @@ describe('openSession', () => {
 		session.dispose();
 	});
 
+	it('keeps the warning after a failed deletion until the delete actually commits', async () => {
+		const notify = vi.fn();
+		const { workspace, session } = await openSession({ onSaveProblemChange: notify });
+		try {
+			const id = workspace.addTab().documentId;
+			const error = new DOMException('Storage full', 'QuotaExceededError');
+			vi.spyOn(SessionStorage.prototype, 'writeSession').mockRejectedValueOnce(error);
+			await expect(session.flush()).rejects.toBe(error);
+			workspace.closeTab(1);
+			vi.spyOn(SessionStorage.prototype, 'deleteDocument').mockRejectedValueOnce(error);
+			await expect(session.deleteDocument(id)).rejects.toBe(error);
+			await session.flush();
+			expect(notify.mock.calls).toEqual([['quota']]);
+			await session.deleteDocument(id);
+			expect(notify.mock.calls).toEqual([['quota'], [null]]);
+		} finally {
+			session.dispose();
+			vi.restoreAllMocks();
+		}
+	});
+
+	it('submits the surviving edit and tab order before discard completion is delivered', async () => {
+		const { workspace, session } = await openSession({});
+		const storage = await SessionStorage.open();
+		try {
+			const first = workspace.activeTab;
+			const second = workspace.addTab();
+			setPixel(second, 0, 0, { r: 12, g: 34, b: 56, a: 255 });
+			await session.flush();
+			await session.saveDocumentAs(second.documentId, second.name);
+			second.undo();
+			const discard = session.discardTab(first.documentId, () => workspace.closeTab(0));
+			const nextRead = storage.getWorkspace();
+			const body = storage.getDocument(second.documentId);
+			await discard;
+			expect((await nextRead)?.tabOrder).toEqual([second.documentId]);
+			const survivor = await body;
+			expect(survivor?.saved).toBe(true);
+			const layer = survivor?.layers[0];
+			expect(layer?.kind === 'pixel' && layer.cels[0].pixels[3]).toBe(0);
+		} finally {
+			storage.close();
+			session.dispose();
+		}
+	});
+
+	it('an exit during a rejected discard still stores the open tab and its pixels', async () => {
+		const { workspace, session } = await openSession({});
+		try {
+			const tab = workspace.addTab();
+			const color = { r: 12, g: 34, b: 56, a: 255 };
+			setPixel(tab, 0, 0, color);
+			await session.flush();
+			tab.undo();
+			await session.flush();
+			tab.redo();
+			const error = new Error('Delete failed');
+			vi.spyOn(SessionStorage.prototype, 'deleteDocument').mockRejectedValueOnce(error);
+			const discard = session.discardTab(tab.documentId, () => workspace.closeTab(1));
+			const exit = session.flush('exit');
+			await expect(discard).rejects.toBe(error);
+			await exit;
+			expect(workspace.activeTab).toBe(tab);
+			const restored = await openSession({});
+			try {
+				expect(restored.workspace.activeTab.documentId).toBe(tab.documentId);
+				const pixels = restored.workspace.activeTab.document.composite();
+				expect(Array.from(pixels.slice(0, 4))).toEqual([12, 34, 56, 255]);
+			} finally {
+				restored.session.dispose();
+			}
+		} finally {
+			session.dispose();
+			vi.restoreAllMocks();
+		}
+	});
+
+	it('discard leaves the other failed tab pending until its own save succeeds', async () => {
+		const notify = vi.fn();
+		const { workspace, session } = await openSession({ onSaveProblemChange: notify });
+		try {
+			const firstId = workspace.activeTab.documentId;
+			const secondId = workspace.addTab().documentId;
+			session.markDirty(firstId);
+			const quota = new DOMException('Storage full', 'QuotaExceededError');
+			const writes = vi.spyOn(SessionStorage.prototype, 'writeSession')
+				.mockRejectedValueOnce(quota)
+				.mockRejectedValueOnce(quota);
+			await expect(session.flush()).rejects.toBe(quota);
+			await session.discardTab(secondId, () => workspace.closeTab(1));
+			expect(notify.mock.calls).toEqual([['quota']]);
+			expect(workspace.tabs).toHaveLength(1);
+			await session.flush();
+			expect(writes.mock.calls.at(-1)?.[1].map(doc => doc.id)).toEqual([firstId]);
+			expect(notify.mock.calls).toEqual([['quota'], [null]]);
+		} finally {
+			session.dispose();
+			vi.restoreAllMocks();
+		}
+	});
+
 	it('restores both untouched tabs when a second tab is added before the first save', async () => {
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		try {

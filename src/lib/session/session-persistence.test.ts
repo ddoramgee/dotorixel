@@ -213,6 +213,59 @@ describe('SessionPersistence', () => {
 			expect((await storage.getWorkspace())!.sharedState.activeTool).toBe('line');
 		});
 
+		async function abortWorkspaceWrite(snapshot: WorkspaceSnapshot) {
+			const commit = vi.spyOn(IDBTransaction.prototype, 'commit').mockImplementationOnce(
+				function (this: IDBTransaction) {
+					this.abort();
+				}
+			);
+			try {
+				await expect(persistence.save(snapshot, new Set())).rejects.toMatchObject({
+					name: 'AbortError'
+				});
+			} finally {
+				commit.mockRestore();
+			}
+		}
+
+		it('cleans up a closed blank tab when retrying an aborted workspace write', async () => {
+			const remaining = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
+			await abortWorkspaceWrite(remaining);
+			expect((await storage.getWorkspace())?.tabOrder).toEqual(['doc-1', 'doc-2']);
+			expect(await storage.getDocument('doc-2')).toBeDefined();
+
+			await persistence.save(remaining, new Set());
+			expect((await storage.getWorkspace())?.tabOrder).toEqual(['doc-1']);
+			expect(await storage.getDocument('doc-2')).toBeUndefined();
+		});
+
+		it('keeps a newer tab eligible when an earlier save finishes cleanup last', async () => {
+			const one = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
+			const withThird = makeSnapshot({}, [...one.tabs, makeTab({ id: 'doc-3' })]);
+			const closing = persistence.save(one, new Set());
+			const opening = persistence.saveAll(withThird);
+			await Promise.all([closing, opening]);
+			expect(await storage.getDocument('doc-2')).toBeUndefined();
+			expect(await storage.getDocument('doc-3')).toBeDefined();
+
+			await persistence.save(one, new Set());
+			expect(await storage.getDocument('doc-3')).toBeUndefined();
+		});
+
+		it('honors a save in another connection between an aborted close and its retry', async () => {
+			const remaining = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
+			const other = await SessionStorage.open();
+			try {
+				await abortWorkspaceWrite(remaining);
+				await new SessionPersistence(other).saveDocumentAs('doc-2', 'Kept');
+				await persistence.save(remaining, new Set());
+
+				expect(await other.getDocument('doc-2')).toMatchObject({ saved: true, name: 'Kept' });
+			} finally {
+				other.close();
+			}
+		});
+
 		it('a dirty document that is no longer open is ignored while closed unsaved documents are deleted', async () => {
 			await persistence.save(makeSnapshot({}, [makeTab({ id: 'doc-1' })]), new Set(['doc-2']));
 
@@ -1215,6 +1268,35 @@ describe('SessionPersistence', () => {
 		expect(restoredTab.document.layers_metadata().map((record) => record.id)).toEqual(
 			expectedLayerIds
 		);
+	});
+
+	it.each([0, 1, 2, 3])('restores surviving tabs in order with original active index %i', async (index) => {
+		const tabs = ['gone', 'b', 'c', 'd'].map(id => makeTab({ id }));
+		await persistence.saveAll(makeSnapshot({
+			activeTabIndex: index,
+			references: { gone: [makeRef('lost')], b: [makeRef('kept')] }
+		}, tabs));
+		await storage.deleteDocument('gone');
+		await storage.deleteDocument('c');
+
+		const restored = await persistence.restore();
+		expect(restored?.tabs.map(tab => tab.id)).toEqual(['b', 'd']);
+		expect(restored?.activeTabIndex).toBe(index < 2 ? 0 : 1);
+		expect(Object.keys(restored!.references!)).toEqual(['b']);
+	});
+
+	it.each([true, false])('never cleans up unread tabs after restore (all failed: %s)', async (allFailed) => {
+		const tabs = ['a', 'b'].map(id => makeTab({ id }));
+		await persistence.saveAll(makeSnapshot({}, tabs));
+		const read = vi.spyOn(storage, 'getDocument').mockRejectedValueOnce(new Error('read failed'));
+		if (allFailed) read.mockRejectedValueOnce(new Error('read failed'));
+		const reopened = new SessionPersistence(storage);
+		const restored = await reopened.restore();
+		read.mockRestore();
+		await reopened.saveAll(restored ?? makeSnapshot());
+		expect(await storage.getDocument('a')).toBeDefined();
+		expect(await storage.getDocument('b')).toBeDefined();
+		expect(restored?.tabs.map(tab => tab.id) ?? []).toEqual(allFailed ? [] : ['b']);
 	});
 
 	it('returns null when workspace references a missing document', async () => {

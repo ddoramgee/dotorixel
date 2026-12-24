@@ -124,10 +124,16 @@
 	"landing_roadmap_offline_title": "オフラインアプリ",
 	"landing_roadmap_offline_desc": "インターネット接続なしで動作するネイティブアプリ。",
 
+	"autosave_failed_title": "自動保存に失敗しました",
+	"autosave_quota": "空き容量が不足しています。このタブを開いたまま空き容量を増やし、もう一度保存してください。",
+	"autosave_failed": "一部の変更が保存されていません。このタブを開いたまま、もう一度保存してください。",
+	"autosave_retry": "再保存",
 	"save_dialog_title": "作品を保存しますか？",
 	"save_dialog_name_label": "名前",
 	"save_dialog_save": "保存",
 	"save_dialog_delete": "削除",
+	"save_dialog_delete_failed": "作品を削除できませんでした。もう一度「削除」を押すか、「キャンセル」で編集に戻ってください。",
+	"save_dialog_save_failed": "作品を保存できませんでした。もう一度「保存」を押すか、「キャンセル」で編集に戻ってください。",
 	"save_dialog_cancel": "キャンセル",
 
 	"browser_title": "マイワークス",

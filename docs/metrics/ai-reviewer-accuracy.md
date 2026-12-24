@@ -10,14 +10,16 @@ only Miss rows may be grouped, with an explicit (×N) count.
 
 | Reviewer | Total | Accept | Reject | Miss | Accept % | Recall |
 |----------|-------|--------|--------|------|----------|--------|
-| greptile-apps[bot] | 234 | 178 | 56 | 337 | 76% | 35% |
+| greptile-apps[bot] | 235 | 179 | 56 | 337 | 76% | 35% |
 | cubic-dev-ai[bot] | 392 | 309 | 83 | 226 | 79% | 58% |
-| coderabbitai[bot] | 345 | 248 | 97 | 276 | 72% | 47% |
+| coderabbitai[bot] | 345 | 248 | 97 | 277 | 72% | 47% |
 
 ## Log
 
 | PR | Reviewer | Verdict | Summary |
 |----|----------|---------|---------|
+| #399 | greptile-apps[bot] | Accept | [Closed blank tabs](https://github.com/ddoramgee/dotorixel/pull/399#discussion_r5048284460) escaped cleanup when the workspace write aborted. Keep their IDs eligible through retry. |
+| #399 | coderabbitai[bot] | Miss | [Posted a skip notice](https://github.com/ddoramgee/dotorixel/pull/399#issuecomment-8039529000) without flagging the cleanup gap accepted from Greptile. |
 | #395 | greptile-apps[bot] | Accept | [Unfinished strokes](https://github.com/ddoramgee/dotorixel/pull/395#discussion_r5044436077) could be lost on reload while a previous save was pending. Submit live edits on exit. |
 | #395 | greptile-apps[bot] | Accept | [Deleted inline-only V7 saves](https://github.com/ddoramgee/dotorixel/pull/395#discussion_r5044436083) could reappear after a stale edit. Establish retention metadata when reading the saved work. |
 | #389 | cubic-dev-ai[bot] | Accept | Partial: date the issue's validation results; omit the PR-preparation rerun disclaimer because the PR body already records it and the existing results remain valid. |

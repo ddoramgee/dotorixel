@@ -6,8 +6,8 @@ None.
 
 ## Last Completed
 
-[306 — Web grid and onion skin preserve saved work order](../issues/306-web-view-toggle-persistence.md).
-Both flags persist per tab without changing document modification times.
+[307 — Web auto-save quota warning and retry](../issues/307-web-autosave-quota.md).
+A single warning stays visible until the affected changes are saved.
 
 ## Next Up
 
@@ -24,7 +24,6 @@ Both flags persist per tab without changing document modification times.
 - Dark mode toggle UI
 - Document rename — spans both shells' saved-work browsers
 - Document error conditions on `PixelCanvas` public API
-- IndexedDB quota exceeded error handling
 - Canvas resize via border drag
 - Timelapse recording
 - TimelinePanel mobile touch targets — frame + row icon buttons ≥44px on the mobile Timeline tab
