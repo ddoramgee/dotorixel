@@ -1,4 +1,5 @@
 import { test, expect, waitForSessionRestored } from './fixtures';
+import { readStoredSession } from './stored-session';
 
 test.describe('Frame panel — operations', () => {
 	test('add a frame, draw on it, switch frames to see the canvas differ, and undo restores', async ({
@@ -147,31 +148,12 @@ test.describe('Frame panel — operations', () => {
 		await ruler.nth(0).click();
 		await expect(ruler.nth(0)).toHaveAttribute('aria-current', 'true');
 
-		// Wait for the debounced auto-save to persist two frames, then reload. Polling
-		// the record (rather than a fixed wait) avoids racing the IndexedDB commit.
-		await page.waitForFunction(
-			() =>
-				new Promise<boolean>((resolve) => {
-					const req = indexedDB.open('dotorixel');
-					req.onsuccess = () => {
-						const db = req.result;
-						const getAll = db.transaction('documents', 'readonly').objectStore('documents').getAll();
-						getAll.onsuccess = () => {
-							const docs = getAll.result as Array<{ frames?: unknown[] }>;
-							db.close();
-							resolve(docs.some((d) => Array.isArray(d.frames) && d.frames.length === 2));
-						};
-						getAll.onerror = () => {
-							db.close();
-							resolve(false);
-						};
-					};
-					req.onerror = () => resolve(false);
-				}),
-			null,
-			{ timeout: 10_000 }
-		);
-		await page.waitForTimeout(200);
+		await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({
+			frames: [
+				{ isActive: true, paintedPixels: [] },
+				{ isActive: false, paintedPixels: [drawn] }
+			]
+		});
 
 		await page.reload();
 		await page.getByRole('application', { name: 'Pixel art canvas' }).waitFor({ state: 'visible' });
@@ -211,37 +193,10 @@ test.describe('Frame panel — operations', () => {
 		await history.redo();
 		await expect(durationInput).toHaveValue('500');
 
-		// Wait for the debounced auto-save to persist the retimed duration, then
-		// reload. Polling the record (not a fixed wait) avoids racing the commit.
-		await page.waitForFunction(
-			() =>
-				new Promise<boolean>((resolve) => {
-					const req = indexedDB.open('dotorixel');
-					req.onsuccess = () => {
-						const db = req.result;
-						const getAll = db
-							.transaction('documents', 'readonly')
-							.objectStore('documents')
-							.getAll();
-						getAll.onsuccess = () => {
-							const docs = getAll.result as Array<{ frames?: Array<{ durationMs?: number }> }>;
-							db.close();
-							resolve(
-								docs.some(
-									(d) => Array.isArray(d.frames) && d.frames.some((f) => f.durationMs === 500)
-								)
-							);
-						};
-						getAll.onerror = () => {
-							db.close();
-							resolve(false);
-						};
-					};
-					req.onerror = () => resolve(false);
-				}),
-			null,
-			{ timeout: 10_000 }
-		);
+		await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({
+			frames: [{ isActive: true, durationMs: 500 }]
+		});
+
 		await page.reload();
 		await page.getByRole('application', { name: 'Pixel art canvas' }).waitFor({ state: 'visible' });
 		await waitForSessionRestored(page);

@@ -1,4 +1,5 @@
 import { test, expect, readArtGeometry, waitForSessionRestored } from './fixtures';
+import { readStoredSession } from './stored-session';
 
 function readPixelAt({ px, py }: { px: number; py: number }) {
 	const canvas = document.querySelector<HTMLCanvasElement>('canvas.pixel-canvas');
@@ -239,39 +240,9 @@ test.describe('Pixel Perfect', () => {
 		await page.getByRole('button', { name: 'Pixel Perfect: On' }).click();
 		await expect(page.getByRole('button', { name: 'Pixel Perfect: Off' })).toBeVisible();
 
-		// Autosave is debounced; wait until the workspace record actually
-		// contains pixelPerfect=false before reloading. Without this the
-		// reload races the debounce and the preference round-trip can't be
-		// observed.
-		await page.waitForFunction(
-			() =>
-				new Promise<boolean>((resolve) => {
-					const req = indexedDB.open('dotorixel');
-					req.onsuccess = () => {
-						const db = req.result;
-						const tx = db.transaction('workspace', 'readonly');
-						const get = tx.objectStore('workspace').get('current');
-						get.onsuccess = () => {
-							const record = get.result as { sharedState?: { pixelPerfect?: boolean } } | undefined;
-							db.close();
-							resolve(record?.sharedState?.pixelPerfect === false);
-						};
-						get.onerror = () => {
-							db.close();
-							resolve(false);
-						};
-					};
-					req.onerror = () => resolve(false);
-				}),
-			null,
-			{ timeout: 10_000 }
-		);
-
-		// Give the IDB transaction commit a tick to fully settle before the
-		// reload tears down the page context; this guards against rare flakes
-		// where the newly opened page's restore runs before the write is
-		// observable to the fresh connection.
-		await page.waitForTimeout(200);
+		await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({
+			pixelPerfect: false
+		});
 
 		await page.reload();
 		await page
