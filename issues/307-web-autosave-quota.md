@@ -53,3 +53,15 @@ transaction failure on a stroke. Before the fix the error only appeared in
 the console. After two failures, lifting the override and retrying stored one
 opaque black pixel and restored it on reload. The separate generic failure
 test injects an UnknownError whose message mentions QuotaExceededError.
+
+### Follow-up — top banner (B)
+
+The auto-save alert occupies a full row below the document tabs in both
+editor layouts. The canvas resizes with that row, keeping the artwork and
+controls accessible. Reference image errors retain their dismissible toasts.
+The retry control stays disabled while the session flush is pending.
+
+Chromium checks at 390 × 844 and 1440 × 900 verify the banner position,
+44 px minimum button height, drawing at the clicked point while the alert is
+visible, and restoration of the canvas bounds after recovery. At 320 px the
+Korean, English and Japanese messages wrap without clipping.

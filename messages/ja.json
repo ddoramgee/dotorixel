@@ -124,7 +124,8 @@
 	"landing_roadmap_offline_title": "オフラインアプリ",
 	"landing_roadmap_offline_desc": "インターネット接続なしで動作するネイティブアプリ。",
 
-	"autosave_quota": "空き容量が不足し、一部の変更が保存されていません。このタブを開いたまま端末の空き容量を増やし、もう一度保存してください。",
+	"autosave_failed_title": "自動保存に失敗しました",
+	"autosave_quota": "空き容量が不足しています。このタブを開いたまま空き容量を増やし、もう一度保存してください。",
 	"autosave_failed": "一部の変更が保存されていません。このタブを開いたまま、もう一度保存してください。",
 	"autosave_retry": "再保存",
 	"save_dialog_title": "作品を保存しますか？",

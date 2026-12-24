@@ -1,4 +1,4 @@
-import { test, expect, waitForSessionRestored } from './fixtures';
+import { test, expect, holdCompletion, waitForSessionRestored } from './fixtures';
 import { readStoredSession } from './stored-session';
 
 test('quota warning persists until retry stores the stroke', async ({ editorPage }) => {
@@ -16,8 +16,6 @@ test('quota warning persists until retry stores the stroke', async ({ editorPage
 	await expect(alert).toContainText('Storage is full');
 	await expect(alert).toContainText('unsaved');
 	await expect(alert).toContainText('Keep this tab open');
-	const painted = await canvas.readPixelAtCenter();
-	expect(painted).not.toEqual(blank);
 	const retry = page.getByRole('button', { name: 'Retry save' });
 	const failedAgain = page.waitForEvent('console', (msg) =>
 		msg.type() === 'error' && msg.text().includes('QuotaExceededError')
@@ -27,11 +25,18 @@ test('quota warning persists until retry stores the stroke', async ({ editorPage
 	await expect(alert).toHaveCount(1);
 	expect((await page.evaluate(readStoredSession))?.frames[0].paintedPixels ?? []).toEqual([]);
 	await cdp.send('Storage.overrideQuotaForOrigin', { origin });
+	await holdCompletion(page);
 	await retry.click();
+	await page.waitForFunction(() => document.documentElement.dataset.writeHeld === 'yes');
+	await expect(retry).toBeDisabled();
+	await page.evaluate(() => window.dispatchEvent(new Event('release-write')));
 	await expect(alert).toHaveCount(0);
 	expect((await page.evaluate(readStoredSession))?.frames[0].paintedPixels).toEqual([
 		{ r: 0, g: 0, b: 0, a: 255 }
 	]);
+	// The banner changes the visible center. Compare pixels at the restored size.
+	await expect.poll(() => canvas.readPixelAtCenter()).not.toEqual(blank);
+	const painted = await canvas.readPixelAtCenter();
 	await page.reload();
 	await waitForSessionRestored(page);
 	await expect.poll(() => canvas.readPixelAtCenter()).toEqual(painted);
@@ -57,3 +62,50 @@ test('a non-quota write error offers retry without blaming storage capacity', as
 	await expect(alert).toHaveCount(0);
 	expect((await page.evaluate(readStoredSession))?.frames[0].paintedPixels).toHaveLength(1);
 });
+
+for (const [width, height] of [[390, 844], [1440, 900]]) {
+	test.describe(`Auto-save banner at ${width}px`, () => {
+		test.use({ viewport: { width, height } });
+
+		test('makes room above the canvas and preserves input coordinates', async ({ editorPage }) => {
+			const { page, canvas } = editorPage;
+			const cdp = await page.context().newCDPSession(page);
+			const origin = new URL(page.url()).origin;
+			const surface = canvas.canvasLocator;
+			const before = (await surface.boundingBox())!;
+			await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 1 });
+			await canvas.clickCanvas();
+			const alert = page.getByRole('alert');
+			await expect(alert).toContainText('Auto-save failed');
+			const tabs = (await page.locator('.tab-strip').boundingBox())!;
+			const banner = (await alert.boundingBox())!;
+			expect(banner).toMatchObject({ x: 0, y: tabs.y + tabs.height, width });
+			const retry = alert.getByRole('button', { name: 'Retry save' });
+			expect((await retry.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+			const during = (await surface.boundingBox())!;
+			expect(during.y).toBeCloseTo(banner.y + banner.height, 0);
+			expect(during.height).toBeCloseTo(before.height - banner.height, 0);
+
+			// Sample the actual point clicked, away from grid lines and the first stroke.
+			const position = { x: 80, y: 80 };
+			const readPoint = () => surface.evaluate((el, { x, y }) => {
+				const ctx = (el as HTMLCanvasElement).getContext('2d')!;
+				return Array.from(ctx.getImageData(x, y, 1, 1).data);
+			}, position);
+			const black = [0, 0, 0, 255];
+			expect(await readPoint()).not.toEqual(black);
+			const failed = page.waitForEvent('console', (msg) =>
+				msg.text().includes('QuotaExceededError')
+			);
+			await surface.click({ position });
+			await failed;
+			await expect.poll(readPoint).toEqual(black);
+			await cdp.send('Storage.overrideQuotaForOrigin', { origin });
+			await retry.click();
+			await expect(alert).toHaveCount(0);
+			await expect.poll(() => surface.boundingBox()).toEqual(before);
+			await expect.poll(readPoint).toEqual(black);
+			expect((await page.evaluate(readStoredSession))?.frames[0].paintedPixels).toHaveLength(2);
+		});
+	});
+}

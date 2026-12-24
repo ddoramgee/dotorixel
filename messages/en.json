@@ -124,7 +124,8 @@
 	"landing_roadmap_offline_title": "Offline App",
 	"landing_roadmap_offline_desc": "A native app that works without an internet connection.",
 
-	"autosave_quota": "Storage is full. Some changes are unsaved. Keep this tab open, free up device space, then retry saving.",
+	"autosave_failed_title": "Auto-save failed",
+	"autosave_quota": "Storage is full. Some changes are unsaved. Keep this tab open, free up space and retry saving.",
 	"autosave_failed": "Some changes are unsaved. Keep this tab open and retry saving.",
 	"autosave_retry": "Retry save",
 	"save_dialog_title": "Save your work?",
