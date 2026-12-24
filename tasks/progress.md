@@ -7,10 +7,11 @@ None.
 ## Last Completed
 
 [304 — Web stroke auto-save](../issues/304-web-stroke-autosave.md)
-saves finished strokes immediately and submits queued changes in order on
-exit. Auto-save copies document pixels only for tabs selected for writing.
-Concurrent saves preserve explicit saves and cleanup rechecks the latest
-workspace before deleting a closed work. Other edits still use the debounce.
+requests a save at stroke end and batches changes while saving. The first
+exit signal submits pending document edits, including undo.
+Auto-save copies pixels only for selected tabs and preserves explicit
+saves from other editors. Cleanup checks the latest workspace before
+deleting a closed work. Ordinary edits still use the debounce.
 
 ## Next Up
 

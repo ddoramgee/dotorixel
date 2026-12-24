@@ -243,4 +243,25 @@ export const test = base.extend<{ editorPage: EditorPage }>({
 	},
 });
 
+/** Let the next write transaction commit, holding only its JS completion notification. */
+export async function holdCompletion(page: Page) {
+	await page.evaluate(() => {
+		const transaction = IDBDatabase.prototype.transaction;
+		IDBDatabase.prototype.transaction = function (...args) {
+			const tx = transaction.apply(this, args);
+			if (tx.mode !== 'readwrite') return tx;
+			IDBDatabase.prototype.transaction = transaction;
+			// Register before the application's transaction completion handler.
+			tx.addEventListener('complete', (event) => {
+				event.stopImmediatePropagation();
+				window.addEventListener('release-write', () => tx.dispatchEvent(new Event('complete')), {
+					once: true
+				});
+				document.documentElement.dataset.writeHeld = 'yes';
+			}, { once: true });
+			return tx;
+		};
+	});
+}
+
 export { expect };

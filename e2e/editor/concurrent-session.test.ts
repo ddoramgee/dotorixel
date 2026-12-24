@@ -1,31 +1,10 @@
-import { expect, readArtGeometry, test, waitForSessionRestored } from './fixtures';
+import { expect, holdCompletion, readArtGeometry, test, waitForSessionRestored } from './fixtures';
 import type { Page } from '@playwright/test';
 
 async function flush(page: Page) {
 	await page.getByRole('button', { name: 'Saved Works' }).click();
 	await expect(page.getByRole('dialog')).toBeVisible();
 	await page.keyboard.press('Escape');
-}
-
-/** Let the next write transaction commit, holding only its JS completion notification. */
-async function holdCompletion(page: Page) {
-	await page.evaluate(() => {
-		const transaction = IDBDatabase.prototype.transaction;
-		IDBDatabase.prototype.transaction = function (...args) {
-			const tx = transaction.apply(this, args);
-			if (tx.mode !== 'readwrite') return tx;
-			IDBDatabase.prototype.transaction = transaction;
-			// Register before the application's transaction completion handler.
-			tx.addEventListener('complete', (event) => {
-				event.stopImmediatePropagation();
-				window.addEventListener('release-write', () => tx.dispatchEvent(new Event('complete')), {
-					once: true
-				});
-				document.documentElement.dataset.writeHeld = 'yes';
-			}, { once: true });
-			return tx;
-		};
-	});
 }
 
 async function otherEditor(page: Page) {

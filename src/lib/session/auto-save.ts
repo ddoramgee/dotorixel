@@ -3,9 +3,9 @@ import type { SessionPersistence } from './session-persistence';
 
 /**
  * Decides when the workspace reaches storage. Ordinary changes wait for a
- * debounce; a committed stroke saves at once. Normally, requests
- * during a save share a single follow-up. On exit, IndexedDB itself orders the
- * pending write behind the running transaction without waiting for callbacks.
+ * debounce. A committed stroke requests a save immediately. Requests during
+ * a save share one follow-up that takes the latest state. On exit, pending
+ * document edits bypass that wait. IndexedDB orders the transactions.
  *
  * A failed save keeps its changes pending for the next save.
  */
@@ -72,8 +72,9 @@ export class AutoSave {
 	}
 
 	/**
-	 * A stroke ended leaving the document as it was, so its record is not
-	 * rewritten — unless a save already stored the stroke's intermediate pixels.
+	 * Discarding a stroke leaves other pending edits intact. If a save picked
+	 * up intermediate pixels, restoring the original pixels needs a rewrite
+	 * and that rewrite refreshes the document's modification time.
 	 */
 	discardStroke(documentId: string): void {
 		const stroke = this.#liveStrokes.get(documentId);
@@ -93,18 +94,17 @@ export class AutoSave {
 	 */
 	flush(reason?: 'exit'): Promise<void> {
 		this.#clearTimer();
-		if (this.#followUpSave) {
-			// A committed stroke already requested a follow-up, but the page can
-			// disappear before it runs. Both transactions cover the same stores
-			// and writeSession calls commit synchronously, preserving write order.
-			if (reason === 'exit' && this.#dirtyDocIds.size > 0) {
-				const write = this.#save().catch((error) => {
-					console.error('Exit save failed; retrying in the queued save:', error);
-				});
-				this.#exitWrites.push(write);
-			}
-			return this.#followUpSave;
+		// An ordinary edit may still be waiting for its debounce, with no
+		// follow-up queued. Submit it on the first exit signal. IndexedDB
+		// orders the commits and #save consumes the pending document IDs.
+		const savePending = this.#runningSave || this.#followUpSave;
+		if (reason === 'exit' && savePending && this.#dirtyDocIds.size > 0) {
+			const write = this.#save().catch((error) => {
+				console.error('Exit save failed; retrying in the queued save:', error);
+			});
+			this.#exitWrites.push(write);
 		}
+		if (this.#followUpSave) return this.#followUpSave;
 		if (!this.#runningSave) return this.#startSave();
 
 		const startFollowUp = async () => {

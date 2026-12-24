@@ -110,7 +110,7 @@ Feature implementation status across Core (Rust), Web (SvelteKit + Canvas2D), an
 | Feature | Core | Web | Apple | Notes |
 |---------|------|-----|-------|-------|
 | Tab management (Workspace) | — | ✅ | ✅ | Add/switch/close tab strip on both shells; tool/colors shared across tabs, document/history/viewport per tab; close routes via the save dialog on both |
-| Session persistence | — | ✅ | ✅ | Multi-frame sessions; legacy stores reopen as one frame. Web saves each finished stroke at once. Apple: partial corruption recovery preserves readable pixels. |
+| Session persistence | — | ✅ | ✅ | Multi-frame sessions; legacy stores reopen as one frame. Web requests a save at stroke end and batches changes during an active save. Apple: partial corruption recovery preserves readable pixels. |
 | Save dialog on tab close | — | ✅ | ✅ | Blank canvas detection scans every frame of every Pixel Layer on both shells (hidden layers and inactive frames count as content), save/delete/cancel; saved tabs close without prompting. Web: focus-trapped modal; Apple: native sheet |
 | Saved work browser (desktop) | — | ✅ | ✅ | Browse/open/delete; open tabs excluded; reopening resets the viewport (onion skin included). Cards use Pixel-only composite thumbnails of the active frame; multi-frame reopen on both shells |
 | Saved work browser (mobile) | — | ✅ | — | Bottom sheet; opens full Document snapshots while cards use composite thumbnails |

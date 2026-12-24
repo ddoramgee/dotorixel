@@ -311,6 +311,22 @@ describe('AutoSave', () => {
 			expect(await storage.getDocument('doc-1')).toEqual(queued);
 		});
 
+		it('a single exit submits a debounced edit during a stroke save without an existing follow-up', async () => {
+			const { saves } = holdSaves();
+			autoSave.commitStroke('doc-1');
+			autoSave.markDirty('doc-2');
+			expect(saves).toHaveLength(1);
+
+			const exiting = autoSave.flush('exit');
+			expect(saves.map((save) => save.documentIds)).toEqual([['doc-1'], ['doc-2']]);
+			const hidden = autoSave.flush('exit');
+			saves[0].finish();
+			saves[1].finish();
+			await Promise.all([exiting, hidden, autoSave.whenIdle()]);
+			vi.advanceTimersByTime(3000);
+			expect(saves).toHaveLength(2);
+		});
+
 		it('repeated exits drain queued writes and preserve later edits if the page stays open', async () => {
 			const { saves } = holdSaves();
 			autoSave.commitStroke('doc-1');

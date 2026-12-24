@@ -13,15 +13,20 @@ Against a production build of `e0031ad`, an immediate exit lost it in 45 of 60 a
 
 ## Solution
 
-- A stroke that changed the document starts a save as it ends. Pointer samples
-  never write.
-- Strokes, the debounce timer, and ordinary flushes that arrive during a save
-  share one follow-up. On exit, a queued document write can go straight to
-  IndexedDB, which serializes the transactions.
+- Finishing a changed stroke requests a save immediately. During a save,
+  further requests share one follow-up that snapshots the latest changes.
+  Pointer samples restart the debounce. A pause or flush can save a live stroke.
+- Undo and other ordinary edits keep the three-second debounce. On the first
+  exit signal, pending document edits go to IndexedDB even during a save.
+  Repeated signals without new edits do not rewrite those documents.
+- The workspace and selected bodies commit together. Each closed document
+  gets a separate cleanup transaction checking the latest workspace and
+  saved state. Explicit saves atomically store the body and a separate
+  record for `saved` and `createdAt`. Auto-save leaves this record intact.
 - A failed save keeps its changes pending for the next save.
-- A cancelled or no-change stroke does not rewrite its document, so the
-  modification time and the saved-work order stay as they were.
-- The saves at `beforeunload`, `visibilitychange`, and unmount remain.
+- Discarding an unchanged stroke by itself leaves the timestamp alone.
+  If a save already captured intermediate pixels, restoring the originals
+  requires a rewrite that refreshes `updatedAt` and can reorder Saved Works.
 
 Out of scope: warning UI, the Apple shell, reference-image tests, and CI.
 
@@ -29,13 +34,13 @@ Out of scope: warning UI, the Apple shell, reference-image tests, and CI.
 
 | File | Description |
 |------|-------------|
-| `src/lib/session/auto-save.ts` | Stroke lifecycle, serialized saves with one shared follow-up, `whenIdle()` |
-| `src/lib/session/session-storage.ts` | `writeSession()` and `updateDocument()`, each in one transaction |
+| `src/lib/session/auto-save.ts` | Stroke lifecycle, shared follow-up, ordered exit writes, `whenIdle()` |
+| `src/lib/session/session-storage.ts` | Atomic workspace and body writes, separate cleanup, explicit save metadata |
 | `src/lib/session/session-persistence.ts` | Builds the records and delegates the write |
 | `src/lib/session/session.ts` | `dispose()` closes storage after requested saves finish |
 | `src/lib/canvas/editor-session/dirty-notifier.ts` | `markStrokeInProgress`, `commitStroke`, `discardStroke` |
 | `src/lib/canvas/editor-session/document-change-journal.svelte.ts` | Reports the History verdict at stroke end |
-| `e2e/editor/stroke-autosave.test.ts` | Early save and reload, no writes while drawing, interrupted shape |
+| `e2e/editor/stroke-autosave.test.ts` | Early save, rapid samples, interrupted shape, undo on exit |
 
 ### Key Decisions
 
@@ -82,7 +87,7 @@ Vitest 1757 passed, E2E 161 passed, `bun run check` 0 errors.
   earlier pilot of the same logic).
 - **Other edits still debounce.** Undo, clear, transforms, and layer or frame
   changes wait 3 seconds or for the exit flush.
-- **No automatic retry.** A failed save waits for the next change or flush. It is
+- **Original retry behavior.** A failed save waited for the next change or flush. It is
   logged to the console, not shown to the user.
 - **Original cost of a save.** Each save copied the pixels of every open tab.
   The selective snapshot follow-up below measures the cost of skipping clean tabs.
@@ -103,8 +108,9 @@ reproduced the loss on both reload and close.
 
 Submitting every stroke separately would give up batching during ordinary
 drawing. Waiting longer at unload would still depend on the page staying
-alive. Instead, `flush('exit')` at beforeunload, hidden visibility, or unmount
-submits pending document changes immediately when a follow-up already exists.
+alive. At this stage, `flush('exit')` at beforeunload, hidden visibility, or unmount
+submitted pending document changes immediately when a follow-up already existed.
+The single-signal fix below removes that prerequisite.
 The readwrite transactions cover the same stores, so IndexedDB runs them in
 creation order even though the JavaScript promises can overlap. The existing
 save path takes the latest snapshot and consumes dirty IDs. Repeated exit
@@ -129,9 +135,9 @@ canvas and active document agreed at every target pixel in all 360 trials.
 | One click, confirmed | 0/20 → 0/20 | 0/20 → 0/20 |
 | Three clicks, delayed callback, immediate | 10/10 → 0/10 | 10/10 → 0/10 |
 
-This narrows the loss window. It cannot guarantee delivery of lifecycle events,
-a successful transaction, or completion of cleanup or cross-tab metadata repairs
-after teardown. Crashes, forced kills, other browsers and real storage failures
+That build still depended on callbacks for cleanup and cross-tab metadata
+repairs. The later concurrent save fix removes the repair step. Lifecycle
+event delivery and transaction success remain outside application control. Crashes, forced kills, other browsers and real storage failures
 remain untested.
 
 ### Input and exit cost
@@ -408,3 +414,32 @@ cost was 0.2 / 0.4 → 0.2 / 0.3 ms for small works and 4.65 / 5.8 → 5.1 / 6.0
 for large works. Explicit saves incur one additional metadata put outside
 these stroke measurements. These local samples do not establish a speedup,
 durable writes after forced termination or behavior in other browsers.
+
+## Follow-up — one exit signal after undo
+
+On `22ac395`, an undo during a stroke save started the debounce without
+queuing a follow-up. The first exit signal cleared the timer and requested
+a follow-up that still needed the first save's completion callback. A second
+signal could then submit the undo. The first signal now submits pending
+document edits before checking for a queued follow-up. The follow-up still
+drains exit writes and retries failures if the page survives. Workspace-only
+changes during a save can still wait for that follow-up.
+
+Production builds used the same WASM binary and Chromium. Each isolated trial
+held the JavaScript completion notification for the first stroke, verified
+one painted pixel in IndexedDB, then clicked Undo. The single-signal test
+dispatched one synthetic beforeunload and opened another page to inspect
+restoration while the first remained open. The other cases used real reload
+or Playwright close with beforeunload and reopen in the same context.
+
+| Undo lost on both canvas and in IndexedDB | `22ac395` | Fix |
+|---|---|---|
+| Single simulated signal | 10/10 | 0/10 |
+| Reload | 0/10 | 0/10 |
+| Close and reopen | 0/10 | 0/10 |
+
+All real exits delivered both beforeunload and hidden visibility. Document
+put counts after those events were 1 then 2 before the fix and 2 then 2
+afterwards, including the original stroke. These trials establish a gap
+with one signal. They did not reproduce user-visible loss on normal Chromium
+reload or close and do not cover forced termination.

@@ -172,9 +172,9 @@ export class SessionPersistence {
 	 * Writes the workspace record and only the open documents named in
 	 * `dirtyDocIds`; an empty set writes the workspace record alone. Each
 	 * rewritten document gets a fresh `updatedAt`, so name only documents whose
-	 * content changed. Unsaved documents no longer open in any tab are deleted.
-	 * The records written are stored together or not at all. Live tabs are
-	 * read synchronously before yielding, including during an exit flush.
+	 * content changed. Live tabs are read and the workspace and selected
+	 * documents submitted in one transaction before yielding. Cleanup of
+	 * closed, unsaved documents runs separately after that commit.
 	 */
 	async save(source: WorkspaceSaveSource, dirtyDocIds: ReadonlySet<string>): Promise<void> {
 		await this.#write(source, (documentId) => dirtyDocIds.has(documentId));

@@ -29,7 +29,8 @@ export interface SessionHandle {
 	notifyTabClosed(documentId: string): void;
 	/**
 	 * Persist pending changes. Use 'exit' when the page may disappear before
-	 * the current save can start a queued stroke write.
+	 * a running save finishes. This submits pending document edits even if
+	 * they are still waiting for the debounce.
 	 */
 	flush(reason?: 'exit'): Promise<void>;
 	/** Check whether a document has been explicitly saved by the user. */

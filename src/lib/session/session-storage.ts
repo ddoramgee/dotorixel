@@ -230,15 +230,13 @@ export class SessionStorage {
 	}
 
 	/**
-	 * Stores the workspace record and the given documents, and deletes unsaved
-	 * documents that the previous workspace had open but this one does not.
-	 * A document keeps its stored `saved` flag and `createdAt`; `now` becomes its
-	 * `updatedAt`.
+	 * Submit the workspace and selected document bodies in one transaction
+	 * before yielding. Each body gets updatedAt = now. Explicit saves keep
+	 * saved and createdAt separately, taking precedence over inline values.
 	 *
-	 * The records are stored together or not at all, and the whole write is handed
-	 * to the browser before this method first yields. A page that goes away right
-	 * after the call has therefore already asked for everything it needs; reading
-	 * the stored documents first would leave the write unsent.
+	 * After commit, each previously open document dropped from this workspace
+	 * gets a separate cleanup transaction. It checks the latest workspace and
+	 * saved state before deletion. Cleanup can fail after the main write commits.
 	 */
 	async writeSession(
 		workspace: WorkspaceRecord,

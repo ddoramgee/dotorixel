@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, readArtGeometry, waitForSessionRestored } from './fixtures';
+import { test, expect, holdCompletion, readArtGeometry, waitForSessionRestored } from './fixtures';
 
 const AUTO_SAVE_DEBOUNCE_MS = 3_000;
 
@@ -122,6 +122,19 @@ test.describe('Stroke auto-save', () => {
 		await expect
 			.poll(async () => (await page.evaluate(readStoredActiveDocument))?.paintedPixelCount)
 			.toBeGreaterThan(1);
+	});
+
+	test('one exit signal stores undo while the stroke completion is held', async ({ editorPage }) => {
+		const { canvas, page, history } = editorPage;
+		await holdCompletion(page);
+		await canvas.clickCanvas();
+		await page.waitForFunction(() => document.documentElement.dataset.writeHeld === 'yes');
+		expect((await page.evaluate(readStoredActiveDocument))?.paintedPixelCount).toBe(1);
+
+		await history.undo();
+		await page.evaluate(() => window.dispatchEvent(new Event('beforeunload')));
+		expect((await page.evaluate(readStoredActiveDocument))?.paintedPixelCount).toBe(0);
+		await page.evaluate(() => window.dispatchEvent(new Event('release-write')));
 	});
 
 	test('an interrupted shape leaves the stored modification time alone', async ({ editorPage }) => {
