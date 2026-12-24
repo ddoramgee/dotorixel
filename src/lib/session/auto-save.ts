@@ -15,8 +15,7 @@ export class AutoSave {
 	#debounceMs: number;
 	#dirty = false;
 	#dirtyDocIds = new Set<string>();
-	/** Documents a live stroke is changing, and whether a save has already picked that stroke up. */
-	#liveStrokes = new Map<string, { wasSaved: boolean }>();
+	#liveStrokes = new Map<string, { wasIncludedInSaveAttempt: boolean }>();
 	#timer: ReturnType<typeof setTimeout> | null = null;
 	#runningSave: Promise<void> | null = null;
 	#followUpSave: Promise<void> | null = null;
@@ -58,7 +57,7 @@ export class AutoSave {
 	 */
 	markStrokeInProgress(documentId: string): void {
 		if (!this.#liveStrokes.has(documentId)) {
-			this.#liveStrokes.set(documentId, { wasSaved: false });
+			this.#liveStrokes.set(documentId, { wasIncludedInSaveAttempt: false });
 		}
 		this.markWorkspaceDirty();
 	}
@@ -79,7 +78,7 @@ export class AutoSave {
 	discardStroke(documentId: string): void {
 		const stroke = this.#liveStrokes.get(documentId);
 		this.#liveStrokes.delete(documentId);
-		if (stroke?.wasSaved) this.markDirty(documentId);
+		if (stroke?.wasIncludedInSaveAttempt) this.markDirty(documentId);
 	}
 
 	notifyTabRemoved(documentId: string): void {
@@ -94,31 +93,11 @@ export class AutoSave {
 	 */
 	flush(reason?: 'exit'): Promise<void> {
 		this.#clearTimer();
-		// An ordinary edit may still be waiting for its debounce, with no
-		// follow-up queued. Submit it on the first exit signal. IndexedDB
-		// orders the commits and #save consumes the pending document IDs.
-		const pendingSave = this.#runningSave ?? this.#followUpSave;
-		// A live stroke stays registered after submission. Only new changes
-		// set #dirty again, so repeated exit signals do not resubmit it.
-		const hasPendingDocument = this.#dirtyDocIds.size > 0 || this.#liveStrokes.size > 0;
-		if (reason === 'exit' && pendingSave && this.#dirty && hasPendingDocument) {
-			const write = this.#save().catch((error) => {
-				console.error('Exit save failed; retrying in the queued save:', error);
-			});
-			this.#exitWrites.push(write);
-		}
+		if (reason === 'exit') this.#submitPendingEditsOnExit();
 		if (this.#followUpSave) return this.#followUpSave;
 		if (!this.#runningSave) return this.#startSave();
 
-		const startFollowUp = async () => {
-			// The page may stay open. Wait for failures to restore dirty IDs and
-			// include edits made while hidden before resolving flush or disposing.
-			while (this.#exitWrites.length) await this.#exitWrites.shift();
-			this.#followUpSave = null;
-			return this.#startSave();
-		};
-		// The running save reports its own failure to whoever started it, and
-		// leaves its changes pending for the follow-up to retry.
+		const startFollowUp = () => this.#saveLatestChangesAfterExitWrites();
 		this.#followUpSave = this.#runningSave.then(startFollowUp, startFollowUp);
 		return this.#followUpSave;
 	}
@@ -132,6 +111,23 @@ export class AutoSave {
 
 	dispose(): void {
 		this.#clearTimer();
+	}
+
+	#submitPendingEditsOnExit(): void {
+		const pendingSave = this.#runningSave ?? this.#followUpSave;
+		const hasPendingDocument = this.#dirtyDocIds.size > 0 || this.#liveStrokes.size > 0;
+		if (pendingSave && this.#dirty && hasPendingDocument) {
+			const write = this.#save().catch((error) => {
+				console.error('Exit save failed; retrying in the queued save:', error);
+			});
+			this.#exitWrites.push(write);
+		}
+	}
+
+	async #saveLatestChangesAfterExitWrites(): Promise<void> {
+		while (this.#exitWrites.length) await this.#exitWrites.shift();
+		this.#followUpSave = null;
+		return this.#startSave();
 	}
 
 	#saveInBackground(): void {
@@ -153,7 +149,7 @@ export class AutoSave {
 		this.#dirty = false;
 		const dirtyDocIds = new Set(this.#dirtyDocIds);
 		this.#dirtyDocIds.clear();
-		for (const stroke of this.#liveStrokes.values()) stroke.wasSaved = true;
+		for (const stroke of this.#liveStrokes.values()) stroke.wasIncludedInSaveAttempt = true;
 		try {
 			await this.#persistence.save(
 				this.#getSaveSource(),

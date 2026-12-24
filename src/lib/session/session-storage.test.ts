@@ -1264,7 +1264,6 @@ describe('SessionStorage', () => {
 					cels: [{ pixels: new Uint8Array([255, 0, 0, 255]) }]
 				});
 
-				// A subsequent cleanup must also see the explicit save.
 				await other.writeSession(workspaceWithTabs(['y']), [makeSingleLayerV3({ id: 'y' })], later);
 				expect((await other.getDocument('x'))?.saved).toBe(true);
 			} finally {

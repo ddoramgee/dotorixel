@@ -77,10 +77,12 @@ function withRetention(stored: StoredContent, retention?: RetentionRecord): Docu
 	const { externalRetention, ...content } = stored;
 	const doc = normalizeToV7(content);
 	if (retention) return { ...doc, saved: retention.saved, createdAt: retention.createdAt };
-	// A stale editor can write its copy after another editor deleted both
-	// records. Recreate the content as unsaved, without reviving the old save.
-	if (externalRetention) return { ...doc, saved: false, createdAt: doc.updatedAt };
+	if (externalRetention) return restoreUnsavedAfterDeletion(doc);
 	return doc;
+}
+
+function restoreUnsavedAfterDeletion(doc: DocumentRecord): DocumentRecord {
+	return { ...doc, saved: false, createdAt: doc.updatedAt };
 }
 
 async function readDocument(tx: SessionTransaction, id: string) {
@@ -92,6 +94,23 @@ async function readDocument(tx: SessionTransaction, id: string) {
 	const metadata = retention && 'saved' in retention ? retention : undefined;
 	const record = withRetention(stored, metadata);
 	return { record, hasRetention: !!metadata };
+}
+
+function isReadableAndUnsaved(tx: SessionTransaction, id: string): Promise<boolean> {
+	return readDocument(tx, id).then(
+		(doc) => doc?.record.saved === false,
+		() => false
+	);
+}
+
+function ensureLegacySaveRetention(
+	tx: SessionTransaction<'readwrite'>,
+	record: DocumentRecord,
+	hasRetention: boolean
+): boolean {
+	if (hasRetention || !record.saved) return hasRetention;
+	writeRetention(tx, record);
+	return true;
 }
 
 function writeDocument(tx: SessionTransaction<'readwrite'>, doc: DocumentRecord): void {
@@ -114,7 +133,6 @@ function reportThroughTransaction(write: Promise<unknown>): void {
 	write.catch(() => {});
 }
 
-/** Rolls back a transaction whose failure is already being reported to the caller. */
 function abortQuietly(tx: { abort(): void; readonly done: Promise<void> }): void {
 	tx.done.catch(() => {});
 	try {
@@ -126,7 +144,6 @@ function abortQuietly(tx: { abort(): void; readonly done: Promise<void> }): void
 
 export class SessionStorage {
 	#db: IDBPDatabase<DotorixelDB>;
-	/** Last seen retention per document, so a rewrite need not wait for a read. */
 	#knownRetention = new Map<string, DocumentRetention & { externalRetention?: true }>();
 
 	private constructor(db: IDBPDatabase<DotorixelDB>) {
@@ -170,11 +187,9 @@ export class SessionStorage {
 			const found = await readDocument(tx, id);
 			if (!found) return undefined;
 			const { record, hasRetention } = found;
-			// Give inline-only saves the same deletion signal as new saves.
-			// Another connection cannot delete the work between read and put.
-			if (record.saved && !hasRetention) writeRetention(tx, record);
+			const hasStoredRetention = ensureLegacySaveRetention(tx, record, hasRetention);
 			await tx.done;
-			this.#remember(record, hasRetention || record.saved);
+			this.#remember(record, hasStoredRetention);
 			return record;
 		} catch (error) {
 			abortQuietly(tx);
@@ -265,9 +280,7 @@ export class SessionStorage {
 			const read = currentWorkspace(tx);
 			read.catch(() => {});
 			for (const doc of documents) {
-				// A second stroke can be submitted before the first one finishes.
-				const retention = this.#knownRetention.get(doc.id) ?? { saved: false, createdAt: now };
-				this.#knownRetention.set(doc.id, retention);
+				const retention = this.#getOrInitializeRetention(doc.id, now);
 				reportThroughTransaction(documentStore.put({ ...doc, ...retention, updatedAt: now }));
 			}
 			reportThroughTransaction(workspaceStore.put(workspace));
@@ -285,16 +298,22 @@ export class SessionStorage {
 		}
 	}
 
+	#getOrInitializeRetention(id: string, now: Date) {
+		const known = this.#knownRetention.get(id);
+		if (known) return known;
+		const initial = { saved: false, createdAt: now };
+		this.#knownRetention.set(id, initial);
+		return initial;
+	}
+
 	async #deleteIfClosedAndUnsaved(id: string): Promise<void> {
 		// A different connection may have reopened the document between
 		// replacement and cleanup. Hold both stores until the delete commits.
 		const tx = this.#db.transaction(SESSION_STORES, 'readwrite');
 		try {
 			const workspace = await currentWorkspace(tx);
-			// Keep unreadable records. Transaction failures still reject tx.done.
 			const closed = workspace && !workspace.tabOrder.includes(id);
-			const doc = closed ? await readDocument(tx, id).catch(() => undefined) : undefined;
-			const shouldDelete = doc?.record.saved === false;
+			const shouldDelete = closed && await isReadableAndUnsaved(tx, id);
 			if (shouldDelete) removeDocument(tx, id);
 			await tx.done;
 			if (shouldDelete) this.#knownRetention.delete(id);

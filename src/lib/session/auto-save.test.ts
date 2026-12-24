@@ -31,7 +31,6 @@ function makeSnapshot(
 	};
 }
 
-/** The document ids each session write carried, in write order. */
 function writtenDocumentIds(writeSpy: MockInstance<SessionStorage['writeSession']>): string[][] {
 	return writeSpy.mock.calls.map(([, documents]) => documents.map((doc) => doc.id));
 }
@@ -217,7 +216,6 @@ describe('AutoSave', () => {
 	});
 
 	describe('strokes', () => {
-		/** Holds each save open until released, recording what it was asked to write. */
 		function holdSaves() {
 			const saves: {
 				activeTool: string;
@@ -242,7 +240,6 @@ describe('AutoSave', () => {
 			return { saves, maxRunning: () => maxRunning };
 		}
 
-		/** Changes something observable in the snapshot, so a save shows which state it took. */
 		function setSnapshotTool(activeTool: 'line' | 'eraser' | 'rectangle') {
 			currentSnapshot = {
 				...currentSnapshot,

@@ -9,7 +9,6 @@ interface StoredActiveDocument {
 	updatedAt: number;
 }
 
-/** Reads the active document through the stored workspace; `null` until both exist. */
 function readStoredActiveDocument(): Promise<StoredActiveDocument | null> {
 	return new Promise((resolve, reject) => {
 		const request = indexedDB.open('dotorixel');
@@ -36,19 +35,18 @@ function readStoredActiveDocument(): Promise<StoredActiveDocument | null> {
 	});
 }
 
-/** Counts every IndexedDB record write the page makes from now on. */
-async function countRecordWrites(page: Page): Promise<() => Promise<number>> {
+async function countIndexedDBPuts(page: Page): Promise<() => Promise<number>> {
 	await page.evaluate(() => {
-		const counter = window as unknown as { recordWrites: number };
-		counter.recordWrites = 0;
+		const counter = window as unknown as { indexedDBPutCount: number };
+		counter.indexedDBPutCount = 0;
 		const put = IDBObjectStore.prototype.put;
 		IDBObjectStore.prototype.put = function (...args) {
-			counter.recordWrites++;
+			counter.indexedDBPutCount++;
 			return put.apply(this, args);
 		};
 	});
 	return () =>
-		page.evaluate(() => (window as unknown as { recordWrites: number }).recordWrites);
+		page.evaluate(() => (window as unknown as { indexedDBPutCount: number }).indexedDBPutCount);
 }
 
 test.describe('Stroke auto-save', () => {
@@ -103,20 +101,20 @@ test.describe('Stroke auto-save', () => {
 		expect(await page.evaluate(readStoredActiveDocument)).toMatchObject({ paintedPixelCount: 3 });
 	});
 
-	test('pointer moves write nothing until the stroke ends', async ({ editorPage }) => {
+	test('pointer moves make no IndexedDB put calls until the stroke ends', async ({ editorPage }) => {
 		const { canvas, page } = editorPage;
 		await canvas.clickCanvas();
 		await expect
 			.poll(async () => (await page.evaluate(readStoredActiveDocument))?.paintedPixelCount)
 			.toBe(1);
-		const recordWrites = await countRecordWrites(page);
+		const indexedDBPutCount = await countIndexedDBPuts(page);
 		const box = (await canvas.canvasLocator.boundingBox())!;
 		const y = box.y + box.height / 2 + 60;
 
 		await page.mouse.move(box.x + box.width / 2 - 60, y);
 		await page.mouse.down();
 		await page.mouse.move(box.x + box.width / 2 + 60, y, { steps: 40 });
-		expect(await recordWrites()).toBe(0);
+		expect(await indexedDBPutCount()).toBe(0);
 
 		await page.mouse.up();
 		await expect
@@ -165,19 +163,16 @@ test.describe('Stroke auto-save', () => {
 			.toBe(1);
 		const before = await page.evaluate(readStoredActiveDocument);
 		await tools.selectTool('Line');
-		const recordWrites = await countRecordWrites(page);
+		const indexedDBPutCount = await countIndexedDBPuts(page);
 		const box = (await canvas.canvasLocator.boundingBox())!;
 
 		await page.mouse.move(box.x + box.width / 2 - 60, box.y + box.height / 2 + 60);
 		await page.mouse.down();
 		await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 60, { steps: 5 });
-		// The browser takes the pointer away, as an OS gesture or incoming call would.
 		await canvas.canvasLocator.dispatchEvent('pointercancel', { pointerId: 1, pointerType: 'mouse' });
 		await page.mouse.up();
 
-		// The settings part of the workspace still saves after the debounce; once
-		// it has, a document rewrite would have been part of the same save.
-		await expect.poll(recordWrites, { timeout: AUTO_SAVE_DEBOUNCE_MS * 2 }).toBeGreaterThan(0);
+		await expect.poll(indexedDBPutCount, { timeout: AUTO_SAVE_DEBOUNCE_MS * 2 }).toBeGreaterThan(0);
 		expect(await page.evaluate(readStoredActiveDocument)).toEqual(before);
 	});
 });
