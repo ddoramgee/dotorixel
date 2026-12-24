@@ -309,10 +309,11 @@
 		const closeIndex = active.tabIndex;
 		const tab = workspace.tabs[closeIndex];
 		const docId = tab.documentId;
-		modal.close();
-		workspace.closeTab(closeIndex);
-		workspace.references.removeDoc(docId);
-		await session?.deleteDocument(docId);
+		await session?.discardTab(docId, () => {
+			modal.close();
+			workspace.closeTab(closeIndex);
+			workspace.references.removeDoc(docId);
+		});
 	}
 
 	function handleSaveDialogCancel() {

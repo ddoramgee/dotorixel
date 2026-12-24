@@ -132,6 +132,8 @@
 	"save_dialog_name_label": "名前",
 	"save_dialog_save": "保存",
 	"save_dialog_delete": "削除",
+	"save_dialog_delete_failed": "作品を削除できませんでした。もう一度「削除」を押すか、「キャンセル」で編集に戻ってください。",
+	"save_dialog_save_failed": "作品を保存できませんでした。もう一度「保存」を押すか、「キャンセル」で編集に戻ってください。",
 	"save_dialog_cancel": "キャンセル",
 
 	"browser_title": "マイワークス",

@@ -81,3 +81,23 @@ it back. A missing tab, cancellation or rejected deletion cannot acknowledge
 a failed document. The workspace and other failed documents still require
 their own recovery. Chromium covers cancellation and deletion with the real
 quota override. Session tests simulate deletion failure and delayed writes.
+
+### Follow-up — recovery when Delete fails
+
+In isolated Chromium on `e78be2e`, aborting only the document deletion
+transaction closed the dialog and tab, lost the reference window, and left
+no way to cancel or retry. This happened both after a normal auto-save and
+after a stroke hit a one-byte origin quota. In the latter case the warning
+persisted even after space was restored and the remaining work was saved.
+
+The close dialog now waits for the requested operation, blocks duplicate
+actions and shows localized recovery guidance on failure. A successful
+discard closes the tab and removes its references before queued saves read
+the workspace. A rejected discard keeps the tab available for editing and
+saving. Saved Works deletion and the auto-save banner are unchanged.
+
+Chromium tests exercise cancellation, editing, reload, named save, and
+deletion retry. Holding the deletion completion event reproduced an exit
+save rewriting the deleted pixels and reference. The exit save now waits
+for the discard result. Session tests also cover an exit during a rejected
+discard and an outstanding failure on the remaining document.

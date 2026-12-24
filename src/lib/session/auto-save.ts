@@ -28,6 +28,7 @@ export class AutoSave {
 	#runningSave: Promise<void> | null = null;
 	#followUpSave: Promise<void> | null = null;
 	#exitWrites: Promise<void>[] = [];
+	#pendingDiscards = new Set<Promise<void>>();
 
 	constructor(
 		persistence: SessionPersistence,
@@ -97,6 +98,19 @@ export class AutoSave {
 		this.markWorkspaceDirty();
 	}
 
+	/** An open tab stays editable after a failed delete. A save must not recreate it after success. */
+	async discardTab(documentId: string, closeTab: () => void): Promise<void> {
+		const deletion = this.#persistence.deleteDocument(documentId);
+		this.#pendingDiscards.add(deletion);
+		try {
+			await deletion;
+			this.notifyDocumentDeleted(documentId);
+			closeTab();
+		} finally {
+			this.#pendingDiscards.delete(deletion);
+		}
+	}
+
 	notifyDocumentDeleted(documentId: string): void {
 		this.#dirtyDocIds.delete(documentId);
 		for (const documents of this.#inFlightDocuments) documents.delete(documentId);
@@ -162,6 +176,7 @@ export class AutoSave {
 	}
 
 	async #save(): Promise<void> {
+		while (this.#pendingDiscards.size) await Promise.allSettled(this.#pendingDiscards);
 		if (!this.#dirty) return;
 		this.#dirty = false;
 		const dirtyDocIds = new Set(this.#dirtyDocIds);

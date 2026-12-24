@@ -1,11 +1,12 @@
 <script lang="ts">
 	import * as m from '$lib/paraglide/messages';
+	import ValidationAlert from './ValidationAlert.svelte';
 	import { createModal } from '$lib/ui/modal.svelte';
 
 	interface Props {
 		documentName: string;
-		onSave: (name: string) => void;
-		onDelete: () => void;
+		onSave: (name: string) => Promise<void>;
+		onDelete: () => Promise<void>;
 		onCancel: () => void;
 	}
 
@@ -14,7 +15,28 @@
 	// svelte-ignore state_referenced_locally — intentional one-time copy for user editing
 	let name = $state(documentName);
 
-	const modal = createModal({ onClose: () => onCancel() });
+	let isPending = $state(false);
+	let errorMessage = $state('');
+	const modal = createModal({
+		onClose: () => {
+			if (!isPending) onCancel();
+		}
+	});
+
+	async function submit(action: 'save' | 'delete') {
+		if (isPending) return;
+		isPending = true;
+		errorMessage = '';
+		try {
+			if (action === 'delete') await onDelete();
+			else await onSave(name);
+		} catch {
+			errorMessage = action === 'delete' ? m.save_dialog_delete_failed() : m.save_dialog_save_failed();
+			modal.containerEl?.focus();
+		} finally {
+			isPending = false;
+		}
+	}
 
 	function focusAndSelect(node: HTMLInputElement) {
 		node.focus();
@@ -22,8 +44,12 @@
 	}
 
 	function handleKeyDown(event: KeyboardEvent) {
+		if (isPending) {
+			if (event.key === 'Tab' || event.key === 'Enter') event.preventDefault();
+			return;
+		}
 		if (event.key === 'Enter' && (event.target as HTMLElement).tagName !== 'BUTTON') {
-			onSave(name);
+			void submit('save');
 		} else {
 			modal.handleKeyDown(event);
 		}
@@ -44,6 +70,7 @@
 		role="dialog"
 		aria-labelledby="save-dialog-title"
 		aria-modal="true"
+		aria-busy={isPending}
 		tabindex="-1"
 	>
 		<h2 id="save-dialog-title" class="title">{m.save_dialog_title()}</h2>
@@ -54,19 +81,24 @@
 				id="save-dialog-name"
 				type="text"
 				class="name-input"
+				disabled={isPending}
 				bind:value={name}
 				use:focusAndSelect
 			/>
 		</div>
 
+		{#if errorMessage}
+			<ValidationAlert message={errorMessage} />
+		{/if}
+
 		<div class="actions">
-			<button class="btn btn-cancel" onclick={onCancel}>
+			<button class="btn btn-cancel" disabled={isPending} onclick={onCancel}>
 				{m.save_dialog_cancel()}
 			</button>
-			<button class="btn btn-delete" onclick={onDelete}>
+			<button class="btn btn-delete" disabled={isPending} onclick={() => submit('delete')}>
 				{m.save_dialog_delete()}
 			</button>
-			<button class="btn btn-save" onclick={() => onSave(name)}>
+			<button class="btn btn-save" disabled={isPending} onclick={() => submit('save')}>
 				{m.save_dialog_save()}
 			</button>
 		</div>

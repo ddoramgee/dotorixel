@@ -132,6 +132,8 @@
 	"save_dialog_name_label": "Name",
 	"save_dialog_save": "Save",
 	"save_dialog_delete": "Delete",
+	"save_dialog_delete_failed": "Could not delete this work. Try Delete again or choose Cancel to keep editing.",
+	"save_dialog_save_failed": "Could not save this work. Try Save again or choose Cancel to keep editing.",
 	"save_dialog_cancel": "Cancel",
 
 	"browser_title": "My Works",

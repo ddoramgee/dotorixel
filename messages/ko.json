@@ -132,6 +132,8 @@
 	"save_dialog_name_label": "이름",
 	"save_dialog_save": "저장",
 	"save_dialog_delete": "삭제",
+	"save_dialog_delete_failed": "작업을 삭제하지 못했습니다. 삭제를 다시 누르거나 취소를 눌러 편집을 계속하세요.",
+	"save_dialog_save_failed": "작업을 저장하지 못했습니다. 저장을 다시 누르거나 취소를 눌러 편집을 계속하세요.",
 	"save_dialog_cancel": "취소",
 
 	"browser_title": "내 작업",

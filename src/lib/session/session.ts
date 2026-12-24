@@ -37,6 +37,8 @@ export interface SessionHandle {
 	isDocumentSaved(documentId: string): Promise<boolean>;
 	/** Mark a document as saved with a new name. */
 	saveDocumentAs(documentId: string, name: string): Promise<void>;
+	/** Close the tab only after deletion commits and before any queued save takes its snapshot. */
+	discardTab(documentId: string, closeTab: () => void): Promise<void>;
 	/** Remove a document from persistent storage immediately. */
 	deleteDocument(documentId: string): Promise<void>;
 	/** Return all explicitly saved documents, sorted by most recently modified. */
@@ -53,6 +55,7 @@ const NO_OP_SESSION: SessionHandle = {
 	async flush() {},
 	async isDocumentSaved() { return false; },
 	async saveDocumentAs() {},
+	async discardTab(_, closeTab) { closeTab(); },
 	async deleteDocument() {},
 	async getAllSavedDocuments() { return []; },
 	async getSavedDocumentSnapshot() { return null; },
@@ -106,6 +109,7 @@ export async function openSession(
 			flush: (reason) => autoSave.flush(reason),
 			isDocumentSaved: (docId) => persistence.isDocumentSaved(docId),
 			saveDocumentAs: (docId, name) => persistence.saveDocumentAs(docId, name),
+			discardTab: (docId, closeTab) => autoSave.discardTab(docId, closeTab),
 			deleteDocument: async (docId) => {
 				await persistence.deleteDocument(docId);
 				autoSave.notifyDocumentDeleted(docId);
