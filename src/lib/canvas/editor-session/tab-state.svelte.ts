@@ -512,15 +512,15 @@ export class TabState {
 					});
 					break;
 				case 'beginFloatingSelection':
-					this.#recordFloatingPreviewChanged(
+					this.#stopPlaybackAndRecordPreviewIfChanged(
 						this.#floatingSelection.liftFromMarquee(effect.sourceRegion)
 					);
 					break;
 				case 'moveFloatingSelection':
-					this.#recordFloatingPreviewChanged(this.#floatingSelection.moveTo(effect.offset));
+					this.#stopPlaybackAndRecordPreviewIfChanged(this.#floatingSelection.moveTo(effect.offset));
 					break;
 				case 'cancelFloatingSelection':
-					this.#recordFloatingPreviewChanged(this.#floatingSelection.cancel());
+					this.#stopPlaybackAndRecordPreviewIfChanged(this.#floatingSelection.cancel());
 					break;
 				case 'colorPick':
 					if (effect.target === 'foreground') {
@@ -543,8 +543,9 @@ export class TabState {
 		}
 	}
 
-	#recordFloatingPreviewChanged(changed: boolean): void {
+	#stopPlaybackAndRecordPreviewIfChanged(changed: boolean): void {
 		if (changed) {
+			this.#playback.stop();
 			this.#documentChangeJournal.recordPreviewChanged();
 		}
 	}
@@ -713,7 +714,7 @@ export class TabState {
 		this.#playback.stop();
 		if (this.isDrawing) return;
 		if (this.#floatingSelection.isActive) {
-			this.#recordFloatingPreviewChanged(this.#floatingSelection.cancel());
+			this.#stopPlaybackAndRecordPreviewIfChanged(this.#floatingSelection.cancel());
 			return;
 		}
 		this.#documentChangeJournal.undo();
@@ -780,7 +781,7 @@ export class TabState {
 			if (this.isDrawing) {
 				this.drawCancel();
 			} else {
-				this.#recordFloatingPreviewChanged(this.#floatingSelection.cancel());
+				this.#stopPlaybackAndRecordPreviewIfChanged(this.#floatingSelection.cancel());
 			}
 			return;
 		}
@@ -796,7 +797,8 @@ export class TabState {
 	nudgeMarquee = (dx: number, dy: number): void => {
 		if (this.isDrawing) return;
 		if (!this.layerProjection.isActiveLayerEditable) return;
-		this.#recordFloatingPreviewChanged(this.#floatingSelection.nudgeMarquee({ dx, dy }));
+		if (dx === 0 && dy === 0) return;
+		this.#stopPlaybackAndRecordPreviewIfChanged(this.#floatingSelection.nudgeMarquee({ dx, dy }));
 	};
 
 	commitFloatingSelection = (): void => {
@@ -805,7 +807,7 @@ export class TabState {
 
 	duplicateFloatingSelection = (): void => {
 		if (this.isDrawing) return;
-		this.#recordFloatingPreviewChanged(this.#floatingSelection.duplicate());
+		this.#stopPlaybackAndRecordPreviewIfChanged(this.#floatingSelection.duplicate());
 	};
 
 	pasteSelectionClipboard = (clipboard: SelectionClipboardData): void => {
@@ -815,7 +817,7 @@ export class TabState {
 		if (clipboard.pixels.length !== clipboard.width * clipboard.height * 4) return;
 
 		const sourceRegion = this.#pasteDestinationRegion(clipboard.width, clipboard.height);
-		this.#recordFloatingPreviewChanged(
+		this.#stopPlaybackAndRecordPreviewIfChanged(
 			this.#floatingSelection.pasteClipboard(clipboard, sourceRegion)
 		);
 	};

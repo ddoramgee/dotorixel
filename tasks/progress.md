@@ -6,12 +6,8 @@ None.
 
 ## Last Completed
 
-[304 — Web stroke auto-save](../issues/304-web-stroke-autosave.md)
-requests a save at stroke end and batches changes while saving. The first
-exit signal submits pending document edits, including undo and unfinished strokes.
-Auto-save copies pixels only for selected tabs and preserves explicit
-saves and deletions from other editors, including older V7 works. Cleanup checks the latest workspace before
-deleting a closed work. Ordinary edits still use the debounce.
+[305 — Web playback stops on selection nudge and paste](../issues/305-web-playback-selection-edits.md).
+Rejected edits leave playback running.
 
 ## Next Up
 
@@ -39,5 +35,4 @@ deleting a closed work. Ordinary edits still use the debounce.
 - Apple bindings staleness guard — regenerate Swift bindings on binding-surface change; hit again in 285 and 382
 - Apple toggleGrid dirty marking — align with the 292 onion-skin toggle's workspace mark; check the web siblings
 - Web hydration opacity validation — port the Apple `from_layers` opacity guard
-- Web playback edit-guard gaps mirrored from the 288 review — nudge/paste don't stop playback
 - Web shared-state document rewrite — avoid document writes for workspace-only changes

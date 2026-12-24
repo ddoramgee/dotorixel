@@ -196,3 +196,48 @@ test.describe('Selection — Floating Selection', () => {
 		expect(samePixel(await readArt(dst), bgDst)).toBe(true);
 	});
 });
+
+for (const edit of ['nudge', 'paste']) {
+	test(`playback stops for ${edit}`, async ({ editorPage }) => {
+		const { page, canvas, tools, history } = editorPage;
+		await page.locator('[data-add-frame]').click();
+		const geo = await page.evaluate(readArtGeometry);
+		const { artPixelCss: size, artPixelsAcross, artPixelsDown } = normalizeArtGrid(geo);
+		const x = geo.artLeft + (Math.floor(artPixelsAcross / 2) + 0.5) * size;
+		const y = geo.artTop + (Math.floor(artPixelsDown / 2) + 0.5) * size;
+		const scale = geo.cssWidth / geo.canvasWidth;
+		const src = { x: x * scale, y: y * scale };
+		const readSource = () => page.evaluate(readPixelAt, { px: x, py: y });
+		const destination = { px: edit === 'paste' ? x : x + size, py: y };
+		const readDestination = () => page.evaluate(readPixelAt, destination);
+		const sourceBlank = await readSource();
+		const blank = await readDestination();
+		await canvas.canvasLocator.click({ position: src });
+		await expect.poll(readSource).not.toEqual(sourceBlank);
+		const painted = await readSource();
+		await tools.selectTool('Selection');
+		const centered2x2TopLeft = { x: src.x - size * scale, y: src.y - size * scale };
+		await canvas.dragCanvas(centered2x2TopLeft, src);
+		if (edit === 'paste') await page.keyboard.press('ControlOrMeta+x');
+
+		await expect.poll(readDestination).toEqual(blank);
+
+		const play = page.locator('[data-transport-play]');
+		await page.locator('[data-transport-loop]').click();
+		await play.click();
+		await expect(play).toHaveAttribute('aria-label', 'Pause');
+		await page.keyboard.press(edit === 'paste' ? 'ControlOrMeta+v' : 'ArrowRight');
+		const done = page.getByRole('button', { name: 'Done', exact: true });
+		await expect(done).toBeVisible();
+		await expect(play).toHaveAttribute('aria-label', 'Play');
+		await expect.poll(readDestination).toEqual(painted);
+		if (edit === 'nudge') await expect.poll(readSource).toEqual(sourceBlank);
+
+		await done.click();
+		await expect(done).toBeHidden();
+		await expect.poll(readDestination).toEqual(painted);
+		await history.undo();
+		await expect.poll(readDestination).toEqual(blank);
+		if (edit === 'nudge') await expect.poll(readSource).toEqual(painted);
+	});
+}
