@@ -38,8 +38,8 @@ export interface SessionHandle {
 	/** Mark a document as saved with a new name. */
 	saveDocumentAs(documentId: string, name: string): Promise<void>;
 	/**
-	 * With persistence, close the tab after deletion commits and before queued saves
-	 * take their snapshots. NO_OP_SESSION closes the tab immediately.
+	 * With persistence, close the tab after deletion commits and before saves waiting
+	 * on this discard take their snapshots. NO_OP_SESSION closes the tab immediately.
 	 */
 	discardTab(documentId: string, closeTab: () => void): Promise<void>;
 	/** Remove a document from persistent storage immediately. */

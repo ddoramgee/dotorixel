@@ -163,8 +163,7 @@ async function recordToTabSnapshot(
 
 export class SessionPersistence {
 	#storage: SessionStorage;
-	// Only tabs actually opened in this session can be treated as closed.
-	#openIds = new Set<string>();
+	#lastKnownOpenTabIds = new Set<string>();
 
 	constructor(storage: SessionStorage) {
 		this.#storage = storage;
@@ -262,9 +261,9 @@ export class SessionPersistence {
 		};
 
 		if (discardId !== undefined) return this.#storage.deleteDocument(discardId, workspace);
-		const previousIds = this.#openIds;
-		this.#openIds = new Set(tabOrder);
-		await this.#storage.writeSession(workspace, documents, new Date(), previousIds);
+		const cleanupCandidates = this.#lastKnownOpenTabIds;
+		this.#lastKnownOpenTabIds = new Set(tabOrder);
+		await this.#storage.writeSession(workspace, documents, new Date(), cleanupCandidates);
 	}
 
 	async isDocumentSaved(id: string): Promise<boolean> {
@@ -296,7 +295,7 @@ export class SessionPersistence {
 	}
 
 	async restore(): Promise<WorkspaceSnapshot | null> {
-		this.#openIds.clear();
+		this.#lastKnownOpenTabIds.clear();
 		try {
 			const ws = await this.#storage.getWorkspace();
 			if (!ws) return null;
@@ -324,7 +323,7 @@ export class SessionPersistence {
 
 			if (tabs.length === 0) return null;
 			const sharedState = hydrateSharedState(ws.sharedState);
-			this.#openIds = new Set(tabs.map((tab) => tab.id));
+			this.#lastKnownOpenTabIds = new Set(tabs.map((tab) => tab.id));
 			return {
 				tabs,
 				activeTabIndex: Math.min(activeTabIndex, tabs.length - 1),
