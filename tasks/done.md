@@ -6,6 +6,7 @@ Use the owning track section for new entries. Put the full issue ID in `#`, incl
 
 | # | Task | Date |
 |---|------|------|
+| WEB-004 | [WEB-003 follow-up — Separate name history from snapshot selection](../issues/WEB-004-name-refactor.md) | 2026-12-27 |
 | SHARED-001 | [WEB-003 — Advance the document counter past assigned numbers](../issues/SHARED-001-layer-number.md) | 2026-12-27 |
 | WEB-003 | [Bug fix — Localize automatic names across web sessions](../issues/WEB-003-auto-names.md) | 2026-12-27 |
 | WEB-002 | [1.1 — Map single-artwork preservation and acceptance examples](../issues/WEB-002-artwork-preservation.md) | 2026-12-27 |
@@ -15,6 +16,7 @@ Use the owning track section for new entries. Put the full issue ID in `#`, incl
 
 | # | Task | Date |
 |---|------|------|
+| APPLE-002 | [APPLE-001 follow-up — Clarify automatic layer history and explicit title edits](../issues/APPLE-002-automatic-name-refactor.md) | 2026-12-27 |
 | APPLE-001 | [Bug fix — Localize automatic Apple artwork and layer names](../issues/APPLE-001-automatic-names.md) | 2026-12-27 |
 
 ## Earlier completions

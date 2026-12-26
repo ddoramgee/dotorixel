@@ -388,7 +388,7 @@ final class Workspace {
     /// by reference, and closures bridging the workspace-scoped transient
     /// input state into the tab's stroke lifecycle.
     private func createTab(width: UInt32, height: UInt32) -> TabState {
-        let number = AutomaticName.availableNumber(
+        let number = AutomaticName.firstAvailableNumberAcrossLocales(
             startingAt: 1, avoiding: Set(tabs.map(\.name)), for: AutomaticName.title
         )
         return TabState(

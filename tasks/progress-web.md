@@ -12,9 +12,9 @@ None.
 
 ## Last Completed
 
-[WEB-003 — Automatic names](../issues/WEB-003-auto-names.md) on web/auto-names.
-Verified locale changes, literal names and numbering after deletion and restore
-with [SHARED-001](../issues/SHARED-001-layer-number.md). File exchange remains unverified.
+[WEB-004 — Automatic name history](../issues/WEB-004-name-refactor.md) on web/name-refactor.
+Verified automatic names across history, reference replacement and restore.
+File exchange remains unverified.
 
 ## Next Up
 

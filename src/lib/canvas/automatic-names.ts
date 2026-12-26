@@ -21,8 +21,11 @@ export function layerName(name: string, automatic?: AutomaticLayerName) {
 		: m.layer_default_name({ n: automatic.number });
 }
 
-// Avoid collisions in any display language without classifying existing strings.
-export function availableNumber(kind: 'document' | 'pixel', start: number, names: string[]) {
+export function firstAvailableNumberAcrossLocales(
+	kind: 'document' | 'pixel',
+	start: number,
+	names: string[]
+) {
 	const used = new Set(names);
 	const format = kind === 'document' ? m.document_default_name : m.layer_default_name;
 	let n = start;

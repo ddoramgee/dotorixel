@@ -24,9 +24,7 @@ final class EditLifecycle {
             placementInteraction.cancel()
         }
     }
-    // History restores the same IDs. Keep names for removed layers while
-    // undo or redo may bring them back, and persist only the live stack.
-    private var automaticNames: [String: AutomaticName] = [:]
+    private var automaticNamesIncludingHistory: [String: AutomaticName] = [:]
     private let documentHistory = AppleDocumentHistory.defaultHistory()
     private let shared: SharedState
     private let isConstrainHeldProvider: () -> Bool
@@ -75,7 +73,7 @@ final class EditLifecycle {
             consumePendingToolRestore: consumePendingToolRestore,
             frameScheduler: frameScheduler, effects: effects, reportFailure: reportFailure
         )
-        automaticNames = snapshot.automaticNames
+        automaticNamesIncludingHistory = snapshot.automaticNames
     }
 
     /// Creates fresh content inside its owner without a capture/restore round trip.
@@ -99,7 +97,7 @@ final class EditLifecycle {
             frameScheduler: frameScheduler, effects: effects,
             reportFailure: { assertionFailure($0) }
         )
-        automaticNames[document.activeLayerId()] = .pixel(1)
+        automaticNamesIncludingHistory[document.activeLayerId()] = .pixel(1)
     }
 
     // Only this owner may pass a newly created binding directly. External
@@ -133,13 +131,19 @@ final class EditLifecycle {
     /// Captures preservation pixels without committing a live Floating Selection.
     func documentSnapshot() -> DocumentSnapshot {
         var snapshot = DocumentSnapshot.capture(document, floatingSelection: floatingSelection)
+        snapshot.automaticNames = automaticNamesForLiveLayers(in: snapshot)
+        return snapshot
+    }
+
+    private func automaticNamesForLiveLayers(in snapshot: DocumentSnapshot) -> [String: AutomaticName] {
+        var names: [String: AutomaticName] = [:]
         for layer in snapshot.layers {
-            snapshot.automaticNames[layer.id] = automaticNames[layer.id]
+            names[layer.id] = automaticNamesIncludingHistory[layer.id]
         }
         if let reference = snapshot.reference {
-            snapshot.automaticNames[reference.id] = automaticNames[reference.id]
+            names[reference.id] = automaticNamesIncludingHistory[reference.id]
         }
-        return snapshot
+        return names
     }
 
     var hasUndoableEdit: Bool {
@@ -683,7 +687,7 @@ final class EditLifecycle {
     func layersInPanelOrder(in locale: Locale) -> [AppleLayerMetadata] {
         layersInPanelOrder.map { layer in
             var row = layer
-            row.name = automaticNames[layer.id]?.display(in: locale) ?? layer.name
+            row.name = automaticNamesIncludingHistory[layer.id]?.display(in: locale) ?? layer.name
             return row
         }
     }
@@ -697,7 +701,7 @@ final class EditLifecycle {
     /// stroke's pending Edit Baseline (iPad multitouch).
     func addLayer() {
         guard !isDrawing else { return }
-        let number = AutomaticName.availableNumber(
+        let number = AutomaticName.firstAvailableNumberAcrossLocales(
             startingAt: Int(document.nextLayerNumber()),
             avoiding: Set(document.layers().map(\.name)), for: AutomaticName.pixel
         )
@@ -707,7 +711,7 @@ final class EditLifecycle {
                 try document.addLayerWithNumber(
                     newId: UUID().uuidString, name: "Layer \(number)", assigned: assigned
                 )
-                automaticNames[document.activeLayerId()] = .pixel(number)
+                automaticNamesIncludingHistory[document.activeLayerId()] = .pixel(number)
                 return true
             } catch {
                 reportFailure("Could not add pixel layer \(number): \(error)")
@@ -753,7 +757,7 @@ final class EditLifecycle {
         }
         if changed {
             if source.name.isEmpty {
-                automaticNames[document.activeLayerId()] = .reference
+                automaticNamesIncludingHistory[document.activeLayerId()] = .reference
             }
             // A replacement resets the placement to fit the canvas — a
             // footprint that extended Navigation Bounds is gone, so the pan

@@ -1,5 +1,17 @@
 import Foundation
 
+enum TitleEdit {
+    case keepExisting
+    case literal(String)
+
+    func text(existing: String) -> String {
+        switch self {
+        case .keepExisting: existing
+        case .literal(let text): text
+        }
+    }
+}
+
 /// Coordinates the explicit keep/discard layer on top of session
 /// persistence (web parity: the close-tab and saved-work handlers in
 /// `+page.svelte`): the close-tab save dialog and the saved-work browser.
@@ -98,17 +110,17 @@ final class SaveFlow {
 
     /// The dialog's keep branch (web parity: `handleSaveDialogSave`): the
     /// flush writes the document's latest content, the explicit save marks
-    /// it kept under `name`, and the tab closes. The close is gated on the
+    /// it kept with `titleEdit`, and the tab closes. The close is gated on the
     /// save having stuck — closing anyway would hand the document to the
     /// closed-tab cleanup, deleting work the user chose to keep. On failure
     /// the dialog dismisses and the tab stays open.
-    func confirmSave(name: String?) async {
+    func confirmSave(titleEdit: TitleEdit) async {
         guard let pending = takePendingSave() else { return }
         // The flush must stick before the keep: `saveDocumentAs` on a stale
         // record would mark content saved that is missing the latest edits.
         guard await flush() else { return }
         if let persistence {
-            try? await persistence.saveDocumentAs(id: pending.documentId, name: name)
+            try? await persistence.saveDocumentAs(id: pending.documentId, titleEdit: titleEdit)
             guard await persistence.isDocumentSaved(id: pending.documentId) else { return }
         }
         if let index = tabIndex(of: pending.documentId) {

@@ -1,5 +1,5 @@
 import {
-	availableNumber,
+	firstAvailableNumberAcrossLocales,
 	layerName,
 	type AutomaticNames,
 	type AutomaticLayerName
@@ -46,7 +46,7 @@ import { createToolRunner, type ToolRunner, type EditorEffects } from '../tool-r
 import { isPixelMutationTool } from '../tool-registry';
 import { exportAsPng } from '../export';
 import type { PointerType } from '../canvas-interaction.svelte';
-import type { ReferenceLayerSnapshot, TabSnapshot } from '../workspace-snapshot';
+import type { LayerSnapshot, ReferenceLayerSnapshot, TabSnapshot } from '../workspace-snapshot';
 import {
 	DocumentLayerProjection,
 	type DocumentLayerProjectionRead
@@ -316,10 +316,9 @@ export class TabState {
 	#documentChangeJournal: DocumentChangeJournal;
 	#referenceLayerBlobs: Map<string, Blob>;
 	readonly #untitledNumber?: number;
-	// Keep removed IDs for undo. Only live layers go into the persisted snapshot.
-	readonly #automaticLayerNames: Map<string, AutomaticLayerName>;
+	readonly #automaticLayerNameHistory: Map<string, AutomaticLayerName>;
 	#documentLayerProjection = new DocumentLayerProjection((record) =>
-		layerName(record.name, this.#automaticLayerNames.get(record.id))
+		layerName(record.name, this.#automaticLayerNameHistory.get(record.id))
 	);
 	#layerProjectionCache?: {
 		readonly document: Document;
@@ -386,7 +385,7 @@ export class TabState {
 		this.documentId = deps.documentId;
 		this.name = deps.name;
 		this.#untitledNumber = deps.untitledNumber;
-		this.#automaticLayerNames = new Map(Object.entries(deps.automaticLayerNames ?? {}));
+		this.#automaticLayerNameHistory = new Map(Object.entries(deps.automaticLayerNames ?? {}));
 		this.#referenceLayerBlobs = new Map(deps.referenceLayerBlobs ?? []);
 
 		if (deps.document) {
@@ -395,7 +394,7 @@ export class TabState {
 			const cw = deps.canvasWidth ?? DEFAULT_CANVAS_DIMENSION;
 			const ch = deps.canvasHeight ?? DEFAULT_CANVAS_DIMENSION;
 			this.document = singleLayerDocument(cw, ch, new Uint8Array(cw * ch * 4));
-			this.#automaticLayerNames.set(this.document.active_layer_id(), { kind: 'pixel', number: 1 });
+			this.#automaticLayerNameHistory.set(this.document.active_layer_id(), { kind: 'pixel', number: 1 });
 		}
 		this.canvasWidth = this.document.width;
 		this.canvasHeight = this.document.height;
@@ -866,7 +865,7 @@ export class TabState {
 			this.#mutate({ type: 'add-pixel-layer', name });
 			return;
 		}
-		const number = availableNumber(
+		const number = firstAvailableNumberAcrossLocales(
 			'pixel',
 			this.document.next_layer_number(),
 			this.layerProjection.layersInStackOrder.map((layer) => layer.name)
@@ -877,7 +876,7 @@ export class TabState {
 			name: layerName('', automatic),
 			assignedNumber: number
 		});
-		if (result.changed && result.layerId) this.#automaticLayerNames.set(result.layerId, automatic);
+		if (result.changed && result.layerId) this.#automaticLayerNameHistory.set(result.layerId, automatic);
 	};
 
 	/**
@@ -894,7 +893,7 @@ export class TabState {
 		if (!result.changed || !result.layerId) {
 			throw new Error('Reference Layer change did not produce a layer id');
 		}
-		if (automatic) this.#automaticLayerNames.set(result.layerId, automatic);
+		if (automatic) this.#automaticLayerNameHistory.set(result.layerId, automatic);
 		return result.layerId;
 	};
 
@@ -1203,6 +1202,15 @@ export class TabState {
 		}
 	};
 
+	#automaticNamesForLiveLayers(layers: readonly LayerSnapshot[]): Record<string, AutomaticLayerName> {
+		const entries: [string, AutomaticLayerName][] = [];
+		for (const { id } of layers) {
+			const automatic = this.#automaticLayerNameHistory.get(id);
+			if (automatic) entries.push([id, automatic]);
+		}
+		return Object.fromEntries(entries);
+	}
+
 	toSnapshot = (): TabSnapshot => {
 		const doc = this.document;
 		const activeFrameId = doc.active_frame_id();
@@ -1261,10 +1269,7 @@ export class TabState {
 			id: this.documentId,
 			name: this.name,
 			untitledNumber: this.#untitledNumber,
-			automaticLayerNames: Object.fromEntries(layers.flatMap(({ id }) => {
-				const automatic = this.#automaticLayerNames.get(id);
-				return automatic ? [[id, automatic]] : [];
-			})),
+			automaticLayerNames: this.#automaticNamesForLiveLayers(layers),
 			width: doc.width,
 			height: doc.height,
 			marquee,

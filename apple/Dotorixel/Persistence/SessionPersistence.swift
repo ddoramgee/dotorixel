@@ -95,14 +95,13 @@ actor SessionPersistence {
         (try? fetchDocument(id: id))?.saved ?? false
     }
 
-    /// A nil name keeps the title and its provenance. Any input is literal.
-    /// Marks the stored document saved under `name` (web parity:
+    /// Marks the stored document saved with `titleEdit` (web parity:
     /// `saveDocumentAs`) — the explicit keep that exempts it from the
     /// closed-tab cleanup in `save`. No-op when no record exists.
-    func saveDocumentAs(id: String, name: String?) throws {
+    func saveDocumentAs(id: String, titleEdit: TitleEdit) throws {
         guard let record = try fetchDocument(id: id) else { return }
         record.saved = true
-        if let name {
+        if case let .literal(name) = titleEdit {
             record.name = name
             record.automaticTitleNumber = nil
         }
