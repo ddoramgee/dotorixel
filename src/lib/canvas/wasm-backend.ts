@@ -417,8 +417,7 @@ function pixelsForFrame(
 	return celPixelsForFrame(layer, frameId ?? layer.cels[0].frameId);
 }
 
-/** Append the remaining frames after the first frame seeded by the builder. */
-function hydrateFrames(
+function hydrateRemainingFrames(
 	document: Document,
 	source: DocumentLayerSource,
 	frames: readonly FrameRecord[]
@@ -488,7 +487,7 @@ export function documentFromLayerSource(source: DocumentLayerSource): Document {
 	);
 	// More than one frame → rebuild the frame axis and fill the added Cels.
 	if (source.frames && source.frames.length > 1) {
-		hydrateFrames(document, source, source.frames);
+		hydrateRemainingFrames(document, source, source.frames);
 	}
 	for (const frame of source.frames ?? []) {
 		document.set_frame_duration(frame.id, frame.durationMs);

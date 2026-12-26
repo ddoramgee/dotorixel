@@ -75,3 +75,9 @@ and restoration after a real V6 connection closes. A separate production
 run with an isolated persistent profile confirmed identical records after
 the debounce interval and a full browser restart. The original ABC/BAC
 matrix passed again for existing and new drawings.
+
+The recovery test now advances Playwright's clock through the full browser
+timeout range before reading both stores. In an isolated copy, a deliberately
+scheduled 90-second workspace save dropped the damaged tab. The old 3.2-second
+wait missed it. The new check caught it in all three runs and passed three
+times on the unchanged recovery path.

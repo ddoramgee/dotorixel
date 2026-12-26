@@ -300,11 +300,15 @@ export class SessionPersistence {
 
 	async restore(): Promise<WorkspaceSnapshot | null> {
 		this.#lastKnownOpenTabIds.clear();
-		// A failed read must not become a new workspace that overwrites the old
-		// tab order on the next save. Missing records can be concurrent deletions.
 		const ws = await this.#storage.getWorkspace();
 		if (!ws) return null;
 
+		const snapshot = await this.#restoreTabsSkippingOnlyMissingRecords(ws);
+		if (snapshot) this.#lastKnownOpenTabIds = new Set(snapshot.tabs.map(tab => tab.id));
+		return snapshot;
+	}
+
+	async #restoreTabsSkippingOnlyMissingRecords(ws: WorkspaceRecord): Promise<WorkspaceSnapshot | null> {
 		const tabs: TabSnapshot[] = [];
 		const references: Record<string, ReferenceImage[]> = {};
 		const displayStates: Record<string, ReferenceWindowState[]> = {};
@@ -324,7 +328,6 @@ export class SessionPersistence {
 
 		if (tabs.length === 0) return null;
 		const sharedState = hydrateSharedState(ws.sharedState);
-		this.#lastKnownOpenTabIds = new Set(tabs.map((tab) => tab.id));
 		return {
 			tabs,
 			activeTabIndex: Math.min(activeTabIndex, tabs.length - 1),

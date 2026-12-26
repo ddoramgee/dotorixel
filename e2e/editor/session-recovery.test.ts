@@ -87,6 +87,7 @@ async function readRecords() {
 }
 
 test('a broken reference permits read-only export without replacing either draft or its references', async ({ page }) => {
+	await page.clock.install();
 	await seedDrawings(page, 'broken-reference');
 	const before = await page.evaluate(readRecords);
 	await page.goto('/editor');
@@ -107,7 +108,8 @@ test('a broken reference permits read-only export without replacing either draft
 		return [...ctx.getImageData(0, 0, 1, 1).data];
 	}, [...bytes])).toEqual([255, 138, 101, 255]);
 	await page.keyboard.press('g');
-	await page.waitForTimeout(3200); // let a mistakenly armed workspace debounce fire
+	const maxBrowserTimeoutMs = 2 ** 31 - 1;
+	await page.clock.fastForward(maxBrowserTimeoutMs);
 	expect(await page.evaluate(readRecords)).toEqual(before);
 	await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Retry opening' }).click()]);
 	await expect(healthy).toBeVisible();
