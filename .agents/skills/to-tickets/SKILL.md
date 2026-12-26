@@ -7,13 +7,13 @@ description: Break a plan, spec, or PRD into independently-grabbable tickets on 
 
 Break a plan into independently-grabbable **tickets** — tracer-bullet vertical slices, each declaring the tickets that **block** it. This project publishes each ticket as an issue file under `issues/`, so "ticket" and "issue" mean the same thing here.
 
-Resolve the owning queue via `tasks/progress.md`. Use `docs/agents/issue-tracker.md` for track-specific numbering and `docs/agents/triage-labels.md` for status. Keep plan IDs and link cross-track dependencies without assigning the same work twice.
+Resolve the owning queue via `tasks/progress.md`. Use `docs/agents/issue-tracker.md` for scope prefixes, shared reservations and full issue IDs and `docs/agents/triage-labels.md` for status. Keep plan IDs and link cross-track dependencies without assigning the same work twice.
 
 ## Process
 
 ### 1. Gather context
 
-Work from whatever is already in the conversation context. If the user passes an issue reference (issue number, URL, or path) as an argument, fetch it from the issue tracker and read its full body and comments.
+Work from whatever is already in the conversation context. If the user passes an issue reference (full issue ID, URL, or path) as an argument, fetch it from the issue tracker and read its full body and comments.
 
 ### 2. Explore the codebase (optional)
 
@@ -63,7 +63,7 @@ Iterate until the user approves the breakdown.
 
 For each approved slice, publish a new issue to the issue tracker. Use the issue body template below. These issues are considered ready for AFK agents, so publish them with the correct triage label unless instructed otherwise.
 
-Publish issues in dependency order (blockers first) so you can reference real issue identifiers in the "Blocked by" field. Work the **frontier**: any issue whose blockers are all published. For a purely linear chain that means top to bottom.
+Choose each child’s prefix by scope independently of its parent. Use full IDs for parent and blocker references. Publish issues in dependency order (blockers first) so you can reference real issue identifiers in the "Blocked by" field. Work the **frontier**: any issue whose blockers are all published. For a purely linear chain that means top to bottom.
 
 <issue-template>
 ## Parent

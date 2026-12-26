@@ -5,7 +5,7 @@ description: Turn the current conversation into a spec and publish it to the pro
 
 This skill takes the current conversation context and codebase understanding and produces a spec. **This project calls that document a PRD** — the owning track queue marks it with a `[PRD]` link and sub-issues reference it as their `parent`. Use "PRD" in everything you write; "spec" is only the skill's name. Do NOT interview the user — just synthesize what you already know.
 
-Resolve the owning queue via `tasks/progress.md`. Use `docs/agents/issue-tracker.md` for track-specific numbering and `docs/agents/triage-labels.md` for status. Keep plan IDs and link cross-track dependencies without assigning the same work twice.
+Resolve the owning queue via `tasks/progress.md`. Use `docs/agents/issue-tracker.md` for scope prefixes, shared reservations and full issue IDs and `docs/agents/triage-labels.md` for status. Keep plan IDs and link cross-track dependencies without assigning the same work twice.
 
 ## Process
 

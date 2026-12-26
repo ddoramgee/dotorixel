@@ -105,7 +105,7 @@ Notify the user and suggest `/task-done`. Update the owning issue, shared comple
 - **subject**: lowercase, no period, imperative mood
 - **body**: only when additional context is needed
 - scope: introduce when the project grows enough to need it
-- **PR title**: follows the same Conventional Commits format — squash merge makes it the final commit message on `main`. Do not include issue numbers (`(#NNN)`) in the title; GitHub appends the PR number automatically on squash, and the issue link belongs in the PR description.
+- **PR title**: follows the same Conventional Commits format — squash merge makes it the final commit message on `main`. Do not include issue IDs in the title; GitHub appends the PR number automatically on squash, and the issue link belongs in the PR description.
 - **PR readiness**: create PRs as ready for review by default. Create a Draft PR only when the user explicitly requests Draft status.
 
 ### GitHub Authentication Diagnostics
@@ -172,7 +172,7 @@ When deciding whether to implement logic in the Rust core (shared via WASM + Uni
 
 ### Issue tracker
 
-Issues live as local markdown files at `issues/NNN-slug.md`, and track selection starts at `tasks/progress.md`. See `docs/agents/issue-tracker.md`.
+Issues live as local markdown files at `issues/<ID>-<slug>.md` (new IDs use `WEB-`, `APPLE-` or `SHARED-`), and track selection starts at `tasks/progress.md`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

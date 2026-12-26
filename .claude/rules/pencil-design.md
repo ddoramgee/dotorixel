@@ -15,7 +15,7 @@ patterns, legacy policy, and the full tool-gotcha list). The essentials:
   (FOUNDATIONS, EDITOR — CORE, EDITOR — ANIMATION/TIMELINE, LANDING, FEATURE SPECS);
   superseded work + the old `[Ref]` series live in the **LEGACY band (y ≥ 18000)**.
   A `00 — CANVAS GUIDE` frame at the origin mirrors the map. New finalized specs go
-  in FEATURE SPECS, named `NNN — <Feature> Design Spec` (NNN = issue number).
+  in FEATURE SPECS, named `<ID> — <Feature> Design Spec` (full issue ID, e.g. `WEB-001`).
 - **Reuse canonical pieces.** Tokens are the `$--*` palette (`get_variables`;
   mirror of `--ds-*`) — no new tokens without approval. Copy the canonical mobile
   chrome (`mStatusBar` / `mAppBar` / `Tab Bar`) from an `Editor — Mobile *` frame

@@ -54,8 +54,8 @@ The initial 303 display settings mockup (`mDddq`) is in LEGACY at
 
 ## Naming conventions
 
-- `NNN — <Feature> Design Spec` — a **finalized** feature spec sheet. `NNN` is the
-  issue number (`issues/NNN-*.md`), so the spec ↔ issue link is the prefix.
+- `<ID> — <Feature> Design Spec` — a **finalized** feature spec sheet. Use the full
+  issue ID (e.g. `WEB-001`). Keep existing numeric sheet names.
 - `Editor — <Breakpoint> [variant]` — the **canonical current-app** editor screens.
   These are the source of truth for chrome (top bar, tab bar, etc.).
 - `[Ref] DOTORIXEL — …` — **legacy** reference mockups (superseded by the
@@ -84,7 +84,7 @@ The initial 303 display settings mockup (`mDddq`) is in LEGACY at
 - Move legacy frames to the **LEGACY band (y ≥ 18000)**; **don't delete** them
   (keep for history).
 - When adding a new finalized spec, place it in the **FEATURE SPECS** band
-  (append to the right), name it `NNN — <Feature> Design Spec`, and update this
+  (append to the right), name it `<ID> — <Feature> Design Spec`, and update this
   guide + the `00 — CANVAS GUIDE` frame.
 
 ## Pencil tool gotchas (learned the hard way)

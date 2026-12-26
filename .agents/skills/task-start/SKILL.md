@@ -11,7 +11,7 @@ Follow these steps in order when starting a task.
 
 ## Steps
 
-1. Read `tasks/progress.md`. Resolve the explicit assignment or track branch before selecting an item. Ask if ambiguous, even when one queue has only one option. Web uses `tasks/progress-web.md` and `tasks/todo.md`. Apple uses `tasks/progress-apple.md` and `tasks/todo-apple.md`. Check paused items, dependencies, branch and worktree ownership. During parallel work isolate the assigned checkout before any edits, including PRDs. Use `docs/agents/issue-tracker.md` for every allocation.
+1. Read `tasks/progress.md`. Resolve the explicit assignment or track branch before selecting an item. Ask if ambiguous, even when one queue has only one option. Web uses `tasks/progress-web.md` and `tasks/todo.md`. Apple uses `tasks/progress-apple.md` and `tasks/todo-apple.md`. Check paused items, dependencies, branch and worktree ownership. During parallel work isolate the assigned checkout before any edits, including PRDs. Use `docs/agents/issue-tracker.md` for allocation and lookup. Keep the full issue ID. For shared issues, resolve the owner from `track`.
    - Apply selection only to ready items and sub-issues in this track. An explicit user choice from the track queue can override Next Up. Preserve interrupted work and its resume condition. For manual work such as 255, coordinate the human check and record actual evidence. Do not send it to TDD.
    - For investigation-only work such as Web 1.1, record the issue and plan ID, perform only the requested comparison and document the result. Skip implementation paths. For every path retain the ID, branch and next action in the selected progress file.
 
@@ -22,8 +22,8 @@ Follow these steps in order when starting a task.
 3. **Select task from "Next Up"**:
    - Before presenting options, look up each candidate in the selected queue and determine its state using the Step 4 classification. Annotate each option's description with that state so the user can see what selecting it leads to:
      - Investigation or manual check → describe the evidence required instead of classifying as implementation
-     - Links to an issue file → `issue: NNN-slug.md (ready to implement)`
-     - Item or its parent has a `[PRD]`/`[RFC]` link but no sub-issues → `PRD: NNN-slug.md — needs sub-issues (/to-tickets)`
+     - Links to an issue file → `issue: <ID>-<slug>.md (ready to implement)`
+     - Item or its parent has a `[PRD]`/`[RFC]` link but no sub-issues → `PRD: <ID>-<slug>.md — needs sub-issues (/to-tickets)`
      - Plain text, no links → `no issue yet — starts at /to-spec`
      - Design task → `design (.pen) — starts at /ui-design`
    - 2 or more items → ask the user to choose, using a question tool when available.

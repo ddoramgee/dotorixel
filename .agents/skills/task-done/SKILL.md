@@ -15,7 +15,7 @@ Read `tasks/progress.md` and identify the owning issue and track from the assign
 
 ### 1. Update the issue file
 
-Find the issue file for the current task in `issues/`.
+Resolve the full ID via `docs/agents/issue-tracker.md`. For shared work, verify the owning `track` before updating records.
 
 **a) Set status to done**: Update the frontmatter `status: open` → `status: done`.
 
@@ -37,14 +37,14 @@ Find the issue file for the current task in `issues/`.
 
 - "Results" is required. "Key Decisions" and "Notes" are only included when applicable.
 
-**c) Check parent PRD completion**: If the issue has a `parent` field in its frontmatter, check whether all sibling sub-issues (other issue files with the same `parent`) now have `status: done`. If so, update the parent PRD issue file's `status` to `done` as well.
+**c) Check parent PRD completion**: If the issue has a `parent` field in its frontmatter, check whether all sibling sub-issues (other issue files with the same `parent`) now have `status: done`. Only the parent owner closes it after all children and required acceptance checks are verified. If another track owns it, provide the completion evidence to that owner.
 
 ### 2. Update done.md
 
-Add a row immediately under the Web or Apple table header in `tasks/done.md` for the owning track. Preserve the other table and earlier completions. Include the plan ID and link to the issue file. Use the issue file number as the `#` column:
+Add a row immediately under the Web or Apple table header in `tasks/done.md` for the owning track. Preserve the other table and earlier completions. Include the plan ID and link to the issue file. Use the full issue ID as the `#` column:
 
 ```text
-| NNN | [Plan ID — Task Title](../issues/NNN-slug.md) | YYYY-MM-DD |
+| SHARED-001 | [Plan ID — Task Title](../issues/SHARED-001-project-format.md) | YYYY-MM-DD |
 ```
 
 ### 3. Update todo.md
@@ -59,7 +59,7 @@ Update only the selected progress file. Keep its links and any unrelated paused 
 - Last Completed: replace with the issue link and a short verified outcome.
 - Paused or blocked: save incomplete IDs, missing evidence, branch and resume conditions. Recheck dependencies after integration.
 - Next Up: list the next ready item with its plan ID. Prefer ready children of the current PRD. Web follows the first ready ordered step and revisits delayed exchange checks when available. Apple follows the selection rules in its plan, including native priorities and device availability. If no item is ready, explain the blocker outside Next Up and ask for direction. Never refill from the other queue.
-- Check shared log entries, issue numbers and platform notes against the integration base. Preserve concurrent entries and recheck both tracks after merge.
+- Check shared log entries, full issue IDs and platform notes against the integration base. Preserve concurrent entries and recheck both tracks after merge.
 
 ### 5. Update platform-status.md
 

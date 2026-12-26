@@ -19,7 +19,7 @@ Invoke the `/grill-me` skill to interview the user about the design direction. R
 
 Create a markdown file in the `issues/` directory:
 
-- Follow the owning track allocation in `docs/agents/issue-tracker.md`. Coordinate exclusive access to the shared Pencil source before editing.
+- Follow the scope and owner rules in `docs/agents/issue-tracker.md`. Coordinate exclusive access to the shared Pencil source before editing.
 - Use the design issue template below.
 - Link the issue file in the owning track queue entry listed in `tasks/progress.md`.
 

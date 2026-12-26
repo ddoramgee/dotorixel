@@ -1,6 +1,6 @@
 # Done
 
-Use the owning track section for new entries. Retain the plan ID in the task label.
+Use the owning track section for new entries. Put the full issue ID in `#`, including the prefix for new issues. Record shared work once under its owner. Retain the plan ID in the task label.
 
 ## Web
 
