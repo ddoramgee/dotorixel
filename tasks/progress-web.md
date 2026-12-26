@@ -12,9 +12,9 @@ None.
 
 ## Last Completed
 
-[WEB-001 — Restore reordered frames and protect drawings on session failure](../issues/WEB-001-restore-frame-identity.md).
-Reordered frames retain IDs and cels. Failed restores offer read-only export. Blocked upgrades resume when the other window closes.
+[WEB-002 — 1.1 Single-artwork preservation](../issues/WEB-002-artwork-preservation.md).
+Compared Web and Apple storage and documented 씨앗 and 깜박임. File exchange remains unverified.
 
 ## Next Up
 
-- 1.1 — Map what a still and a layered animation must preserve across web and Apple
+- 1.2 — Round-trip both examples through a JSON candidate and compare fidelity, size and restore cost before choosing representation and core ownership

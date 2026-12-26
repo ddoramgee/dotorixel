@@ -8,9 +8,6 @@ Preserve standalone drawing, saving and editing. Existing storage may be redesig
 
 ### 1. Portable artwork files (Milestone 4)
 
-For 1.1, compare document, workspace and reference data. Document loss risks and two acceptance examples. Leave encoding and implementation to later steps.
-
-- 1.1 — Map what a still and a layered animation must preserve across web and Apple
 - 1.2 — Round-trip both examples through a JSON candidate and compare fidelity, size and restore cost before choosing representation and core ownership
 - 1.3 — Reject invalid dimensions, opacity, frame references and unsupported versions before applying data
 - 1.4 — Export one editable artwork without changing auto-save state on failure or cancellation
