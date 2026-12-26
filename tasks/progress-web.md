@@ -4,7 +4,7 @@
 
 ## Currently Working On
 
-None.
+[WEB-003](../issues/WEB-003-auto-names.md) on web/auto-names. Pass assigned numbers to [SHARED-001](../issues/SHARED-001-layer-number.md) and verify restore.
 
 ## Paused or blocked
 
