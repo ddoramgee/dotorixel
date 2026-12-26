@@ -697,26 +697,17 @@ final class EditLifecycle {
     /// stroke's pending Edit Baseline (iPad multitouch).
     func addLayer() {
         guard !isDrawing else { return }
-        let next = document.nextLayerNumber()
         let number = AutomaticName.availableNumber(
-            startingAt: Int(next), avoiding: Set(document.layers().map(\.name)), for: AutomaticName.pixel
+            startingAt: Int(document.nextLayerNumber()),
+            avoiding: Set(document.layers().map(\.name)), for: AutomaticName.pixel
         )
         guard let assigned = UInt32(exactly: number), assigned < UInt32.max else { return }
         let changed = performEdit {
             do {
-                let target: AppleDocument
-                if assigned == next {
-                    target = document
-                } else {
-                    // The binding increments by one. Rebase only on collision,
-                    // inside the same history entry as the new layer.
-                    var snapshot = DocumentSnapshot.capture(document)
-                    snapshot.nextLayerNumber = assigned
-                    target = try snapshot.makeDocument(timelinePanelCollapsed: document.isTimelinePanelCollapsed())
-                }
-                try target.addLayer(newId: UUID().uuidString, name: "Layer \(number)")
-                if target !== document { document = target }
-                automaticNames[target.activeLayerId()] = .pixel(number)
+                try document.addLayerWithNumber(
+                    newId: UUID().uuidString, name: "Layer \(number)", assigned: assigned
+                )
+                automaticNames[document.activeLayerId()] = .pixel(number)
                 return true
             } catch {
                 reportFailure("Could not add pixel layer \(number): \(error)")

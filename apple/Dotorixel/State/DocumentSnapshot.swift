@@ -14,7 +14,7 @@ struct DocumentSnapshot {
     let activeFrameId: String?
     let reference: AppleReferenceLayerSnapshot?
     let activeLayerId: String
-    var nextLayerNumber: UInt32
+    let nextLayerNumber: UInt32
     let marquee: AppleMarqueeRegion?
     var automaticNames: [String: AutomaticName] = [:]
 

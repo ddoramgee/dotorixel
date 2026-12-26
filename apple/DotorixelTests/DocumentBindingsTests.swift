@@ -223,6 +223,42 @@ struct DocumentBindingsTests {
         #expect(!history.canRedo())
     }
 
+    @Test("numbered adds reject invalid IDs and numbers without touching pixels, reference or counter")
+    func numberedLayerValidation() throws {
+        let doc = makeSingleLayerDocument(width: 2, height: 2)
+        let pixelId = doc.activeLayerId()
+        try doc.setPixel(x: 1, y: 1, color: Color(r: 255, g: 0, b: 0, a: 255))
+        let referenceId = makeLayerId()
+        try doc.addReferenceLayer(
+            newId: referenceId, name: "guide.png", sourceRgba: Data([0, 0, 255, 255]),
+            sourceWidth: 1, sourceHeight: 1
+        )
+        let pixels = doc.pixelLayerSnapshots()
+        let reference = try #require(doc.referenceLayerSnapshot())
+        let invalid: [(String, UInt32)] = [
+            ("bad-id", 4), (pixelId.uppercased(), 4), (referenceId, 4),
+            (makeLayerId(), 2), (makeLayerId(), .max)
+        ]
+        for (id, number) in invalid {
+            #expect(throws: AppleError.self) {
+                try doc.addLayerWithNumber(newId: id, name: "Rejected", assigned: number)
+            }
+            #expect(doc.activeLayerId() == referenceId)
+            #expect(doc.nextLayerNumber() == 3)
+            #expect(doc.pixelLayerSnapshots() == pixels)
+            #expect(doc.referenceLayerSnapshot() == reference)
+        }
+
+        let id = makeLayerId()
+        try doc.addLayerWithNumber(newId: id, name: "Layer 4", assigned: 4)
+        #expect(doc.activeLayerId() == id)
+        #expect(doc.nextLayerNumber() == 5)
+        #expect(doc.pixelLayerSnapshots().first { $0.id == pixelId } == pixels.first)
+        #expect(doc.referenceLayerSnapshot() == reference)
+        try doc.addLayer(newId: makeLayerId(), name: "Existing caller")
+        #expect(doc.nextLayerNumber() == 6)
+    }
+
     @Test("malformed and duplicate layer ids surface as errors without mutating the document")
     func layerIdValidation() throws {
         let baseId = makeLayerId()
