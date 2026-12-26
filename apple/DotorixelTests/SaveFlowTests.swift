@@ -340,3 +340,23 @@ struct SaveFlowBrowserTests {
         #expect(flow.browserDocuments != nil)
     }
 }
+
+@MainActor
+struct AutomaticTitleTests {
+    @Test(arguments: [nil, "Untitled 1", "제목 없음 1", "씨앗"] as [String?])
+    func savedTitleTracksEditingIntent(input: String?) async throws {
+        let (flow, workspace, _) = try makeFlowFixture()
+        let tab = workspace.activeTab
+        tab.beginStroke(at: ScreenCanvasCoords(x: 1, y: 1))
+        tab.endStroke()
+        _ = workspace.addTab()
+        await flow.requestCloseTab(documentId: tab.documentId, locale: Locale(identifier: "ko"))
+        #expect(flow.pendingSave?.documentName == "제목 없음 1")
+        await flow.confirmSave(name: input)
+        await flow.openBrowser()
+        let card = try #require(flow.browserDocuments?.first)
+        #expect(card.displayName(in: Locale(identifier: "ja")) == (input ?? "無題 1"))
+        await flow.selectSavedDocument(id: card.id)
+        #expect(workspace.activeTab.displayName(in: Locale(identifier: "ko")) == (input ?? "제목 없음 1"))
+    }
+}

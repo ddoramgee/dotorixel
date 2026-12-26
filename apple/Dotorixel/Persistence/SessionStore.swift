@@ -34,6 +34,7 @@ struct StoredLayer: Codable, Equatable {
     var opacity: Float
     var pixels: Data
     var cels: [StoredCel]?
+    var automaticNumber: Int?
 }
 
 /// A Reference Layer Placement in stored form. `rotation` is the persisted
@@ -62,6 +63,7 @@ struct StoredReference: Codable, Equatable {
     var naturalWidth: Int
     var naturalHeight: Int
     var placement: StoredReferencePlacement
+    var hasAutomaticName: Bool?
 }
 
 /// RGBA color in stored form.
@@ -111,6 +113,12 @@ struct StoredSharedState: Codable, Equatable {
 struct SavedDocumentSummary: Equatable {
     let id: String
     let name: String
+    var automaticTitleNumber: Int?
+
+    func displayName(in locale: Locale) -> String {
+        automaticTitleNumber.map { AutomaticName.title($0).display(in: locale) } ?? name
+    }
+
     let width: UInt32
     let height: UInt32
     /// RGBA row-major export composite (`width * height * 4` bytes).
@@ -125,6 +133,7 @@ struct SavedDocumentSummary: Equatable {
 final class DocumentRecord {
     @Attribute(.unique) var id: String
     var name: String
+    var automaticTitleNumber: Int?
     var width: Int
     var height: Int
     /// The Pixel Layer stack in stack order (bottom first).
@@ -148,6 +157,7 @@ final class DocumentRecord {
     init(
         id: String,
         name: String,
+        automaticTitleNumber: Int? = nil,
         width: Int,
         height: Int,
         layers: [StoredLayer],
@@ -164,6 +174,7 @@ final class DocumentRecord {
     ) {
         self.id = id
         self.name = name
+        self.automaticTitleNumber = automaticTitleNumber
         self.width = width
         self.height = height
         self.layers = layers

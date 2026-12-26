@@ -388,10 +388,13 @@ final class Workspace {
     /// by reference, and closures bridging the workspace-scoped transient
     /// input state into the tab's stroke lifecycle.
     private func createTab(width: UInt32, height: UInt32) -> TabState {
-        TabState(
+        let number = AutomaticName.availableNumber(
+            startingAt: 1, avoiding: Set(tabs.map(\.name)), for: AutomaticName.title
+        )
+        return TabState(
             shared: shared,
             documentId: "doc-\(UUID().uuidString)",
-            name: nextUntitledName(),
+            name: "Untitled \(number)",
             notifier: notifier,
             isConstrainHeld: { [weak self] in
                 guard let self else { return false }
@@ -401,21 +404,10 @@ final class Workspace {
                 self?.keyboardShortcuts.consumePendingToolRestore()
             },
             frameScheduler: frameScheduler,
+            automaticTitleNumber: number,
             width: width,
             height: height
         )
-    }
-
-    /// The next fresh-tab display name (web parity: `#nextUntitledName` in
-    /// `workspace.svelte.ts`) — the lowest "Untitled N" not already in use.
-    private func nextUntitledName() -> String {
-        let usedNumbers = Set(tabs.compactMap { tab -> Int? in
-            let match = tab.name.wholeMatch(of: /Untitled (\d+)/)
-            return match.flatMap { Int($0.1) }
-        })
-        var nextNumber = 1
-        while usedNumbers.contains(nextNumber) { nextNumber += 1 }
-        return "Untitled \(nextNumber)"
     }
 }
 

@@ -881,7 +881,7 @@
       }
     },
     "Layer %lld" : {
-      "comment" : "Default name for an added layer; %lld is the document's monotonic layer counter. web: layer_default_name",
+      "comment" : "Default name for a pixel layer; %lld is the document's monotonic layer counter. web: layer_default_name",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -1692,6 +1692,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "실행 취소"
+          }
+        }
+      }
+    },
+    "Untitled %lld" : {
+      "comment" : "Automatic artwork title. web: document_default_name",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無題 %lld"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제목 없음 %lld"
           }
         }
       }

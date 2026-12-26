@@ -5,6 +5,7 @@ import SwiftUI
 /// underline; each tab carries a close affordance (disabled at the sole-tab
 /// guard) and the trailing + opens a fresh document.
 struct TabStrip: View {
+    @Environment(\.locale) private var locale
     let workspace: Workspace
     /// Routes close taps: saved and blank documents close immediately,
     /// anything else waits on the save dialog the flow presents.
@@ -73,7 +74,7 @@ struct TabStrip: View {
         Button {
             workspace.setActiveTab(index)
         } label: {
-            Text(verbatim: tab.name)
+            Text(verbatim: tab.displayName(in: locale))
                 .font(.system(size: DesignTokens.fontSizeSm))
                 .foregroundStyle(isActive ? DesignTokens.textPrimary : DesignTokens.textSecondary)
                 .padding(.leading, DesignTokens.space4)
@@ -81,7 +82,7 @@ struct TabStrip: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(verbatim: tab.name))
+        .accessibilityLabel(Text(verbatim: tab.displayName(in: locale)))
         .accessibilityAddTraits(isActive ? [.isSelected] : [])
     }
 
@@ -90,7 +91,7 @@ struct TabStrip: View {
     // the strip), and a stale index would close the wrong tab.
     private func closeButton(for tab: TabState) -> some View {
         Button {
-            Task { await saveFlow.requestCloseTab(documentId: tab.documentId) }
+            Task { await saveFlow.requestCloseTab(documentId: tab.documentId, locale: locale) }
         } label: {
             Image(systemName: "xmark")
                 .font(.system(size: closeIconSize, weight: .medium))
@@ -101,7 +102,7 @@ struct TabStrip: View {
         .buttonStyle(.plain)
         .disabled(!workspace.canCloseTab)
         .opacity(workspace.canCloseTab ? 1 : DesignTokens.disabledOpacity)
-        .accessibilityLabel("Close \(tab.name)")
+        .accessibilityLabel("Close \(tab.displayName(in: locale))")
     }
 
     // MARK: - New tab
