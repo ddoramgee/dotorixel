@@ -112,7 +112,7 @@ describe('SessionPersistence', () => {
 
 		afterEach(() => overwriteGetLocale(() => 'en'));
 
-		async function reopen(locale: 'en' | 'ko') {
+		async function reopen(locale: 'en' | 'ko' | 'ja') {
 			overwriteGetLocale(() => locale);
 			return new Workspace({ ...deps, restored: (await persistence.restore())! });
 		}
@@ -141,15 +141,54 @@ describe('SessionPersistence', () => {
 			tab.addLayer();
 			const second = tab.document.active_layer_id();
 			tab.reorderLayer(first, 0);
+			const firstOnly = { [first]: { kind: 'pixel', number: 1 } };
+			const both = { ...firstOnly, [second]: { kind: 'pixel', number: 2 } };
 			tab.removeLayer(second);
+			expect(tab.layerProjection.layerById.has(second)).toBe(false);
+			expect(tab.toSnapshot().automaticLayerNames).toEqual(firstOnly);
 			tab.undo();
+			expect(tab.layerProjection.layerById.get(second)?.name).toBe('레이어 2');
+			expect(tab.toSnapshot().automaticLayerNames).toEqual(both);
 			tab.redo();
 			expect(tab.layerProjection.layersInPanelOrder.map(l => l.name)).toEqual(['레이어 1']);
+			expect(tab.toSnapshot().automaticLayerNames).toEqual(firstOnly);
 			tab.undo();
 			await persistence.saveAll(workspace.toSnapshot());
 			const restored = await reopen('en');
 			expect(restored.activeTab.layerProjection.layersInPanelOrder.map(l => [l.id, l.name]))
 				.toEqual([[first, 'Layer 1'], [second, 'Layer 2']]);
+		});
+
+		it('saves the automatic reference name only while its layer is present', async () => {
+			const workspace = new Workspace(deps);
+			const tab = workspace.activeTab;
+			const pixelId = tab.document.active_layer_id();
+			const pixelOnly = { [pixelId]: { kind: 'pixel', number: 1 } };
+			const source = {
+				sourceBlob: makeRef('sketch').blob,
+				sourceRgba: new Uint8ClampedArray([255, 0, 0, 255]),
+				naturalWidth: 1,
+				naturalHeight: 1
+			};
+			const original = tab.setReferenceLayer({ ...source, name: '' });
+			const replacement = tab.setReferenceLayer({ ...source, name: 'sketch.png' });
+			expect(tab.layerProjection.layerById.get(replacement)?.name).toBe('sketch.png');
+			expect(tab.toSnapshot().automaticLayerNames).toEqual(pixelOnly);
+
+			overwriteGetLocale(() => 'ko');
+			tab.undo();
+			expect(tab.layerProjection.layerById.get(original)?.name).toBe('참조');
+			expect(tab.toSnapshot().automaticLayerNames).toEqual({
+				...pixelOnly, [original]: { kind: 'reference' }
+			});
+			await persistence.saveAll(workspace.toSnapshot());
+			tab.redo();
+			expect(tab.layerProjection.layerById.get(replacement)?.name).toBe('sketch.png');
+			expect(tab.toSnapshot().automaticLayerNames).toEqual(pixelOnly);
+
+			vi.mocked(decodeReferenceBlob).mockResolvedValue({ width: 1, height: 1, data: source.sourceRgba });
+			const restored = await reopen('ja');
+			expect(restored.activeTab.layerProjection.layerById.get(original)?.name).toBe('参照');
 		});
 
 		it.each(['immediate', 'restored'])('never reuses a skipped-ahead number after deletion (%s)', async (path) => {

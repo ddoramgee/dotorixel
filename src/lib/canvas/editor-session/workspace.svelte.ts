@@ -1,4 +1,4 @@
-import { availableNumber, documentName, type AutomaticNames } from '../automatic-names';
+import { firstAvailableNumberAcrossLocales, documentName, type AutomaticNames } from '../automatic-names';
 import type { Color } from '../color';
 import type { Document, ResizeAnchor, SelectionClipboardData } from '../canvas-model';
 import type { ViewportData } from '../viewport';
@@ -145,7 +145,7 @@ export class Workspace {
 	createTab(config: CreateTabConfig = {}): TabState {
 		const documentId = config.documentId ?? `doc-${crypto.randomUUID()}`;
 		const untitledNumber = config.name === undefined
-			? availableNumber('document', 1, this.tabs.map((tab) => tab.name))
+			? firstAvailableNumberAcrossLocales('document', 1, this.tabs.map((tab) => tab.name))
 			: config.untitledNumber;
 		const name = documentName({ name: config.name ?? '', untitledNumber });
 		return new TabState({
