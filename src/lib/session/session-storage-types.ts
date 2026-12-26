@@ -1,3 +1,5 @@
+import type { AutomaticNames } from '$lib/canvas/automatic-names';
+
 /** Schema V1 — initial document format */
 export interface DocumentSchemaV1 {
 	id: string;
@@ -40,6 +42,7 @@ export type DocumentContentRecord = Omit<DocumentRecord, 'saved' | 'createdAt' |
 
 /** Lightweight summary for browsing saved documents (excludes schemaVersion, saved, createdAt) */
 export interface SavedDocumentSummary {
+	untitledNumber?: number;
 	id: string;
 	name: string;
 	width: number;
@@ -178,7 +181,7 @@ export type DocumentSchemaV6 = Omit<DocumentSchemaV5, 'schemaVersion' | 'layers'
 };
 
 /** Schema V7 — each Frame carries its display `durationMs`; the cel grid is unchanged. */
-export type DocumentSchemaV7 = Omit<DocumentSchemaV6, 'schemaVersion' | 'frames'> & {
+export type DocumentSchemaV7 = Omit<DocumentSchemaV6, 'schemaVersion' | 'frames'> & AutomaticNames & {
 	schemaVersion: 7;
 	frames: FrameRecord[];
 };

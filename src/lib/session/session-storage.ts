@@ -236,6 +236,7 @@ export class SessionStorage {
 				saved.push({
 					id: record.id,
 					name: record.name,
+					untitledNumber: record.untitledNumber,
 					width: record.width,
 					height: record.height,
 					pixels: compositeForExportSummary(record),

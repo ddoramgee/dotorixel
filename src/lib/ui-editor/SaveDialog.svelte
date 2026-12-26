@@ -5,7 +5,7 @@
 
 	interface Props {
 		documentName: string;
-		onSave: (name: string) => Promise<void>;
+		onSave: (name?: string) => Promise<void>;
 		onDelete: () => Promise<void>;
 		onCancel: () => void;
 	}
@@ -14,6 +14,7 @@
 
 	// svelte-ignore state_referenced_locally — intentional one-time copy for user editing
 	let name = $state(documentName);
+	let hasEditedName = false;
 
 	let isPending = $state(false);
 	let errorMessage = $state('');
@@ -29,7 +30,7 @@
 		errorMessage = '';
 		try {
 			if (action === 'delete') await onDelete();
-			else await onSave(name);
+			else await onSave(hasEditedName ? name : undefined);
 		} catch {
 			errorMessage = action === 'delete' ? m.save_dialog_delete_failed() : m.save_dialog_save_failed();
 			modal.containerEl?.focus();
@@ -83,6 +84,7 @@
 				class="name-input"
 				disabled={isPending}
 				bind:value={name}
+				oninput={() => (hasEditedName = true)}
 				use:focusAndSelect
 			/>
 		</div>

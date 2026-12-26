@@ -1,3 +1,9 @@
+import {
+	availableNumber,
+	layerName,
+	type AutomaticNames,
+	type AutomaticLayerName
+} from '../automatic-names';
 import type {
 	Document,
 	PixelCanvas,
@@ -115,7 +121,7 @@ interface SelectionCutSnapshot {
 	readonly shouldClearPixels: boolean;
 }
 
-export interface TabStateDeps {
+export interface TabStateDeps extends AutomaticNames {
 	readonly shared: SharedState;
 	readonly keyboard: { readonly getShiftHeld: () => boolean };
 	readonly notifier: DirtyNotifier;
@@ -309,7 +315,12 @@ export class TabState {
 	#tabViewport: TabViewport;
 	#documentChangeJournal: DocumentChangeJournal;
 	#referenceLayerBlobs: Map<string, Blob>;
-	#documentLayerProjection = new DocumentLayerProjection();
+	readonly #untitledNumber?: number;
+	// Keep removed IDs for undo. Only live layers go into the persisted snapshot.
+	readonly #automaticLayerNames: Map<string, AutomaticLayerName>;
+	#documentLayerProjection = new DocumentLayerProjection((record) =>
+		layerName(record.name, this.#automaticLayerNames.get(record.id))
+	);
 	#layerProjectionCache?: {
 		readonly document: Document;
 		readonly renderVersion: number;
@@ -374,6 +385,8 @@ export class TabState {
 		this.shared = deps.shared;
 		this.documentId = deps.documentId;
 		this.name = deps.name;
+		this.#untitledNumber = deps.untitledNumber;
+		this.#automaticLayerNames = new Map(Object.entries(deps.automaticLayerNames ?? {}));
 		this.#referenceLayerBlobs = new Map(deps.referenceLayerBlobs ?? []);
 
 		if (deps.document) {
@@ -382,6 +395,7 @@ export class TabState {
 			const cw = deps.canvasWidth ?? DEFAULT_CANVAS_DIMENSION;
 			const ch = deps.canvasHeight ?? DEFAULT_CANVAS_DIMENSION;
 			this.document = singleLayerDocument(cw, ch, new Uint8Array(cw * ch * 4));
+			this.#automaticLayerNames.set(this.document.active_layer_id(), { kind: 'pixel', number: 1 });
 		}
 		this.canvasWidth = this.document.width;
 		this.canvasHeight = this.document.height;
@@ -847,8 +861,19 @@ export class TabState {
 		};
 	};
 
-	addLayer = (name: string): void => {
-		this.#mutate({ type: 'add-pixel-layer', name });
+	addLayer = (name?: string): void => {
+		if (name !== undefined) {
+			this.#mutate({ type: 'add-pixel-layer', name });
+			return;
+		}
+		const number = availableNumber(
+			'pixel',
+			this.document.next_layer_number(),
+			this.layerProjection.layersInStackOrder.map((layer) => layer.name)
+		);
+		const automatic = { kind: 'pixel', number } as const;
+		const result = this.#mutate({ type: 'add-pixel-layer', name: layerName('', automatic) });
+		if (result.changed && result.layerId) this.#automaticLayerNames.set(result.layerId, automatic);
 	};
 
 	/**
@@ -857,10 +882,15 @@ export class TabState {
 	 * old source blobs stay cached even after a successful replacement.
 	 */
 	setReferenceLayer = (source: ReferenceLayerSource): string => {
-		const result = this.#mutate({ type: 'set-reference-layer', source });
+		const automatic = source.name === '' ? { kind: 'reference' } as const : undefined;
+		const result = this.#mutate({
+			type: 'set-reference-layer',
+			source: { ...source, name: layerName(source.name, automatic) }
+		});
 		if (!result.changed || !result.layerId) {
 			throw new Error('Reference Layer change did not produce a layer id');
 		}
+		if (automatic) this.#automaticLayerNames.set(result.layerId, automatic);
 		return result.layerId;
 	};
 
@@ -1226,6 +1256,11 @@ export class TabState {
 		return {
 			id: this.documentId,
 			name: this.name,
+			untitledNumber: this.#untitledNumber,
+			automaticLayerNames: Object.fromEntries(layers.flatMap(({ id }) => {
+				const automatic = this.#automaticLayerNames.get(id);
+				return automatic ? [[id, automatic]] : [];
+			})),
 			width: doc.width,
 			height: doc.height,
 			marquee,

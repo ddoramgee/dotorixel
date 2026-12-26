@@ -1,3 +1,4 @@
+import { documentName } from '$lib/canvas/automatic-names';
 import type {
 	WorkspaceSaveSource,
 	WorkspaceSnapshot,
@@ -148,6 +149,8 @@ async function recordToTabSnapshot(
 	return {
 		id: doc.id,
 		name: doc.name,
+		untitledNumber: doc.untitledNumber,
+		automaticLayerNames: doc.automaticLayerNames,
 		width: doc.width,
 		height: doc.height,
 		marquee: copyMarquee(doc.marquee),
@@ -215,6 +218,8 @@ export class SessionPersistence {
 					schemaVersion: 7,
 					id: tab.id,
 					name: tab.name,
+					untitledNumber: tab.untitledNumber,
+					automaticLayerNames: tab.automaticLayerNames,
 					width: tab.width,
 					height: tab.height,
 					marquee: copyMarquee(tab.marquee),
@@ -275,12 +280,17 @@ export class SessionPersistence {
 		return doc?.saved ?? false;
 	}
 
-	async saveDocumentAs(id: string, name: string): Promise<void> {
-		await this.#storage.updateDocument(id, (doc) => ({ ...doc, saved: true, name }));
+	async saveDocumentAs(id: string, name?: string): Promise<void> {
+		await this.#storage.updateDocument(id, (doc) =>
+			name === undefined
+				? { ...doc, saved: true }
+				: { ...doc, saved: true, name, untitledNumber: undefined }
+		);
 	}
 
 	async getAllSavedDocuments(): Promise<SavedDocumentSummary[]> {
-		return this.#storage.getAllSavedDocuments();
+		const documents = await this.#storage.getAllSavedDocuments();
+		return documents.map((doc) => ({ ...doc, name: documentName(doc) }));
 	}
 
 	async getSavedDocumentSnapshot(id: string): Promise<TabSnapshot | null> {

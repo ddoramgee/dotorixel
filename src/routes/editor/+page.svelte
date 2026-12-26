@@ -166,9 +166,7 @@
 	}
 
 	function handleAddLayer() {
-		const tab = workspace.activeTab;
-		const n = tab.document.next_layer_number();
-		tab.addLayer(m.layer_default_name({ n }));
+		workspace.activeTab.addLayer();
 	}
 
 	function hasReferenceLayer(tab: TabState): boolean {
@@ -295,7 +293,7 @@
 		modal.openSave(index);
 	}
 
-	async function handleSaveDialogSave(name: string) {
+	async function handleSaveDialogSave(name?: string) {
 		const active = modal.active;
 		if (active?.kind !== 'save') return;
 		const closeIndex = active.tabIndex;
@@ -400,7 +398,7 @@
 	}
 
 	function referenceLayerDisplayName(file: File): string {
-		return file.name.trim() || m.reference_layer_default_name();
+		return file.name || m.reference_layer_default_name();
 	}
 
 	function pushReferenceLayerError(message: string) {
@@ -460,7 +458,7 @@
 			let didMutate = false;
 			try {
 				targetTab.setReferenceLayer({
-					name: displayName,
+					name: file.name,
 					sourceBlob: file,
 					sourceRgba: decoded.data,
 					naturalWidth: decoded.width,

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import { X, Plus } from 'lucide-svelte';
 
 	interface Props {
@@ -73,7 +74,7 @@
 				<span class="tab-name">{tab.name}</span>
 				<button
 					class="close-btn"
-					aria-label="Close {tab.name}"
+					aria-label={m.aria_closeTab({ name: tab.name })}
 					tabindex={index === activeTabIndex ? 0 : -1}
 					onclick={(e) => {
 						e.stopPropagation();
@@ -84,7 +85,7 @@
 				</button>
 			</div>
 		{/each}
-		<button class="new-tab-btn" aria-label="New tab" onclick={onNewTab}>
+		<button class="new-tab-btn" aria-label={m.aria_newTab()} onclick={onNewTab}>
 			<Plus size={14} />
 		</button>
 	</div>

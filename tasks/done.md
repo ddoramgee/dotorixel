@@ -6,6 +6,7 @@ Use the owning track section for new entries. Put the full issue ID in `#`, incl
 
 | # | Task | Date |
 |---|------|------|
+| WEB-003 | [Bug fix — Localize automatic names across web sessions](../issues/WEB-003-auto-names.md) | 2026-12-27 |
 | WEB-002 | [1.1 — Map single-artwork preservation and acceptance examples](../issues/WEB-002-artwork-preservation.md) | 2026-12-27 |
 | WEB-001 | [Bug found during 1.1 — Restore reordered frames, recover pixel exports and handle blocked upgrades](../issues/WEB-001-restore-frame-identity.md) | 2026-12-26 |
 

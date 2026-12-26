@@ -33,8 +33,8 @@ export interface SessionHandle {
 	flush(reason?: 'exit'): Promise<void>;
 	/** Check whether a document has been explicitly saved by the user. */
 	isDocumentSaved(documentId: string): Promise<boolean>;
-	/** Mark a document as saved with a new name. */
-	saveDocumentAs(documentId: string, name: string): Promise<void>;
+	/** Keep the current name when omitted. Any supplied name is literal, even a retyped default. */
+	saveDocumentAs(documentId: string, name?: string): Promise<void>;
 	/**
 	 * With persistence, close the tab after deletion commits and before saves waiting
 	 * on this discard take their snapshots.

@@ -70,6 +70,18 @@ test.describe('Layer panel — Reference Layer import', () => {
 		});
 	}
 
+	for (const filename of ['', 'Reference', '  sketch.png  ']) {
+		test(`only unnamed references follow locale changes (${JSON.stringify(filename)})`, async ({ editorPage }) => {
+			const { page } = editorPage;
+			await importReferenceLayer(page, filename);
+			const name = page.locator('[data-layer-row]').last().locator('.name');
+			await expect(name).toHaveJSProperty('textContent', filename || 'Reference');
+			await page.evaluate(() => localStorage.setItem('PARAGLIDE_LOCALE', 'ko'));
+			await page.goto('/ko/editor');
+			await expect(name).toHaveJSProperty('textContent', filename || '참조');
+		});
+	}
+
 	test('imports a Reference Layer as the active fixed-bottom row without changing the Pixel add flow', async ({
 		editorPage
 	}) => {

@@ -1,3 +1,4 @@
+import { availableNumber, documentName, type AutomaticNames } from '../automatic-names';
 import type { Color } from '../color';
 import type { Document, ResizeAnchor, SelectionClipboardData } from '../canvas-model';
 import type { ViewportData } from '../viewport';
@@ -21,8 +22,6 @@ import type { DirtyNotifier } from './dirty-notifier';
 import { TabState } from './tab-state.svelte';
 import type { FrameScheduler } from './playback-controller.svelte';
 
-const UNTITLED_PATTERN = /^Untitled (\d+)$/;
-
 export interface WorkspaceDeps {
 	readonly notifier: DirtyNotifier;
 	readonly keyboard: { readonly getShiftHeld: () => boolean };
@@ -38,7 +37,7 @@ export interface WorkspaceDeps {
  * workspace's ambient deps (shared, keyboard, notifier) so callers
  * only need to describe the document.
  */
-export interface CreateTabConfig {
+export interface CreateTabConfig extends AutomaticNames {
 	readonly documentId?: string;
 	readonly name?: string;
 	readonly document?: Document;
@@ -145,13 +144,18 @@ export class Workspace {
 	 */
 	createTab(config: CreateTabConfig = {}): TabState {
 		const documentId = config.documentId ?? `doc-${crypto.randomUUID()}`;
-		const name = config.name ?? this.#nextUntitledName();
+		const untitledNumber = config.name === undefined
+			? availableNumber('document', 1, this.tabs.map((tab) => tab.name))
+			: config.untitledNumber;
+		const name = documentName({ name: config.name ?? '', untitledNumber });
 		return new TabState({
 			shared: this.shared,
 			keyboard: this.#keyboard,
 			notifier: this.#notifier,
 			documentId,
 			name,
+			untitledNumber,
+			automaticLayerNames: config.automaticLayerNames,
 			document: config.document,
 			referenceLayerBlobs: config.referenceLayerBlobs,
 			viewport: config.viewport,
@@ -197,6 +201,8 @@ export class Workspace {
 		const tab = this.createTab({
 			documentId: tabSnap.id,
 			name: tabSnap.name,
+			untitledNumber: tabSnap.untitledNumber,
+			automaticLayerNames: tabSnap.automaticLayerNames,
 			document: documentFromLayerSource(tabSnap),
 			referenceLayerBlobs: referenceLayerBlobsFromSnapshot(tabSnap),
 			viewport: tabSnap.viewport
@@ -372,6 +378,8 @@ export class Workspace {
 			const tab = this.createTab({
 				documentId: tabSnap.id,
 				name: tabSnap.name,
+				untitledNumber: tabSnap.untitledNumber,
+				automaticLayerNames: tabSnap.automaticLayerNames,
 				document: documentFromLayerSource(tabSnap),
 				referenceLayerBlobs: referenceLayerBlobsFromSnapshot(tabSnap),
 				viewport: tabSnap.viewport
@@ -380,18 +388,5 @@ export class Workspace {
 		}
 
 		this.activeIndex = Math.max(0, Math.min(snapshot.activeTabIndex, this.tabs.length - 1));
-	}
-
-	#nextUntitledName(): string {
-		const usedNumbers = new Set<number>();
-		for (const tab of this.tabs) {
-			const match = tab.name.match(UNTITLED_PATTERN);
-			if (match) {
-				usedNumbers.add(parseInt(match[1], 10));
-			}
-		}
-		let nextNumber = 1;
-		while (usedNumbers.has(nextNumber)) nextNumber++;
-		return `Untitled ${nextNumber}`;
 	}
 }
