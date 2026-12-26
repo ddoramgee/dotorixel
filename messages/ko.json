@@ -124,6 +124,12 @@
 	"landing_roadmap_offline_title": "오프라인 앱",
 	"landing_roadmap_offline_desc": "인터넷 없이 동작하는 네이티브 앱.",
 
+	"session_opening": "작업 공간을 여는 중입니다…",
+	"session_upgrade_blocked": "다른 DOTORIXEL 탭과 창에서 변경 사항을 저장한 뒤 해당 탭과 창을 닫아 주세요. 이 창에서 자동으로 이어서 엽니다.",
+	"session_recovery_available": "일부 그림을 열 수 없어 원본 보호를 위해 편집을 중단했습니다. 아래에서 복원 가능한 픽셀을 내보낼 수 있습니다. 레이어 구조와 참고 자료는 포함되지 않습니다.",
+	"session_export_failed": "그림을 내보내지 못했습니다. 다른 형식을 선택하세요.",
+	"session_restore_failed": "작업 공간을 열 수 없어 그림을 보호하기 위해 편집을 중단했습니다. 브라우저의 저장소 접근 권한을 확인하고 다시 시도하세요.",
+	"session_restore_retry": "다시 열기",
 	"autosave_failed_title": "자동 저장 실패",
 	"autosave_quota": "저장 공간이 부족합니다. 탭을 닫지 말고 공간을 확보한 뒤 다시 저장하세요.",
 	"autosave_failed": "일부 변경 사항이 저장되지 않았습니다. 이 탭을 열어 둔 채 다시 저장하세요.",

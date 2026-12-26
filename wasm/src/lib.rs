@@ -5,8 +5,9 @@ use dotorixel_core::canvas::{CanvasRect, PixelCanvas, ResizeAnchor};
 use dotorixel_core::color::Color;
 use dotorixel_core::document::Document;
 use dotorixel_core::export::{GifExport, PngExport, SpritesheetExport, SvgExport};
+use dotorixel_core::frame::Frame;
 use dotorixel_core::history::DocumentHistory;
-use dotorixel_core::layer::{Layer, LayerKind, LayerKindTag, ReferenceData};
+use dotorixel_core::layer::{Cels, Layer, LayerKind, LayerKindTag, ReferenceData};
 use dotorixel_core::pixel_perfect::{Action, FilterResult, TailState, pixel_perfect_filter};
 use dotorixel_core::reference_placement::{ReferenceFootprint, ReferencePlacement};
 use dotorixel_core::selection::{MarqueeRegion, SelectionClipboard};
@@ -1136,6 +1137,7 @@ impl WasmDocument {
 /// layers one at a time via [`Self::add_layer`] and then call [`Self::build`].
 #[wasm_bindgen]
 pub struct WasmDocumentBuilder {
+    first_frame: Frame,
     width: u32,
     height: u32,
     layers: Vec<Layer>,
@@ -1146,10 +1148,19 @@ impl WasmDocumentBuilder {
     #[wasm_bindgen(constructor)]
     pub fn new(width: u32, height: u32) -> WasmDocumentBuilder {
         WasmDocumentBuilder {
+            first_frame: Frame::INITIAL,
             width,
             height,
             layers: Vec::new(),
         }
+    }
+
+    /// Seed the stack with the persisted first frame. The original initial
+    /// frame may now appear elsewhere in the timeline after a reorder.
+    pub fn for_frame(width: u32, height: u32, id: String) -> Result<WasmDocumentBuilder, JsError> {
+        let mut builder = Self::new(width, height);
+        builder.first_frame.id = Uuid::parse_str(&id).map_err(|e| JsError::new(&e.to_string()))?;
+        Ok(builder)
     }
 
     /// Appends a layer to the in-progress stack. `pixels` must be a row-major
@@ -1166,16 +1177,12 @@ impl WasmDocumentBuilder {
         let layer_id = Uuid::parse_str(&id).map_err(|e| JsError::new(&e.to_string()))?;
         let pixel_canvas = PixelCanvas::from_pixels(self.width, self.height, pixels)
             .map_err(|e| JsError::new(&e.to_string()))?;
-        // Single-frame reconstruction: the core wraps the canvas as the sole
-        // cel for the initial frame, matching the single frame
-        // `Document::from_layers` establishes. Multi-frame persistence (and
-        // caller-supplied frame ids) arrives with schema V6.
-        self.layers.push(Layer::from_pixel_canvas(
+        self.layers.push(Layer::from_cels(
             layer_id,
             name,
             visible,
             opacity,
-            pixel_canvas,
+            Cels::single(self.first_frame.id, pixel_canvas),
         ));
         Ok(())
     }
@@ -1233,11 +1240,13 @@ impl WasmDocumentBuilder {
     ) -> Result<WasmDocument, JsError> {
         let active_id =
             Uuid::parse_str(&active_layer_id).map_err(|e| JsError::new(&e.to_string()))?;
-        let document = Document::from_layers(
+        let document = Document::from_grid(
             self.width,
             self.height,
             self.layers,
             active_id,
+            vec![self.first_frame],
+            self.first_frame.id,
             next_layer_number,
             timeline_panel_collapsed,
         )

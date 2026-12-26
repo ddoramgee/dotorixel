@@ -300,45 +300,40 @@ export class SessionPersistence {
 
 	async restore(): Promise<WorkspaceSnapshot | null> {
 		this.#lastKnownOpenTabIds.clear();
-		try {
-			const ws = await this.#storage.getWorkspace();
-			if (!ws) return null;
+		const ws = await this.#storage.getWorkspace();
+		if (!ws) return null;
 
-			const tabs: TabSnapshot[] = [];
-			const references: Record<string, ReferenceImage[]> = {};
-			const displayStates: Record<string, ReferenceWindowState[]> = {};
-			let activeTabIndex = 0;
-			for (const [index, docId] of ws.tabOrder.entries()) {
-				try {
-					const doc = await this.#storage.getDocument(docId);
-					if (!doc) continue;
-					const viewport = hydrateViewport(ws.viewports[docId] ?? DEFAULT_VIEWPORT);
-					const tab = await recordToTabSnapshot(doc, viewport);
-					const refs = ws.references?.[docId]?.map((r) => ({ ...r }));
-					const states = ws.displayStates?.[docId]?.map((s) => ({ ...s }));
-					if (refs) references[docId] = refs;
-					if (states) displayStates[docId] = states;
-					if (index < ws.activeTabIndex) activeTabIndex++;
-					tabs.push(tab);
-				} catch (error) {
-					console.warn(`Skipping unreadable tab ${docId}`, error);
-				}
-			}
+		const snapshot = await this.#restoreTabsSkippingOnlyMissingRecords(ws);
+		if (snapshot) this.#lastKnownOpenTabIds = new Set(snapshot.tabs.map(tab => tab.id));
+		return snapshot;
+	}
 
-			if (tabs.length === 0) return null;
-			const sharedState = hydrateSharedState(ws.sharedState);
-			this.#lastKnownOpenTabIds = new Set(tabs.map((tab) => tab.id));
-			return {
-				tabs,
-				activeTabIndex: Math.min(activeTabIndex, tabs.length - 1),
-				sharedState,
-				references,
-				displayStates
-			};
-		} catch {
-			// Corrupted or unreadable data should not block the editor —
-			// fall back to a blank canvas so the user can keep working.
-			return null;
+	async #restoreTabsSkippingOnlyMissingRecords(ws: WorkspaceRecord): Promise<WorkspaceSnapshot | null> {
+		const tabs: TabSnapshot[] = [];
+		const references: Record<string, ReferenceImage[]> = {};
+		const displayStates: Record<string, ReferenceWindowState[]> = {};
+		let activeTabIndex = 0;
+		for (const [index, docId] of ws.tabOrder.entries()) {
+			const doc = await this.#storage.getDocument(docId);
+			if (!doc) continue;
+			const viewport = hydrateViewport(ws.viewports[docId] ?? DEFAULT_VIEWPORT);
+			const tab = await recordToTabSnapshot(doc, viewport);
+			const refs = ws.references?.[docId]?.map((r) => ({ ...r }));
+			const states = ws.displayStates?.[docId]?.map((s) => ({ ...s }));
+			if (refs) references[docId] = refs;
+			if (states) displayStates[docId] = states;
+			if (index < ws.activeTabIndex) activeTabIndex++;
+			tabs.push(tab);
 		}
+
+		if (tabs.length === 0) return null;
+		const sharedState = hydrateSharedState(ws.sharedState);
+		return {
+			tabs,
+			activeTabIndex: Math.min(activeTabIndex, tabs.length - 1),
+			sharedState,
+			references,
+			displayStates
+		};
 	}
 }

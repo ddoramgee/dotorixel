@@ -1,12 +1,10 @@
 import type { Color } from '$lib/canvas/color';
 import type { TabSnapshot } from '$lib/canvas/workspace-snapshot';
-import {
-	createAutoSaveDirtyNotifier,
-	NO_OP_DIRTY_NOTIFIER
-} from '$lib/canvas/editor-session/dirty-notifier';
+import { createAutoSaveDirtyNotifier } from '$lib/canvas/editor-session/dirty-notifier';
 import { createEditorSession } from '$lib/canvas/editor-session/create-editor-session';
 import type { InputPipeline } from '$lib/canvas/editor-session/input-pipeline.svelte';
 import type { Workspace } from '$lib/canvas/editor-session/workspace.svelte';
+import { recoverDrawings, SessionRecoveryError } from './session-recovery';
 import { SessionStorage } from './session-storage';
 import { SessionPersistence } from './session-persistence';
 import { AutoSave, type SaveProblem } from './auto-save';
@@ -39,7 +37,7 @@ export interface SessionHandle {
 	saveDocumentAs(documentId: string, name: string): Promise<void>;
 	/**
 	 * With persistence, close the tab after deletion commits and before saves waiting
-	 * on this discard take their snapshots. NO_OP_SESSION closes the tab immediately.
+	 * on this discard take their snapshots.
 	 */
 	discardTab(documentId: string, closeTab: () => void): Promise<void>;
 	/** Remove a document from persistent storage immediately. */
@@ -52,37 +50,24 @@ export interface SessionHandle {
 	dispose(): void;
 }
 
-const NO_OP_SESSION: SessionHandle = {
-	markDirty() {},
-	notifyTabClosed() {},
-	async flush() {},
-	async isDocumentSaved() { return false; },
-	async saveDocumentAs() {},
-	async discardTab(_, closeTab) { closeTab(); },
-	async deleteDocument() {},
-	async getAllSavedDocuments() { return []; },
-	async getSavedDocumentSnapshot() { return null; },
-	dispose() {}
-};
-
 export interface OpenSessionOptions {
 	foregroundColor?: Color;
 	gridColor?: string;
 	debounceMs?: number;
+	onUpgradeBlockedChange?: (blocked: boolean) => void;
 	onSaveProblemChange?: (problem: SaveProblem | null) => void;
 }
 
 /**
  * Open a session: restore prior workspace from IndexedDB, wire the dirty
- * notifier to AutoSave, and assemble the editor session. Returns a fresh
- * workspace with a no-op session handle if storage is unavailable.
+ * notifier to AutoSave, and assemble the editor session. Rejects if storage
+ * or restoration fails so callers cannot accept edits without persistence.
  */
 export async function openSession(
 	options: OpenSessionOptions
 ): Promise<{ workspace: Workspace; input: InputPipeline; session: SessionHandle }> {
-	let storage: SessionStorage | undefined;
+	const storage = await SessionStorage.open(options.onUpgradeBlockedChange);
 	try {
-		storage = await SessionStorage.open();
 		const persistence = new SessionPersistence(storage);
 		const restored = await persistence.restore();
 
@@ -121,19 +106,18 @@ export async function openSession(
 			getSavedDocumentSnapshot: (docId) => persistence.getSavedDocumentSnapshot(docId),
 			dispose: () => {
 				autoSave.dispose();
-				void autoSave.whenIdle().then(() => storage!.close());
+				void autoSave.whenIdle().then(() => storage.close());
 			}
 		};
 
 		return { workspace, input, session };
 	} catch (error) {
-		storage?.close();
-		console.warn('Session persistence unavailable, starting with a fresh workspace:', error);
-		const { workspace, input } = createEditorSession({
-			notifier: NO_OP_DIRTY_NOTIFIER,
-			gridColor: options.gridColor,
-			initialForegroundColor: options.foregroundColor
-		});
-		return { workspace, input, session: NO_OP_SESSION };
+		try {
+			const drawings = await recoverDrawings(storage);
+			if (drawings.length) throw new SessionRecoveryError(error, drawings);
+			throw error;
+		} finally {
+			storage.close();
+		}
 	}
 }

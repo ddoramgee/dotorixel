@@ -93,7 +93,7 @@ test.describe('Frame panel — operations', () => {
 		await expect(ruler).toHaveCount(2);
 	});
 
-	test('dragging a ruler cell reorders frames and keeps the active frame active', async ({
+	test('reordering the initial frame keeps the active frame and survives reload and another edit', async ({
 		editorPage
 	}) => {
 		const { page, canvas } = editorPage;
@@ -130,6 +130,31 @@ test.describe('Frame panel — operations', () => {
 		await expect
 			.poll(async () => canvas.pixelEquals(await canvas.readPixelAtCenter(), drawn))
 			.toBe(true);
+
+		await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({
+			frames: [
+				{ isActive: false, paintedPixels: [] },
+				{ isActive: true, paintedPixels: [drawn] }
+			]
+		});
+		await page.reload();
+		await waitForSessionRestored(page);
+		await expect(ruler.nth(1)).toHaveAttribute('aria-current', 'true');
+		await expect.poll(() => canvas.readPixelAtCenter()).toEqual(drawn);
+
+		await ruler.first().click();
+		await page.getByRole('button', { name: '#FF8A65' }).click();
+		await canvas.clickCanvas();
+		const orange = { r: 255, g: 138, b: 101, a: 255 };
+		await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({
+			frames: [
+				{ isActive: true, paintedPixels: [orange] },
+				{ isActive: false, paintedPixels: [drawn] }
+			]
+		});
+		await page.reload();
+		await waitForSessionRestored(page);
+		await expect.poll(() => canvas.readPixelAtCenter()).toEqual(orange);
 	});
 
 	test('new frames and their per-cel pixels survive a page refresh', async ({ editorPage }) => {

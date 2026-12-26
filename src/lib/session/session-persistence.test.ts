@@ -1285,18 +1285,20 @@ describe('SessionPersistence', () => {
 		expect(Object.keys(restored!.references!)).toEqual(['b']);
 	});
 
-	it.each([true, false])('never cleans up unread tabs after restore (all failed: %s)', async (allFailed) => {
+	it('keeps both tabs available for retry when reading the second document fails', async () => {
 		const tabs = ['a', 'b'].map(id => makeTab({ id }));
 		await persistence.saveAll(makeSnapshot({}, tabs));
-		const read = vi.spyOn(storage, 'getDocument').mockRejectedValueOnce(new Error('read failed'));
-		if (allFailed) read.mockRejectedValueOnce(new Error('read failed'));
+		const first = await storage.getDocument('a');
+		const read = vi.spyOn(storage, 'getDocument')
+			.mockResolvedValueOnce(first)
+			.mockRejectedValueOnce(new Error('read failed'));
 		const reopened = new SessionPersistence(storage);
-		const restored = await reopened.restore();
-		read.mockRestore();
-		await reopened.saveAll(restored ?? makeSnapshot());
-		expect(await storage.getDocument('a')).toBeDefined();
-		expect(await storage.getDocument('b')).toBeDefined();
-		expect(restored?.tabs.map(tab => tab.id) ?? []).toEqual(allFailed ? [] : ['b']);
+		try {
+			await expect(reopened.restore()).rejects.toThrow('read failed');
+		} finally {
+			read.mockRestore();
+		}
+		expect((await reopened.restore())?.tabs.map(tab => tab.id)).toEqual(['a', 'b']);
 	});
 
 	it('returns null when workspace references a missing document', async () => {

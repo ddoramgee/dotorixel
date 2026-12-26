@@ -178,8 +178,6 @@ describe('documentFromLayerSource — multi-frame', () => {
 		});
 
 		expect(doc.frame_count()).toBe(2);
-		// The first frame's id is reassigned by the builder, so assert on per-position
-		// cel content (the durable contract), not on id identity.
 		const frames = doc.frames_metadata();
 		expect(Array.from(doc.cel_pixels_at(0, frames[0].id)!)).toEqual(Array.from(red));
 		expect(Array.from(doc.cel_pixels_at(0, frames[1].id)!)).toEqual(Array.from(blue));
@@ -188,11 +186,11 @@ describe('documentFromLayerSource — multi-frame', () => {
 		expect(Array.from(doc.composite())).toEqual(Array.from(blue));
 	});
 
-	it('preserves a multi-frame stack’s per-layer cels independently', () => {
+	it('restores every cel and active pointer after moving the initial frame to second place', () => {
 		const bottom = crypto.randomUUID();
 		const top = crypto.randomUUID();
 		const f1 = crypto.randomUUID();
-		const f2 = crypto.randomUUID();
+		const f2 = '00000000-0000-0000-0000-000000000000';
 		const red = fill2x2(255, 0, 0);
 		const green = fill2x2(0, 255, 0);
 		const blue = fill2x2(0, 0, 255);
@@ -205,7 +203,7 @@ describe('documentFromLayerSource — multi-frame', () => {
 				{ id: f1, durationMs: DEFAULT_FRAME_DURATION_MS },
 				{ id: f2, durationMs: DEFAULT_FRAME_DURATION_MS }
 			],
-			activeFrameId: f1,
+			activeFrameId: f2,
 			layers: [
 				{
 					kind: 'pixel',
@@ -236,6 +234,9 @@ describe('documentFromLayerSource — multi-frame', () => {
 		});
 
 		const frames = doc.frames_metadata();
+		expect(frames.map((frame) => frame.id)).toEqual([f1, f2]);
+		expect(doc.active_frame_id()).toBe(f2);
+		expect(doc.active_layer_id()).toBe(bottom);
 		// Bottom layer (index 0): red on frame 1, green on frame 2.
 		expect(Array.from(doc.cel_pixels_at(0, frames[0].id)!)).toEqual(Array.from(red));
 		expect(Array.from(doc.cel_pixels_at(0, frames[1].id)!)).toEqual(Array.from(green));
@@ -275,8 +276,6 @@ describe('documentFromLayerSource — multi-frame', () => {
 			timelinePanelCollapsed: false
 		});
 
-		// Durations align positionally with the source frame axis, including frame 0
-		// whose id the builder reassigns.
 		expect(doc.frames_metadata().map((frame) => frame.duration_ms)).toEqual([250, 500]);
 	});
 
@@ -304,6 +303,7 @@ describe('documentFromLayerSource — multi-frame', () => {
 			timelinePanelCollapsed: false
 		});
 
+		expect(doc.active_frame_id()).toBe(frameId);
 		expect(doc.frames_metadata()).toHaveLength(1);
 		expect(doc.frames_metadata()[0].duration_ms).toBe(333);
 	});

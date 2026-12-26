@@ -12,8 +12,8 @@ None.
 
 ## Last Completed
 
-[307 — Web auto-save quota warning and retry](../issues/307-web-autosave-quota.md).
-A single warning stays visible until the affected changes are saved.
+[WEB-001 — Restore reordered frames and protect drawings on session failure](../issues/WEB-001-restore-frame-identity.md).
+Reordered frames retain IDs and cels. Failed restores offer read-only export. Blocked upgrades resume when the other window closes.
 
 ## Next Up
 

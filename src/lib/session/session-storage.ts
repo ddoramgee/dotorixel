@@ -150,9 +150,11 @@ export class SessionStorage {
 		this.#db = db;
 	}
 
-	static async open(): Promise<SessionStorage> {
+	static async open(onUpgradeBlockedChange?: (blocked: boolean) => void): Promise<SessionStorage> {
 		const db = await openDB<DotorixelDB>(DB_NAME, DB_VERSION, {
+			blocked: () => onUpgradeBlockedChange?.(true),
 			async upgrade(db, oldVersion, _newVersion, tx) {
+				onUpgradeBlockedChange?.(false);
 				if (oldVersion < 1) {
 					const docStore = db.createObjectStore('documents', { keyPath: 'id' });
 					docStore.createIndex('updatedAt', 'updatedAt');
@@ -178,6 +180,12 @@ export class SessionStorage {
 			}
 		});
 		return new SessionStorage(db);
+	}
+
+	/** Unlike a normal open, recovery must not backfill legacy save metadata. */
+	async readForRecovery(id: string): Promise<DocumentRecord | undefined> {
+		const tx = this.#db.transaction(SESSION_STORES, 'readonly');
+		return (await readDocument(tx, id))?.record;
 	}
 
 	/** Read a document, normalizing any historical version to the current schema. */

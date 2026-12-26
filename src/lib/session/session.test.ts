@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { openSession, type SessionHandle } from './session';
+import { SessionRecoveryError } from './session-recovery';
 import { SessionStorage } from './session-storage';
 import type { Color } from '$lib/canvas/color';
 import type { ViewportData } from '$lib/canvas/viewport';
@@ -959,19 +960,36 @@ describe('openSession', () => {
 		session.dispose();
 	});
 
-	it('returns a fresh workspace with no-op session when IndexedDB fails', async () => {
-		vi.spyOn(SessionStorage, 'open').mockRejectedValueOnce(new Error('IndexedDB unavailable'));
-
-		const { workspace, session } = await openSession({
-			gridColor: '#ECE5D9'
-		});
-
-		expect(workspace.tabs).toHaveLength(1);
-
-		// All methods should be callable without throwing
-		session.markDirty('any-id');
-		session.notifyTabClosed('any-id');
+	it('offers the intact draft for export even when a sibling has no readable cels', async () => {
+		const { workspace, session } = await openSession({});
+		const broken = workspace.activeTab.documentId;
+		const healthy = workspace.addTab();
+		setPixel(healthy, 0, 0, { r: 255, g: 138, b: 101, a: 255 });
 		await session.flush();
 		session.dispose();
+
+		const storage = await SessionStorage.open();
+		try {
+			await storage.updateDocument(broken, doc => ({ ...doc, layers: [] }));
+			const before = await storage.getWorkspace();
+			const failure = await openSession({}).catch((error: unknown) => error);
+			if (!(failure instanceof SessionRecoveryError)) throw new Error('Expected read-only recovery');
+			expect(failure.drawings.map(drawing => drawing.name)).toEqual([healthy.name]);
+			expect([...failure.drawings[0].pixels.slice(0, 4)]).toEqual([255, 138, 101, 255]);
+			expect(await storage.getWorkspace()).toEqual(before);
+			expect((await storage.getDocument(broken))?.layers).toEqual([]);
+		} finally {
+			storage.close();
+		}
+	});
+
+	it('rejects instead of exposing an editor without persistence when IndexedDB fails', async () => {
+		const error = new Error('IndexedDB unavailable');
+		vi.spyOn(SessionStorage, 'open').mockRejectedValueOnce(error);
+		try {
+			await expect(openSession({})).rejects.toBe(error);
+		} finally {
+			vi.restoreAllMocks();
+		}
 	});
 });

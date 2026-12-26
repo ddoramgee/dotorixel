@@ -43,6 +43,8 @@
 	import { TOOL_CURSORS } from '$lib/canvas/tool-registry';
 	import * as m from '$lib/paraglide/messages';
 	import type { ReferenceImage } from '$lib/reference-images/reference-image-types';
+	import { SessionRecoveryError, type RecoveryDrawing } from '$lib/session/session-recovery';
+	import RecoveryExports from '$lib/ui-editor/RecoveryExports.svelte';
 	import type { SaveProblem } from '$lib/session/auto-save';
 	import { openSession, type SessionHandle } from '$lib/session/session';
 	import type { SavedDocumentSummary } from '$lib/session/session-storage-types';
@@ -79,7 +81,9 @@
 	let isDisplaySettingsOpen = $state(false);
 	let canvasContainerEl: HTMLDivElement | undefined = $state();
 	const viewportLayout = new TabViewportLayout();
-	let session: SessionHandle | undefined;
+	let session = $state.raw<SessionHandle>();
+	let startup = $state<'loading' | 'blocked' | 'failed'>('loading');
+	let recoveryDrawings = $state.raw<readonly RecoveryDrawing[]>([]);
 	let saveProblem = $state<SaveProblem | null>(null);
 	let isRetrying = $state(false);
 
@@ -541,12 +545,12 @@
 	}
 
 	function handleEditorKeyDown(event: KeyboardEvent) {
-		if (modal.isOpen) return;
+		if (!session || modal.isOpen) return;
 		input.handleKeyDown(event);
 	}
 
 	function handleEditorKeyUp(event: KeyboardEvent) {
-		if (modal.isOpen) return;
+		if (!session || modal.isOpen) return;
 		input.handleKeyUp(event);
 	}
 
@@ -561,6 +565,7 @@
 		document.documentElement.dataset.sessionState = 'loading';
 
 		openSession({
+			onUpgradeBlockedChange: (blocked) => { startup = blocked ? 'blocked' : 'loading'; },
 			onSaveProblemChange: (problem) => { saveProblem = problem; },
 			gridColor: '#ECE5D9',
 			foregroundColor: { r: 0, g: 0, b: 0, a: 255 }
@@ -572,6 +577,11 @@
 				viewportLayout.skipFirstFit(tab);
 			}
 			document.documentElement.dataset.sessionState = 'restored';
+		}).catch((error) => {
+			if (error instanceof SessionRecoveryError) recoveryDrawings = error.drawings;
+			console.error('Could not restore workspace', error instanceof SessionRecoveryError ? error.cause : error);
+			startup = 'failed';
+			document.documentElement.dataset.sessionState = 'failed';
 		});
 
 		document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -680,7 +690,24 @@
 	{/if}
 {/snippet}
 
-{#if layout.isDocked}
+{#if !session}
+	{#if startup === 'failed'}
+		<div class="save-banner" role="alert">
+			<CircleAlert size={20} color="#924600" aria-hidden="true" />
+			<span>{recoveryDrawings.length ? m.session_recovery_available() : m.session_restore_failed()}</span>
+			<button type="button" class="retry-save" onclick={() => window.location.reload()}>
+				{m.session_restore_retry()}
+			</button>
+		</div>
+		{#if recoveryDrawings.length}
+			<RecoveryExports drawings={recoveryDrawings} />
+		{/if}
+	{:else}
+		<p class="startup" role="status">
+			{startup === 'blocked' ? m.session_upgrade_blocked() : m.session_opening()}
+		</p>
+	{/if}
+{:else if layout.isDocked}
 	<div class="editor-docked">
 		<TopBar
 			zoomPercent={workspace.activeTab.zoomPercent}
@@ -1259,6 +1286,12 @@
 		-webkit-touch-callout: default;
 		-webkit-user-select: text;
 		user-select: text;
+	}
+
+	.startup {
+		padding: var(--ds-space-6);
+		font-family: var(--ds-font-body);
+		color: var(--ds-text-primary);
 	}
 
 	.save-banner {
