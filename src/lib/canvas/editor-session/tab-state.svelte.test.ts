@@ -249,7 +249,7 @@ describe('TabState — multi-frame snapshot', () => {
 		const snap = tab.toSnapshot();
 
 		expect(snap.frames.length).toBe(2);
-		// Active frame is the second one (the builder reassigns the first frame's id).
+		expect(snap.frames.map((frame) => frame.id)).toEqual([frameA, frameB]);
 		expect(snap.activeFrameId).toBe(snap.frames[1].id);
 
 		const layer = expectPixelLayer(snap.layers[0]);

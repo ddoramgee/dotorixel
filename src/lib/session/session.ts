@@ -1,9 +1,6 @@
 import type { Color } from '$lib/canvas/color';
 import type { TabSnapshot } from '$lib/canvas/workspace-snapshot';
-import {
-	createAutoSaveDirtyNotifier,
-	NO_OP_DIRTY_NOTIFIER
-} from '$lib/canvas/editor-session/dirty-notifier';
+import { createAutoSaveDirtyNotifier } from '$lib/canvas/editor-session/dirty-notifier';
 import { createEditorSession } from '$lib/canvas/editor-session/create-editor-session';
 import type { InputPipeline } from '$lib/canvas/editor-session/input-pipeline.svelte';
 import type { Workspace } from '$lib/canvas/editor-session/workspace.svelte';
@@ -39,7 +36,7 @@ export interface SessionHandle {
 	saveDocumentAs(documentId: string, name: string): Promise<void>;
 	/**
 	 * With persistence, close the tab after deletion commits and before saves waiting
-	 * on this discard take their snapshots. NO_OP_SESSION closes the tab immediately.
+	 * on this discard take their snapshots.
 	 */
 	discardTab(documentId: string, closeTab: () => void): Promise<void>;
 	/** Remove a document from persistent storage immediately. */
@@ -52,19 +49,6 @@ export interface SessionHandle {
 	dispose(): void;
 }
 
-const NO_OP_SESSION: SessionHandle = {
-	markDirty() {},
-	notifyTabClosed() {},
-	async flush() {},
-	async isDocumentSaved() { return false; },
-	async saveDocumentAs() {},
-	async discardTab(_, closeTab) { closeTab(); },
-	async deleteDocument() {},
-	async getAllSavedDocuments() { return []; },
-	async getSavedDocumentSnapshot() { return null; },
-	dispose() {}
-};
-
 export interface OpenSessionOptions {
 	foregroundColor?: Color;
 	gridColor?: string;
@@ -74,8 +58,8 @@ export interface OpenSessionOptions {
 
 /**
  * Open a session: restore prior workspace from IndexedDB, wire the dirty
- * notifier to AutoSave, and assemble the editor session. Returns a fresh
- * workspace with a no-op session handle if storage is unavailable.
+ * notifier to AutoSave, and assemble the editor session. Rejects if storage
+ * or restoration fails so callers cannot accept edits without persistence.
  */
 export async function openSession(
 	options: OpenSessionOptions
@@ -128,12 +112,6 @@ export async function openSession(
 		return { workspace, input, session };
 	} catch (error) {
 		storage?.close();
-		console.warn('Session persistence unavailable, starting with a fresh workspace:', error);
-		const { workspace, input } = createEditorSession({
-			notifier: NO_OP_DIRTY_NOTIFIER,
-			gridColor: options.gridColor,
-			initialForegroundColor: options.foregroundColor
-		});
-		return { workspace, input, session: NO_OP_SESSION };
+		throw error;
 	}
 }

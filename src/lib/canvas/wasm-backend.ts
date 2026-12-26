@@ -417,23 +417,12 @@ function pixelsForFrame(
 	return celPixelsForFrame(layer, frameId ?? layer.cels[0].frameId);
 }
 
-/**
- * Rebuilds the frame axis on a freshly-built single-frame Document. The builder
- * seeds frame 0 (with each Pixel Layer's first Cel) but reassigns its id, so the
- * first persisted frame id maps to the builder's id; later frames keep theirs.
- * Cels are written by parking the active (frame, layer) pointer and restoring the
- * buffer — reusing the same primitives the live editor uses.
- */
+/** Append the remaining frames after the first frame seeded by the builder. */
 function hydrateFrames(
 	document: Document,
 	source: DocumentLayerSource,
 	frames: readonly FrameRecord[]
 ): void {
-	const builtFirstFrameId = document.active_frame_id();
-
-	// `Document.add_frame` inserts after the active frame AND makes the new frame
-	// active (canvas-model.ts contract), so adding in sequence appends each frame
-	// after the previous one — yielding [builtFirst, frames[1], frames[2], …].
 	for (let i = 1; i < frames.length; i++) {
 		document.add_frame(frames[i].id);
 	}
@@ -449,30 +438,8 @@ function hydrateFrames(
 		}
 	}
 
-	const activeFrameId =
-		source.activeFrameId === frames[0].id ? builtFirstFrameId : source.activeFrameId;
-	if (activeFrameId !== undefined) {
-		document.set_active_frame(activeFrameId);
-	}
+	if (source.activeFrameId !== undefined) document.set_active_frame(source.activeFrameId);
 	document.set_active_layer(source.activeLayerId);
-}
-
-/**
- * Applies each persisted frame's duration to the rebuilt Document. The frame
- * order matches the source axis positionally — frame 0 under the builder's
- * reassigned id, later frames under their persisted ids — so durations map by
- * position, covering both the single- and multi-frame paths. A source without a
- * frame axis (legacy single-frame) keeps the core's default duration.
- */
-function applyFrameDurations(
-	document: Document,
-	frames: readonly FrameRecord[] | undefined
-): void {
-	if (!frames) return;
-	const ids = document.frames_metadata().map((frame) => frame.id);
-	for (let i = 0; i < frames.length; i++) {
-		document.set_frame_duration(ids[i], frames[i].durationMs);
-	}
 }
 
 /**
@@ -483,8 +450,10 @@ function applyFrameDurations(
  * as thrown `Error`s.
  */
 export function documentFromLayerSource(source: DocumentLayerSource): Document {
-	const builder = new WasmDocumentBuilder(source.width, source.height);
 	const firstFrameId = source.frames?.[0]?.id;
+	const builder = firstFrameId === undefined
+		? new WasmDocumentBuilder(source.width, source.height)
+		: WasmDocumentBuilder.for_frame(source.width, source.height, firstFrameId);
 	for (const layer of source.layers) {
 		if (isReferenceLayer(layer)) {
 			builder.add_reference_layer(
@@ -521,7 +490,9 @@ export function documentFromLayerSource(source: DocumentLayerSource): Document {
 	if (source.frames && source.frames.length > 1) {
 		hydrateFrames(document, source, source.frames);
 	}
-	applyFrameDurations(document, source.frames);
+	for (const frame of source.frames ?? []) {
+		document.set_frame_duration(frame.id, frame.durationMs);
+	}
 	if (source.marquee) {
 		const clipped = marqueeBoundsToWasm(source.marquee)?.clip_to(source.width, source.height);
 		if (clipped) {

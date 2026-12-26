@@ -959,19 +959,13 @@ describe('openSession', () => {
 		session.dispose();
 	});
 
-	it('returns a fresh workspace with no-op session when IndexedDB fails', async () => {
-		vi.spyOn(SessionStorage, 'open').mockRejectedValueOnce(new Error('IndexedDB unavailable'));
-
-		const { workspace, session } = await openSession({
-			gridColor: '#ECE5D9'
-		});
-
-		expect(workspace.tabs).toHaveLength(1);
-
-		// All methods should be callable without throwing
-		session.markDirty('any-id');
-		session.notifyTabClosed('any-id');
-		await session.flush();
-		session.dispose();
+	it('rejects instead of exposing an editor without persistence when IndexedDB fails', async () => {
+		const error = new Error('IndexedDB unavailable');
+		vi.spyOn(SessionStorage, 'open').mockRejectedValueOnce(error);
+		try {
+			await expect(openSession({})).rejects.toBe(error);
+		} finally {
+			vi.restoreAllMocks();
+		}
 	});
 });

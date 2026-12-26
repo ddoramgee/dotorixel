@@ -124,6 +124,8 @@
 	"landing_roadmap_offline_title": "Offline App",
 	"landing_roadmap_offline_desc": "A native app that works without an internet connection.",
 
+	"session_restore_failed": "Could not open your workspace. Editing is paused to protect your drawings. Check browser storage access and retry.",
+	"session_restore_retry": "Retry opening",
 	"autosave_failed_title": "Auto-save failed",
 	"autosave_quota": "Storage is full. Some changes are unsaved. Keep this tab open, free up space and retry saving.",
 	"autosave_failed": "Some changes are unsaved. Keep this tab open and retry saving.",

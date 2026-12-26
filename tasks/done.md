@@ -6,6 +6,7 @@ Use the owning track section for new entries. Put the full issue ID in `#`, incl
 
 | # | Task | Date |
 |---|------|------|
+| WEB-001 | [Bug found during 1.1 — Restore reordered frames and protect drawings on session failure](../issues/WEB-001-restore-frame-identity.md) | 2026-12-26 |
 
 ## Apple
 

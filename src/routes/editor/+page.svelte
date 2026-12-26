@@ -79,7 +79,8 @@
 	let isDisplaySettingsOpen = $state(false);
 	let canvasContainerEl: HTMLDivElement | undefined = $state();
 	const viewportLayout = new TabViewportLayout();
-	let session: SessionHandle | undefined;
+	let session = $state.raw<SessionHandle>();
+	let restoreFailed = $state(false);
 	let saveProblem = $state<SaveProblem | null>(null);
 	let isRetrying = $state(false);
 
@@ -541,12 +542,12 @@
 	}
 
 	function handleEditorKeyDown(event: KeyboardEvent) {
-		if (modal.isOpen) return;
+		if (!session || modal.isOpen) return;
 		input.handleKeyDown(event);
 	}
 
 	function handleEditorKeyUp(event: KeyboardEvent) {
-		if (modal.isOpen) return;
+		if (!session || modal.isOpen) return;
 		input.handleKeyUp(event);
 	}
 
@@ -572,6 +573,10 @@
 				viewportLayout.skipFirstFit(tab);
 			}
 			document.documentElement.dataset.sessionState = 'restored';
+		}).catch((error) => {
+			console.error('Could not restore workspace', error);
+			restoreFailed = true;
+			document.documentElement.dataset.sessionState = 'failed';
 		});
 
 		document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -680,7 +685,17 @@
 	{/if}
 {/snippet}
 
-{#if layout.isDocked}
+{#if !session}
+	{#if restoreFailed}
+		<div class="save-banner" role="alert">
+			<CircleAlert size={20} color="#924600" aria-hidden="true" />
+			<span>{m.session_restore_failed()}</span>
+			<button type="button" class="retry-save" onclick={() => window.location.reload()}>
+				{m.session_restore_retry()}
+			</button>
+		</div>
+	{/if}
+{:else if layout.isDocked}
 	<div class="editor-docked">
 		<TopBar
 			zoomPercent={workspace.activeTab.zoomPercent}
