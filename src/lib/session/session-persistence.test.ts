@@ -152,6 +152,48 @@ describe('SessionPersistence', () => {
 				.toEqual([[first, 'Layer 1'], [second, 'Layer 2']]);
 		});
 
+		it.each(['immediate', 'restored'])('never reuses a skipped-ahead number after deletion (%s)', async (path) => {
+			const workspace = new Workspace(deps);
+			const tab = workspace.activeTab;
+			tab.addLayer('レイヤー 3');
+			expect(tab.document.next_layer_number()).toBe(3);
+			tab.addLayer();
+			expect(tab.layerProjection.activeLayer?.name).toBe('Layer 4');
+			tab.removeLayer(tab.document.active_layer_id());
+
+			if (path === 'restored') await persistence.saveAll(workspace.toSnapshot());
+			const target = path === 'restored' ? (await reopen('ko')).activeTab : tab;
+			target.addLayer();
+			expect(target.layerProjection.activeLayer?.name).toBe(path === 'restored' ? '레이어 5' : 'Layer 5');
+			expect(target.layerProjection.layersInStackOrder[1].name).toBe('レイヤー 3');
+		});
+
+		it('restores the counter with history across consecutive collisions and deletion', async () => {
+			const legacy = makeTab({ layerName: '레이어 4' });
+			const workspace = new Workspace({ ...deps, restored: makeSnapshot({}, [legacy]) });
+			const tab = workspace.activeTab;
+			tab.addLayer('レイヤー 3');
+			tab.addLayer();
+			const id = tab.document.active_layer_id();
+			expect(tab.layerProjection.activeLayer?.name).toBe('Layer 5');
+			tab.undo();
+			expect(tab.document.next_layer_number()).toBe(3);
+			tab.redo();
+			expect(tab.document.next_layer_number()).toBe(6);
+			tab.removeLayer(id);
+			tab.undo();
+			expect(tab.layerProjection.layerById.get(id)?.name).toBe('Layer 5');
+			tab.redo();
+			expect(tab.layerProjection.layerById.has(id)).toBe(false);
+			await persistence.saveAll(workspace.toSnapshot());
+
+			const restored = (await reopen('ko')).activeTab;
+			restored.addLayer();
+			restored.addLayer();
+			expect(restored.layerProjection.layersInStackOrder.map((layer) => layer.name))
+				.toEqual(['레이어 4', 'レイヤー 3', '레이어 6', '레이어 7']);
+		});
+
 		it('reserves exact names across languages without translating literal inputs', async () => {
 			overwriteGetLocale(() => 'ko');
 			const workspace = new Workspace({ ...deps, restored: makeSnapshot() });

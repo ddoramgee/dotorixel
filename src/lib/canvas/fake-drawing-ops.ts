@@ -244,6 +244,9 @@ export function createFakeDocument(width: number, height: number): FakeDocument 
 		add_layer: () => {
 			throw new Error('createFakeDocument: add_layer not implemented');
 		},
+		add_layer_with_number: () => {
+			throw new Error('createFakeDocument: add_layer_with_number not implemented');
+		},
 		add_reference_layer: () => {
 			throw new Error('createFakeDocument: add_reference_layer not implemented');
 		},

@@ -32,7 +32,7 @@ on Web. Apple tracks the same behavior in APPLE-001.
 - Missing metadata always means literal. Existing strings remain readable without a database upgrade.
 - Only live layer IDs are persisted. Removed IDs remain in the tab for undo and redo.
 - Title numbers start at one across open tabs. Pixel numbering starts at the existing document counter.
-- No shared core, binding or portable format changes. File exchange remains unverified.
+- The initial fix used web metadata only. The counter follow-up below extends Rust and WASM. File exchange remains unverified.
 
 ### Verification
 
@@ -44,3 +44,21 @@ on Web. Apple tracks the same behavior in APPLE-001.
   passed 32 Chromium cases. Korean to Japanese reload covered automatic names.
   English to Korean covered saved defaults versus retyped Untitled 1 and reference
   files with missing, default-looking and whitespace-padded names.
+
+### Review follow-up — 2026-12-27
+
+- On `425eec3`, `bun run vitest run src/lib/session/session-persistence.test.ts -t 'never reuses'`
+  failed twice. With next number 3 and a literal レイヤー 3, deleting automatic
+  Layer 4 allowed 4 again both immediately and after a Korean reload.
+- [SHARED-001](SHARED-001-layer-number.md) in `e37d8ac` gives the web journal a
+  single operation for insertion and counter advancement. The shell passes the
+  actual assigned number for automatic pixel layers. Literal names still use
+  the existing insertion path. The stored counter needs no schema change.
+- Both cases now assign 5. Consecutive collisions at 3 and 4 allocate 5.
+  Undoing that addition restores next number 3, redoing restores 6, and deletion
+  followed by undo, redo and a Korean reload leaves 6 and 7 for new layers.
+  Literal names survive unchanged.
+- `bun run test` passed 1,803 tests across 101 files. `bun run check` was clean.
+- `bun run test:e2e auto-names layers.test.ts workspace.test.ts session-recovery.test.ts --workers=3 --reporter=line`
+  passed 33 Chromium cases including import of a reference file named レイヤー 3,
+  deletion of Layer 4, Korean reload and the accessible label for 레이어 5.

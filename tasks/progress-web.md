@@ -4,7 +4,7 @@
 
 ## Currently Working On
 
-[WEB-003](../issues/WEB-003-auto-names.md) on web/auto-names. Pass assigned numbers to [SHARED-001](../issues/SHARED-001-layer-number.md) and verify restore.
+None.
 
 ## Paused or blocked
 
@@ -13,7 +13,8 @@ None.
 ## Last Completed
 
 [WEB-003 — Automatic names](../issues/WEB-003-auto-names.md) on web/auto-names.
-Verified locale changes and literal name preservation in web sessions. File exchange remains unverified.
+Verified locale changes, literal names and numbering after deletion and restore
+with [SHARED-001](../issues/SHARED-001-layer-number.md). File exchange remains unverified.
 
 ## Next Up
 

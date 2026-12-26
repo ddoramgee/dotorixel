@@ -872,7 +872,11 @@ export class TabState {
 			this.layerProjection.layersInStackOrder.map((layer) => layer.name)
 		);
 		const automatic = { kind: 'pixel', number } as const;
-		const result = this.#mutate({ type: 'add-pixel-layer', name: layerName('', automatic) });
+		const result = this.#mutate({
+			type: 'add-pixel-layer',
+			name: layerName('', automatic),
+			assignedNumber: number
+		});
 		if (result.changed && result.layerId) this.#automaticLayerNames.set(result.layerId, automatic);
 	};
 
