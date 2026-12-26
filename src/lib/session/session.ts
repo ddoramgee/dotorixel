@@ -4,6 +4,7 @@ import { createAutoSaveDirtyNotifier } from '$lib/canvas/editor-session/dirty-no
 import { createEditorSession } from '$lib/canvas/editor-session/create-editor-session';
 import type { InputPipeline } from '$lib/canvas/editor-session/input-pipeline.svelte';
 import type { Workspace } from '$lib/canvas/editor-session/workspace.svelte';
+import { recoverDrawings, SessionRecoveryError } from './session-recovery';
 import { SessionStorage } from './session-storage';
 import { SessionPersistence } from './session-persistence';
 import { AutoSave, type SaveProblem } from './auto-save';
@@ -53,6 +54,7 @@ export interface OpenSessionOptions {
 	foregroundColor?: Color;
 	gridColor?: string;
 	debounceMs?: number;
+	onUpgradeBlockedChange?: (blocked: boolean) => void;
 	onSaveProblemChange?: (problem: SaveProblem | null) => void;
 }
 
@@ -64,9 +66,8 @@ export interface OpenSessionOptions {
 export async function openSession(
 	options: OpenSessionOptions
 ): Promise<{ workspace: Workspace; input: InputPipeline; session: SessionHandle }> {
-	let storage: SessionStorage | undefined;
+	const storage = await SessionStorage.open(options.onUpgradeBlockedChange);
 	try {
-		storage = await SessionStorage.open();
 		const persistence = new SessionPersistence(storage);
 		const restored = await persistence.restore();
 
@@ -105,13 +106,18 @@ export async function openSession(
 			getSavedDocumentSnapshot: (docId) => persistence.getSavedDocumentSnapshot(docId),
 			dispose: () => {
 				autoSave.dispose();
-				void autoSave.whenIdle().then(() => storage!.close());
+				void autoSave.whenIdle().then(() => storage.close());
 			}
 		};
 
 		return { workspace, input, session };
 	} catch (error) {
-		storage?.close();
-		throw error;
+		try {
+			const drawings = await recoverDrawings(storage);
+			if (drawings.length) throw new SessionRecoveryError(error, drawings);
+			throw error;
+		} finally {
+			storage.close();
+		}
 	}
 }

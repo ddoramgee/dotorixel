@@ -19,6 +19,10 @@ strokes. Opening the closed drawing from My Works also fails. Found during
 - Edit, save and reload again while preserving other tabs.
 - Independently fail restoration. Keep existing storage intact and prevent
   drawing without persistence. Offer an actionable recovery path.
+- Allow read-only export of recoverable open drawings when one reference fails
+  to decode. Preserve the entire workspace across retry and restart.
+- Distinguish an IndexedDB upgrade blocked by another window from normal
+  startup. Continue automatically when the connection closes.
 
 ## Results
 
@@ -36,7 +40,8 @@ strokes. Opening the closed drawing from My Works also fails. Found during
 - Supersede the silent blank fallback for startup errors. An incomplete workspace
   could overwrite tab order and per-tab references. Skip genuinely missing records
   as before, since another tab can delete them. If a read throws, pause the whole
-  editor until retry succeeds. Persistent corruption may require separate recovery.
+  editor until retry succeeds. Offer a separate export-only view if pixels
+  remain readable.
 
 ### Verification
 
@@ -47,3 +52,26 @@ Both sets of six preserved IDs, times, active pointers and cel pixels through
 a new stroke and another reload. Other document records were unchanged.
 A separate transient invalid active layer prevented input and left both
 IndexedDB stores unchanged through retry. No user drawings were accessed.
+
+### Pre-merge review follow-up
+
+At 69ecad6 a corrupt reference in one draft blocked all drawings, and a
+pending V6 connection left the V7 editor blank during an upgrade.
+
+- P1 — `src/lib/session/session-recovery.ts` reads the open drawing IDs in
+  workspace order. It reconstructs pixel layers independently without decoding
+  references, which never contribute to pixel outputs. The storage connection
+  closes before `RecoveryExports.svelte` offers previews and existing export
+  formats. There is no partial workspace, editing surface or save loop.
+  Recovery does not repair unreadable pixels or produce editable backups.
+- P2 — `SessionStorage.open` reports the actual upgrade block and release.
+  Only the blocked state asks the user to save in other windows and close
+  them. The original open request continues without a reload.
+
+Both new Chromium reproductions failed before the fix. The regression tests
+in `e2e/editor/session-recovery.test.ts` verify downloaded PNG pixels, both
+stores including reference bytes across retry, an ordinary pending open,
+and restoration after a real V6 connection closes. A separate production
+run with an isolated persistent profile confirmed identical records after
+the debounce interval and a full browser restart. The original ABC/BAC
+matrix passed again for existing and new drawings.

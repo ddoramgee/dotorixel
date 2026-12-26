@@ -124,6 +124,10 @@
 	"landing_roadmap_offline_title": "Offline App",
 	"landing_roadmap_offline_desc": "A native app that works without an internet connection.",
 
+	"session_opening": "Opening your workspace…",
+	"session_upgrade_blocked": "Close other DOTORIXEL tabs and windows after saving your changes. This window will resume automatically.",
+	"session_recovery_available": "Some drawings could not be opened for editing. Editing is paused to protect your work. You can export the available pixels below. Exports do not include layers or references.",
+	"session_export_failed": "Could not export this drawing. Try another format.",
 	"session_restore_failed": "Could not open your workspace. Editing is paused to protect your drawings. Check browser storage access and retry.",
 	"session_restore_retry": "Retry opening",
 	"autosave_failed_title": "Auto-save failed",

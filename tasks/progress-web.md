@@ -13,7 +13,7 @@ None.
 ## Last Completed
 
 [WEB-001 — Restore reordered frames and protect drawings on session failure](../issues/WEB-001-restore-frame-identity.md).
-Reordered frames retain their IDs and cels. Failed startup blocks editing until retry.
+Reordered frames retain IDs and cels. Failed restores offer read-only export. Blocked upgrades resume when the other window closes.
 
 ## Next Up
 
