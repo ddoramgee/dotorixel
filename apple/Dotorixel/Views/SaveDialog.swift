@@ -6,12 +6,11 @@ import SwiftUI
 /// callbacks and presents this in a sheet.
 struct SaveDialog: View {
     let documentName: String
-    let onSave: (String?) -> Void
+    let onSave: (TitleEdit) -> Void
     let onDelete: () -> Void
     let onCancel: () -> Void
 
-    // A write, even retyping the suggested text, makes the title literal.
-    @State private var editedName: String?
+    @State private var titleEdit: TitleEdit = .keepExisting
     @FocusState private var isNameFocused: Bool
 
     /// Web `.save-dialog` sizes (raw CSS values, not tokens).
@@ -32,8 +31,8 @@ struct SaveDialog: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(DesignTokens.textSecondary)
                 TextField("", text: Binding(
-                    get: { editedName ?? documentName },
-                    set: { editedName = $0 }
+                    get: { titleEdit.text(existing: documentName) },
+                    set: { titleEdit = .literal($0) }
                 ))
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
@@ -49,7 +48,7 @@ struct SaveDialog: View {
                             )
                     }
                     .focused($isNameFocused)
-                    .onSubmit { onSave(editedName) }
+                    .onSubmit { onSave(titleEdit) }
             }
 
             HStack(spacing: DesignTokens.space3) {
@@ -57,7 +56,7 @@ struct SaveDialog: View {
                 actionButton("Cancel", foreground: DesignTokens.textSecondary, action: onCancel)
                 actionButton("Delete", foreground: destructive, action: onDelete)
                 Button {
-                    onSave(editedName)
+                    onSave(titleEdit)
                 } label: {
                     Text("Save")
                         .font(.system(size: 13, weight: .semibold))

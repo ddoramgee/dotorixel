@@ -15,6 +15,7 @@ Use the owning track section for new entries. Put the full issue ID in `#`, incl
 
 | # | Task | Date |
 |---|------|------|
+| APPLE-002 | [APPLE-001 follow-up — Clarify automatic layer history and explicit title edits](../issues/APPLE-002-automatic-name-refactor.md) | 2026-12-27 |
 | APPLE-001 | [Bug fix — Localize automatic Apple artwork and layer names](../issues/APPLE-001-automatic-names.md) | 2026-12-27 |
 
 ## Earlier completions

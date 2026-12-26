@@ -36,7 +36,7 @@ struct SaveFlowCloseDecisionTests {
         tab.beginStroke(at: ScreenCanvasCoords(x: 1, y: 1))
         tab.endStroke()
         try await persistence.save(workspace.toSnapshot(), dirtyDocIds: nil)
-        try await persistence.saveDocumentAs(id: tab.documentId, name: "Kept")
+        try await persistence.saveDocumentAs(id: tab.documentId, titleEdit: .literal("Kept"))
 
         await flow.requestCloseTab(documentId: tab.documentId)
 
@@ -104,7 +104,7 @@ struct SaveFlowDialogResolutionTests {
     func saveKeepsDocumentAndClosesTab() async throws {
         let (flow, workspace, persistence, docId) = try await makePendingFixture()
 
-        await flow.confirmSave(name: "My Sprite")
+        await flow.confirmSave(titleEdit: .literal("My Sprite"))
 
         #expect(flow.pendingSave == nil)
         #expect(workspace.tabs.count == 1)
@@ -163,7 +163,7 @@ struct SaveFlowDialogResolutionTests {
         tab.endStroke()
         await flow.requestCloseTab(documentId: tab.documentId)
 
-        await flow.confirmSave(name: "Kept")
+        await flow.confirmSave(titleEdit: .literal("Kept"))
 
         // The dialog dismisses but the tab survives — the user's work must
         // not be handed to the closed-tab cleanup on a failed keep.
@@ -214,7 +214,7 @@ struct SaveFlowDialogResolutionTests {
         let flow = SaveFlow(workspace: workspace, persistence: persistence, flush: { false })
         await flow.requestCloseTab(documentId: tab.documentId)
 
-        await flow.confirmSave(name: "Kept")
+        await flow.confirmSave(titleEdit: .literal("Kept"))
 
         // Closing would preserve the stale record as "saved" while the
         // latest edits are lost; the tab stays and nothing is marked kept.
@@ -235,7 +235,7 @@ struct SaveFlowDialogResolutionTests {
         // The strip mutates while the dialog is up: the first tab closes,
         // shifting every position left.
         workspace.closeTab(0)
-        await flow.confirmSave(name: "Kept")
+        await flow.confirmSave(titleEdit: .literal("Kept"))
 
         // The dialog's document — not whatever now sits at its old index —
         // is the one saved and closed.
@@ -270,8 +270,8 @@ struct SaveFlowBrowserTests {
         stored.beginStroke(at: ScreenCanvasCoords(x: 2, y: 1))
         stored.endStroke()
         try await persistence.save(workspace.toSnapshot(), dirtyDocIds: nil)
-        try await persistence.saveDocumentAs(id: stored.documentId, name: "Stored")
-        try await persistence.saveDocumentAs(id: workspace.tabs[0].documentId, name: "Open")
+        try await persistence.saveDocumentAs(id: stored.documentId, titleEdit: .literal("Stored"))
+        try await persistence.saveDocumentAs(id: workspace.tabs[0].documentId, titleEdit: .literal("Open"))
         workspace.closeTab(1)
         try await persistence.save(workspace.toSnapshot(), dirtyDocIds: nil)
 
@@ -343,8 +343,14 @@ struct SaveFlowBrowserTests {
 
 @MainActor
 struct AutomaticTitleTests {
-    @Test(arguments: [nil, "Untitled 1", "제목 없음 1", "씨앗"] as [String?])
-    func savedTitleTracksEditingIntent(input: String?) async throws {
+    @Test(arguments: [
+        (TitleEdit.keepExisting, "無題 1", "제목 없음 1"),
+        (.literal("Untitled 1"), "Untitled 1", "Untitled 1"),
+        (.literal("제목 없음 1"), "제목 없음 1", "제목 없음 1"),
+        (.literal("씨앗"), "씨앗", "씨앗"),
+        (.literal(""), "", "")
+    ])
+    func savedTitleTracksEditingIntent(edit: TitleEdit, japanese: String, korean: String) async throws {
         let (flow, workspace, _) = try makeFlowFixture()
         let tab = workspace.activeTab
         tab.beginStroke(at: ScreenCanvasCoords(x: 1, y: 1))
@@ -352,11 +358,11 @@ struct AutomaticTitleTests {
         _ = workspace.addTab()
         await flow.requestCloseTab(documentId: tab.documentId, locale: Locale(identifier: "ko"))
         #expect(flow.pendingSave?.documentName == "제목 없음 1")
-        await flow.confirmSave(name: input)
+        await flow.confirmSave(titleEdit: edit)
         await flow.openBrowser()
         let card = try #require(flow.browserDocuments?.first)
-        #expect(card.displayName(in: Locale(identifier: "ja")) == (input ?? "無題 1"))
+        #expect(card.displayName(in: Locale(identifier: "ja")) == japanese)
         await flow.selectSavedDocument(id: card.id)
-        #expect(workspace.activeTab.displayName(in: Locale(identifier: "ko")) == (input ?? "제목 없음 1"))
+        #expect(workspace.activeTab.displayName(in: Locale(identifier: "ko")) == korean)
     }
 }

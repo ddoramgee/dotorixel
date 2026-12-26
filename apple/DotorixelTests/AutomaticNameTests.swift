@@ -25,6 +25,25 @@ struct AutomaticNameTests {
         #expect(restored.activeTab.layersInPanelOrder(in: korean).map(\.name) == ["레이어 2"])
     }
 
+    @Test func snapshotsIncludeOnlyLiveAutomaticLayersAcrossHistory() {
+        let tab = Workspace(width: 4, height: 4).activeTab
+        let first = tab.activeLayerId
+        tab.addLayer()
+        let second = tab.activeLayerId
+
+        tab.removeLayer(id: second)
+        #expect(tab.toSnapshot().document.automaticNames == [first: .pixel(1)])
+        #expect(tab.layersInPanelOrder(in: korean).map(\.name) == ["레이어 1"])
+
+        tab.handleUndo()
+        #expect(tab.toSnapshot().document.automaticNames == [first: .pixel(1), second: .pixel(2)])
+        #expect(tab.layersInPanelOrder(in: japanese).map(\.name) == ["レイヤー 2", "レイヤー 1"])
+
+        tab.handleRedo()
+        #expect(tab.toSnapshot().document.automaticNames == [first: .pixel(1)])
+        #expect(tab.layersInPanelOrder(in: japanese).map(\.name) == ["レイヤー 1"])
+    }
+
     private func reopen(_ workspace: Workspace) async throws -> Workspace {
         let container = try ModelContainer(
             for: DocumentRecord.self, WorkspaceRecord.self,
@@ -60,14 +79,19 @@ struct AutomaticNameTests {
         let workspace = Workspace(width: 4, height: 4)
         let tab = workspace.activeTab
         let rgba = Data([0, 0, 0, 255])
+        let pixel = tab.activeLayerId
         try tab.setReferenceLayer(ReferenceImageSource(name: "", rgba: rgba, width: 1, height: 1))
+        let reference = tab.activeLayerId
         try tab.setReferenceLayer(ReferenceImageSource(name: "Reference", rgba: rgba, width: 1, height: 1))
+        #expect(tab.toSnapshot().document.automaticNames == [pixel: .pixel(1)])
         #expect(tab.layersInPanelOrder(in: korean).last?.name == "Reference")
         tab.handleUndo()
         #expect(tab.layersInPanelOrder(in: korean).last?.name == "참조")
+        #expect(tab.toSnapshot().document.automaticNames == [pixel: .pixel(1), reference: .reference])
         let restored = try await reopen(workspace)
         #expect(restored.activeTab.layersInPanelOrder(in: japanese).last?.name == "参照")
         tab.handleRedo()
+        #expect(tab.toSnapshot().document.automaticNames == [pixel: .pixel(1)])
         let named = try await reopen(workspace)
         #expect(named.activeTab.layersInPanelOrder(in: japanese).last?.name == "Reference")
     }

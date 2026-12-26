@@ -807,7 +807,7 @@ struct SessionPersistenceTests {
 
         #expect(await persistence.isDocumentSaved(id: docId) == false)
 
-        try await persistence.saveDocumentAs(id: docId, name: "My Sprite")
+        try await persistence.saveDocumentAs(id: docId, titleEdit: .literal("My Sprite"))
 
         #expect(await persistence.isDocumentSaved(id: docId))
     }
@@ -819,7 +819,7 @@ struct SessionPersistenceTests {
         let workspace = Workspace(width: 4, height: 4)
         let keptId = workspace.addTab().documentId
         try await persistence.save(workspace.toSnapshot(), dirtyDocIds: nil)
-        try await persistence.saveDocumentAs(id: keptId, name: "Kept")
+        try await persistence.saveDocumentAs(id: keptId, titleEdit: .literal("Kept"))
 
         workspace.closeTab(1)
         try await persistence.save(workspace.toSnapshot(), dirtyDocIds: nil)
@@ -848,8 +848,8 @@ struct SessionPersistenceTests {
         newestTab.endStroke()
         try await persistence.save(workspace.toSnapshot(), dirtyDocIds: [newestId])
 
-        try await persistence.saveDocumentAs(id: olderId, name: "Older")
-        try await persistence.saveDocumentAs(id: newestId, name: "Newest")
+        try await persistence.saveDocumentAs(id: olderId, titleEdit: .literal("Older"))
+        try await persistence.saveDocumentAs(id: newestId, titleEdit: .literal("Newest"))
 
         let summaries = await persistence.savedDocumentSummaries()
 
@@ -887,7 +887,7 @@ struct SessionPersistenceTests {
         ))
 
         try await persistence.save(workspace.toSnapshot(), dirtyDocIds: nil)
-        try await persistence.saveDocumentAs(id: tab.documentId, name: "Traced")
+        try await persistence.saveDocumentAs(id: tab.documentId, titleEdit: .literal("Traced"))
 
         let summary = try #require(await persistence.savedDocumentSummaries().first)
         let transparentOffset = (0 * 4 + 0) * 4
@@ -910,7 +910,7 @@ struct SessionPersistenceTests {
         // Unsaved: not openable from the browser.
         #expect(await persistence.savedDocumentSnapshot(id: tab.documentId) == nil)
 
-        try await persistence.saveDocumentAs(id: tab.documentId, name: "Kept")
+        try await persistence.saveDocumentAs(id: tab.documentId, titleEdit: .literal("Kept"))
         let snapshot = try #require(await persistence.savedDocumentSnapshot(id: tab.documentId))
 
         #expect(snapshot.id == tab.documentId)
@@ -935,7 +935,7 @@ struct SessionPersistenceTests {
         let frames = tab.document.frames()
         tab.toggleOnionSkin()
         try await persistence.save(workspace.toSnapshot(), dirtyDocIds: nil)
-        try await persistence.saveDocumentAs(id: tab.documentId, name: "Anim")
+        try await persistence.saveDocumentAs(id: tab.documentId, titleEdit: .literal("Anim"))
 
         // The thumbnail is the active frame's composite — the frames hold
         // distinct content, so the wrong frame would show.
