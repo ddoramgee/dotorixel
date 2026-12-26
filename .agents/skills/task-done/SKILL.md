@@ -11,6 +11,8 @@ When a task item is completed, follow these steps in order, then create a git co
 
 ## Steps
 
+Read `tasks/progress.md` and identify the owning issue and track from the assignment and branch. Ask if unclear. Use `tasks/progress-web.md` with `tasks/todo.md` for Web and `tasks/progress-apple.md` with `tasks/todo-apple.md` for Apple. Leave the routing page and the other track's files intact. Confirm acceptance evidence before closing manual or cross-platform work.
+
 ### 1. Update the issue file
 
 Find the issue file for the current task in `issues/`.
@@ -39,29 +41,25 @@ Find the issue file for the current task in `issues/`.
 
 ### 2. Update done.md
 
-Add a row at the top of the table in `tasks/done.md` (just below the header row) linking to the issue file. Use the issue file number as the `#` column:
+Add a row immediately under the Web or Apple table header in `tasks/done.md` for the owning track. Preserve the other table and earlier completions. Include the plan ID and link to the issue file. Use the issue file number as the `#` column:
 
 ```text
-| NNN | [Task Title](../issues/NNN-slug.md) | YYYY-MM-DD |
+| NNN | [Plan ID — Task Title](../issues/NNN-slug.md) | YYYY-MM-DD |
 ```
 
 ### 3. Update todo.md
 
-Remove the completed item from `tasks/todo.md`.
+Remove only the completed item from the owning queue. Preserve parent plan IDs until every required child and acceptance check is done. Keep outstanding cross-track checks open.
 
 ### 4. Update progress.md
 
-`tasks/progress.md` is **orientation for the next session**, not a changelog. Keep it tight: a reader should pick up "where are we, what just shipped, what's next" in seconds. Implementation details live in the issue file — link to it instead of restating it.
+Update only the selected progress file. Keep its links and any unrelated paused work.
 
-- **"Currently Working On"** — overwrite, do not append. 1–3 sentences max.
-  - If the completed task has a `parent` PRD (check issue frontmatter) and sibling sub-issues remain open: keep "Currently Working On" as the parent PRD title with a link (e.g., `Tab system — multi-image workflow ([PRD](../issues/002-tab-system.md))`) and a brief progress summary (how many sub-issues done / remaining, what just unblocked).
-  - Otherwise: set to "None".
-- **"Last Completed"** — overwrite, do not append. 1–3 sentences max: link to the issue + the one or two facts a future reader needs (notable invariant locked in, out-of-scope follow-up). No function names, file paths, type signatures, or per-sub-issue change-by-change recaps — those are in the issue file.
-- **"Next Up"**: While the "Ordered plan" in `tasks/todo.md` has remaining steps, keep its link and list only the first remaining step, retaining its plan ID. Keep a step until all its sub-issues are done. If blocked, record the blocker and ask before changing order. Leave independent candidates in the backlog.
-- After the ordered plan is exhausted:
-  1. Enumerate **every** uncompleted item in `tasks/todo.md` across all sections and milestones.
-  2. Filter by dependency readiness — only keep items that can start now.
-  3. List the independent items as bullet points; per-item note ≤ 1 line. Strip notes that have become stale (e.g., "blocked on X" when X is now done).
+- Currently Working On: retain the parent and remaining children if an active PRD continues. Otherwise set to None.
+- Last Completed: replace with the issue link and a short verified outcome.
+- Paused or blocked: save incomplete IDs, missing evidence, branch and resume conditions. Recheck dependencies after integration.
+- Next Up: list the next ready item with its plan ID. Prefer ready children of the current PRD. Web follows the first ready ordered step and revisits delayed exchange checks when available. Apple follows the selection rules in its plan, including native priorities and device availability. If no item is ready, explain the blocker outside Next Up and ask for direction. Never refill from the other queue.
+- Check shared log entries, issue numbers and platform notes against the integration base. Preserve concurrent entries and recheck both tracks after merge.
 
 ### 5. Update platform-status.md
 
@@ -83,8 +81,9 @@ If the completed task added or changed any feature implementation, update `docs/
 
 ### 6. Git commit
 
-**Guard: verify current branch is not `main`.** If on `main`, stop and alert the user — do not commit.
-- **Exception — .pen-only tasks**: If the task only modified `.pen` files (Design/Sync tasks), committing on `main` is allowed. No PR is needed. After committing, push to remote.
-- **Exception — planning-only tasks**: If the task only created/modified issue files (`issues/`) and task tracking files (`tasks/`), with no implementation code, committing on `main` is allowed. No PR is needed. After committing, push to remote.
+**Guard**: Check the branch before committing. On main stop unless a standalone exception below applies.
+- During concurrent work stay on the assigned branch, including design and planning. Remote publication requires user authorization.
+- **Exception — standalone .pen-only tasks outside concurrent work**: If the task only modified `.pen` files (Design/Sync tasks), committing on `main` is allowed. No PR is needed.
+- **Exception — standalone planning-only tasks outside concurrent work**: For documentation-only work covered by the AGENTS.md non-code exception, committing on `main` is allowed. No PR is needed.
 
 Commit changes and task updates together.

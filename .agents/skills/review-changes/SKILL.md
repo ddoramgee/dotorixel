@@ -27,7 +27,7 @@ Before going further, confirm the fixed point resolves (`git rev-parse <fixed-po
 Look for the originating spec, in this order:
 
 1. A path the user passed as an argument.
-2. `tasks/progress.md` — "Currently Working On" links the issue or PRD the branch is serving.
+2. Use `tasks/progress.md` to resolve the branch track, then check its progress and queue for the issue or PRD. Check Last Completed for finished work and preserve the other track’s state.
 3. An issue file under `issues/` matching the branch name or feature. If its front-matter names a `parent` PRD, read that too — the PRD carries the user stories the issue only slices.
 4. If nothing is found, ask the user where the spec is. If they say there isn't one, the **Spec** sub-agent will skip and report "no spec available".
 

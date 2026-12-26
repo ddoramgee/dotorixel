@@ -64,37 +64,29 @@ Implementation tasks are managed through files in the `tasks/` directory.
 
 | File / Directory | Purpose |
 |------|---------|
-| [tasks/todo.md](tasks/todo.md) | Full task list (items removed on completion) |
-| [tasks/progress.md](tasks/progress.md) | Currently working on / last completed / next up |
-| [tasks/done.md](tasks/done.md) | Completion log |
+| [tasks/progress.md](tasks/progress.md) | Track selection, ownership and integration |
+| [Web](tasks/progress-web.md) · [Web queue](tasks/todo.md) | Web progress and ordered plan |
+| [Apple](tasks/progress-apple.md) · [Apple queue](tasks/todo-apple.md) | Native progress, parity and platform-specific work |
+| [tasks/done.md](tasks/done.md) | Shared completion log |
 
 ### Starting a Task
 
-Run the `/task-start` skill.
-
-1. Read `tasks/progress.md` to understand the current state.
-2. If there are 2+ items in "Next Up", ask the user which task to work on.
-3. Classify the item and route to the appropriate skill (to-spec / to-tickets / tdd).
+Run the `/task-start` skill. Read `tasks/progress.md` and resolve Web or Apple before selecting work. Use the matching progress file and queue. Confirm the track if ambiguous. Resume the assigned branch or use a separate branch and worktree for each concurrent session. Coordinate shared contracts before editing.
 
 ### Completing a Task
 
-When a task item is completed, notify the user and suggest using the `/task-done` skill. Running `/task-done` performs the following steps, then creates a git commit.
-
-1. **Update issue file**: Append results, key decisions, and notes to the task's issue file in `issues/`.
-2. **Update done.md**: Add a row to the completion log.
-3. **Update todo.md**: Remove the completed item from `tasks/todo.md`.
-4. **Update progress.md**: Set current to "None", update last completed, refresh next up.
-5. **Git commit**: Include implementation code and task updates in a single commit.
+Notify the user and suggest `/task-done`. Update the owning issue, shared completion log, owning queue and progress only, and platform status when applicable. Preserve the other track's work during integration. Commit task and implementation updates together. Follow the [issue tracker](docs/agents/issue-tracker.md) for new IDs.
 
 ### Branch Rule
 
 - Task work is always done on a work branch, never directly on `main`.
 - Before writing any implementation code, verify the current branch is not `main`. If it is, create and switch to a work branch first.
-- **Exception — non-code tasks**: Tasks that don't modify production code or tests (e.g., `.pen` design files, `issues/*.md`, `tasks/*.md`, `docs/`, `CONTEXT.md`, `AGENTS.md`, `.agents/skills/`, `.claude/skills/`) do not require a work branch or PR. Commit directly to `main`.
+- During concurrent work, track-specific planning and design also use separate branches and worktrees.
+- **Exception — standalone non-code tasks outside concurrent work**: Tasks that don't modify production code or tests (e.g., `.pen` design files, `issues/*.md`, `tasks/*.md`, `docs/`, `CONTEXT.md`, `AGENTS.md`, `.agents/skills/`, `.claude/skills/`) do not require a work branch or PR. Commit directly to `main`.
 
 ### Principles
 
-- Work on one task item at a time. Never work on two or more items simultaneously.
+- One active item per track and one track per session. Web and Apple may run concurrently. Never assign the same task twice.
 
 ## Development Guide
 
@@ -180,7 +172,7 @@ When deciding whether to implement logic in the Rust core (shared via WASM + Uni
 
 ### Issue tracker
 
-Issues live as local markdown files at `issues/NNN-slug.md`, and progress is tracked through `tasks/{todo,progress,done}.md`. See `docs/agents/issue-tracker.md`.
+Issues live as local markdown files at `issues/NNN-slug.md`, and track selection starts at `tasks/progress.md`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

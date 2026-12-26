@@ -11,7 +11,7 @@ A pixel art editor you can open anywhere and start drawing right away.
 
 > Currently working on: **Milestone 4 — Animation-Capable Editor**
 
-The [ordered plan](tasks/todo.md#ordered-plan) starts with portable single artwork files, then optional projects, project exchange, categories and production guides, and game engine and AI workflow trials. Drawing and saving without a project stays supported. See [current progress](tasks/progress.md) for the next step.
+The [Web plan](tasks/todo.md#ordered-plan) starts with portable single artwork files, then optional projects, project exchange, categories and production guides, and game engine and AI workflow trials. Drawing and saving without a project stays supported. The [Apple plan](tasks/todo-apple.md) covers native interaction, reliability, web parity and exchange. [Choose a track](tasks/progress.md) to resume work.
 
 ### Milestone 1 — Usable Editor ✓
 

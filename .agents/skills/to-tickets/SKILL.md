@@ -7,7 +7,7 @@ description: Break a plan, spec, or PRD into independently-grabbable tickets on 
 
 Break a plan into independently-grabbable **tickets** — tracer-bullet vertical slices, each declaring the tickets that **block** it. This project publishes each ticket as an issue file under `issues/`, so "ticket" and "issue" mean the same thing here.
 
-The issue tracker and triage label vocabulary should have been provided to you.
+Resolve the owning queue via `tasks/progress.md`. Use `docs/agents/issue-tracker.md` for track-specific numbering and `docs/agents/triage-labels.md` for status. Keep plan IDs and link cross-track dependencies without assigning the same work twice.
 
 ## Process
 

@@ -1,5 +1,19 @@
 # Done
 
+Use the owning track section for new entries. Retain the plan ID in the task label.
+
+## Web
+
+| # | Task | Date |
+|---|------|------|
+
+## Apple
+
+| # | Task | Date |
+|---|------|------|
+
+## Earlier completions
+
 | # | Task | Date |
 |---|------|------|
 | 307 | [Web auto-save quota warning and retry](../issues/307-web-autosave-quota.md) | 2026-12-25 |
