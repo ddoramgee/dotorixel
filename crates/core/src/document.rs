@@ -20,6 +20,11 @@ pub enum LayerError {
         id: Uuid,
     },
     RemoveLastLayer,
+    LayerNumberTooLow {
+        assigned: u32,
+        minimum: u32,
+    },
+    LayerNumberExhausted,
     LayerKindMismatch {
         id: Uuid,
         expected: LayerKindTag,
@@ -31,6 +36,11 @@ impl fmt::Display for LayerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::LayerNotFound { id } => write!(f, "Layer with id {id} not found"),
+            Self::LayerNumberTooLow { assigned, minimum } => write!(
+                f,
+                "Layer number {assigned} is below the next available number {minimum}"
+            ),
+            Self::LayerNumberExhausted => write!(f, "No higher layer number can be stored"),
             Self::RemoveLastLayer => write!(
                 f,
                 "Cannot remove the last remaining layer. A document must contain at least one layer."
@@ -439,6 +449,34 @@ impl Document {
     /// is not decremented by [`remove_layer`](Self::remove_layer), so layer
     /// numbers remain monotonic across the document's lifetime.
     pub fn add_layer(&mut self, new_id: Uuid, name: String) {
+        self.insert_pixel_layer(new_id, name);
+        self.next_layer_number = self.next_layer_number.saturating_add(1);
+    }
+
+    /// Adds a pixel layer after the caller has skipped conflicting numbers.
+    /// Rejects a number below the current counter or without a representable
+    /// successor before changing the document. The name is opaque to the core.
+    pub fn add_layer_with_number(
+        &mut self,
+        new_id: Uuid,
+        name: String,
+        assigned: u32,
+    ) -> Result<(), LayerError> {
+        if assigned < self.next_layer_number {
+            return Err(LayerError::LayerNumberTooLow {
+                assigned,
+                minimum: self.next_layer_number,
+            });
+        }
+        let next = assigned
+            .checked_add(1)
+            .ok_or(LayerError::LayerNumberExhausted)?;
+        self.insert_pixel_layer(new_id, name);
+        self.next_layer_number = next;
+        Ok(())
+    }
+
+    fn insert_pixel_layer(&mut self, new_id: Uuid, name: String) {
         debug_assert!(
             !self.layers.iter().any(|l| l.id == new_id),
             "add_layer called with a UUID already present in the stack"
@@ -462,7 +500,6 @@ impl Document {
             },
         );
         self.active_layer_id = new_id;
-        self.next_layer_number += 1;
     }
 
     /// Sets the singleton Reference Layer, replacing the existing Reference
@@ -514,7 +551,7 @@ impl Document {
         );
         self.active_layer_id = new_id;
         if !replaced_existing {
-            self.next_layer_number += 1;
+            self.next_layer_number = self.next_layer_number.saturating_add(1);
         }
         Ok(())
     }
@@ -3318,6 +3355,24 @@ mod tests {
             Err(LayerError::LayerNotFound { id: unknown })
         );
         assert_eq!(doc.layers().len(), 1);
+    }
+
+    #[test]
+    fn assigned_layer_number_advances_past_skips_and_rejects_invalid_edits() {
+        let mut doc = Document::new(1, 1, Uuid::new_v4(), "A".into()).unwrap();
+        let id = Uuid::new_v4();
+        doc.add_layer_with_number(id, "B".into(), 4).unwrap();
+        doc.remove_layer(id).unwrap();
+        assert_eq!(doc.next_layer_number(), 5);
+
+        let before = doc.clone();
+        for number in [4, u32::MAX] {
+            assert!(doc.add_layer_with_number(id, "C".into(), number).is_err());
+            assert_eq!(doc, before);
+        }
+        doc.add_layer_with_number(id, "D".into(), u32::MAX - 1)
+            .unwrap();
+        assert_eq!(doc.next_layer_number(), u32::MAX);
     }
 
     #[test]
