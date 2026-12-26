@@ -12,7 +12,7 @@ None.
 
 ## Last Completed
 
-[APPLE-001 — Automatic names](../issues/APPLE-001-automatic-names.md) — Verified localized names and legacy preservation with SHARED-001 numbering across deletion, history and SwiftData restoration on `apple/auto-names`.
+[APPLE-002 — Automatic name refactor](../issues/APPLE-002-automatic-name-refactor.md) — Verified live layer snapshots and explicit title edits on macOS and the iPad simulator on `apple/name-refactor`.
 
 ## Next Up
 

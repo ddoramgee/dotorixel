@@ -19,9 +19,7 @@ enum AutomaticName: Equatable {
         return String(localized: localized)
     }
 
-    /// Compare generated candidates in every supported language. A literal
-    /// can block a number without ever acquiring automatic provenance.
-    static func availableNumber(
+    static func firstAvailableNumberAcrossLocales(
         startingAt first: Int, avoiding names: Set<String>, for makeName: (Int) -> AutomaticName
     ) -> Int {
         let locales = ["en", "ko", "ja"].map { Locale(identifier: $0) }

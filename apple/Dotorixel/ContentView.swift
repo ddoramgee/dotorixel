@@ -136,7 +136,7 @@ struct ContentView: View {
                 if let pending = saveFlow.pendingSave {
                     SaveDialog(
                         documentName: pending.documentName,
-                        onSave: { name in Task { await saveFlow.confirmSave(name: name) } },
+                        onSave: { titleEdit in Task { await saveFlow.confirmSave(titleEdit: titleEdit) } },
                         onDelete: { Task { await saveFlow.confirmDelete() } },
                         onCancel: { saveFlow.cancelSave() }
                     )
