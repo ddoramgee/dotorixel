@@ -1,5 +1,7 @@
 # Progress
 
+Follow the [ordered plan](todo.md#ordered-plan) adopted 2026-12-26. Other items stay in the backlog. Plan numbers are not issue numbers.
+
 ## Currently Working On
 
 None.
@@ -11,27 +13,4 @@ A single warning stays visible until the affected changes are saved.
 
 ## Next Up
 
-- [255 — Apple Pencil device verification (HITL)](../issues/255-apple-pencil-device-verification.md)
-- Project file format (JSON-based) + save/load
-- Feature guide page (basic usage instructions)
-- Feedback link to Google Form
-- (review) In-editor feedback widget
-- Reference image window polish — opacity slider, lock toggle, flip H/V, rotate
-- Reference image import — clipboard paste support
-- Design: share artwork dialog — URL sharing dialog UI (.pen)
-- Share artwork via URL
-- FG/BG swap UI improvements
-- Dark mode toggle UI
-- Document rename — spans both shells' saved-work browsers
-- Document error conditions on `PixelCanvas` public API
-- Canvas resize via border drag
-- Timelapse recording
-- TimelinePanel mobile touch targets — frame + row icon buttons ≥44px on the mobile Timeline tab
-- Web pen priority — palm rejection + hover target cell (web counterpart of 252–254)
-- Apple tab strip keyboard navigation — ArrowLeft/Right + Home/End roving focus
-- Apple Reference placement deactivation cleanup — cancel retained drafts when leaving the Reference Layer
-- Apple drag interruption recovery — first reproduce residual state after interruption on a physical device
-- Apple bindings staleness guard — regenerate Swift bindings on binding-surface change; hit again in 285 and 382
-- Apple toggleGrid dirty marking — align with the 292 onion-skin toggle's workspace mark
-- Web hydration opacity validation — port the Apple `from_layers` opacity guard
-- Web shared-state document rewrite — avoid document writes for workspace-only changes
+- 1.1 — Map what a still and a layered animation must preserve across web and Apple

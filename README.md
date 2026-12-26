@@ -11,6 +11,8 @@ A pixel art editor you can open anywhere and start drawing right away.
 
 > Currently working on: **Milestone 4 — Animation-Capable Editor**
 
+The [ordered plan](tasks/todo.md#ordered-plan) starts with portable single artwork files, then optional projects, project exchange, categories and production guides, and game engine and AI workflow trials. Drawing and saving without a project stays supported. See [current progress](tasks/progress.md) for the next step.
+
 ### Milestone 1 — Usable Editor ✓
 
 The foundation: enough tools and polish to create real pixel art.
@@ -42,13 +44,13 @@ Layer support, selection, project persistence, and reference imagery for larger 
 
 ### Milestone 4 — Animation-Capable Editor
 
-Frame-by-frame animation workflow, plus project file format and editor polish carried over from Milestone 3.
+Frame-by-frame animation workflow, plus editable artwork files and editor polish carried over from Milestone 3.
 
 - Frame management and timeline UI
 - Onion skinning
 - Animation preview
 - GIF and spritesheet export
-- Project file format (JSON-based save/load)
+- Portable editable artwork files (evaluate JSON first)
 - Apple Pencil: hover preview + palm rejection
 - Feature guide page
 

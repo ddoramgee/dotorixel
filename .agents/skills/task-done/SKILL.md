@@ -57,7 +57,8 @@ Remove the completed item from `tasks/todo.md`.
   - If the completed task has a `parent` PRD (check issue frontmatter) and sibling sub-issues remain open: keep "Currently Working On" as the parent PRD title with a link (e.g., `Tab system — multi-image workflow ([PRD](../issues/002-tab-system.md))`) and a brief progress summary (how many sub-issues done / remaining, what just unblocked).
   - Otherwise: set to "None".
 - **"Last Completed"** — overwrite, do not append. 1–3 sentences max: link to the issue + the one or two facts a future reader needs (notable invariant locked in, out-of-scope follow-up). No function names, file paths, type signatures, or per-sub-issue change-by-change recaps — those are in the issue file.
-- **"Next Up"**:
+- **"Next Up"**: While the "Ordered plan" in `tasks/todo.md` has remaining steps, keep its link and list only the first remaining step, retaining its plan ID. Keep a step until all its sub-issues are done. If blocked, record the blocker and ask before changing order. Leave independent candidates in the backlog.
+- After the ordered plan is exhausted:
   1. Enumerate **every** uncompleted item in `tasks/todo.md` across all sections and milestones.
   2. Filter by dependency readiness — only keep items that can start now.
   3. List the independent items as bullet points; per-item note ≤ 1 line. Strip notes that have become stale (e.g., "blocked on X" when X is now done).
