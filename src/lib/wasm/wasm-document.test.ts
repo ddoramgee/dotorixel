@@ -4,6 +4,18 @@ import { WasmDocument, WasmMarqueeRegion } from '$wasm/dotorixel_wasm';
 const LAYER_ID = '00000000-0000-4000-8000-000000000001';
 
 describe('WasmDocument', () => {
+	it('rejects invalid assigned numbers before JavaScript can truncate or wrap them', () => {
+		const document = new WasmDocument(2, 2, LAYER_ID, 'Layer 1');
+		const id = '00000000-0000-4000-8000-000000000002';
+		for (const number of [1, -1, 2.5, NaN, Infinity, 2 ** 32 - 1, 2 ** 32 + 3]) {
+			expect(() => document.add_layer_with_number(id, 'Layer', number)).toThrow(/layer number/i);
+			expect(document.layer_count()).toBe(1);
+			expect(document.next_layer_number()).toBe(2);
+		}
+		document.add_layer_with_number(id, 'Layer 4', 4);
+		expect(document.next_layer_number()).toBe(5);
+	});
+
 	it('rejects region compositing buffers whose length does not match the region', () => {
 		const document = new WasmDocument(2, 2, LAYER_ID, 'Layer 1');
 		const region = WasmMarqueeRegion.from_drag(0, 0, 1, 1);

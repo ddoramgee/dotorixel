@@ -54,6 +54,8 @@ interface CachedReferenceLayerSource {
 export class DocumentLayerProjection {
 	#source?: CachedReferenceLayerSource;
 
+	constructor(private readonly displayName = (record: LayerMetadata) => record.name) {}
+
 	#clearReferenceSource(): undefined {
 		this.#source = undefined;
 		return undefined;
@@ -75,7 +77,7 @@ export class DocumentLayerProjection {
 
 			stackLayers.push({
 				id: record.id,
-				name: record.name,
+				name: this.displayName(record),
 				visible: record.visible,
 				opacity: record.opacity,
 				kind,

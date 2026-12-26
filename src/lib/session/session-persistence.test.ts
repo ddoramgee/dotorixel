@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto';
+import { overwriteGetLocale } from '$lib/paraglide/runtime';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { WorkspaceSnapshot, TabSnapshot } from '$lib/canvas/workspace-snapshot';
 import type { ReferenceImage } from '$lib/reference-images/reference-image-types';
@@ -104,6 +105,105 @@ describe('SessionPersistence', () => {
 	afterEach(() => {
 		storage.close();
 		indexedDB.deleteDatabase('dotorixel');
+	});
+
+	describe('automatic names', () => {
+		const deps = { keyboard: { getShiftHeld: () => false }, notifier: createFakeDirtyNotifier() };
+
+		afterEach(() => overwriteGetLocale(() => 'en'));
+
+		async function reopen(locale: 'en' | 'ko') {
+			overwriteGetLocale(() => locale);
+			return new Workspace({ ...deps, restored: (await persistence.restore())! });
+		}
+
+		it('preserves mixed unmarked names and translates only the newly added layer', async () => {
+			const legacy = makeTab();
+			const second = { ...legacy.layers[0], id: crypto.randomUUID(), name: '레이어 2' };
+			await persistence.saveAll(makeSnapshot({}, [{
+				...legacy, layers: [...legacy.layers, second], activeLayerId: second.id, nextLayerNumber: 3
+			}]));
+			const workspace = await reopen('ko');
+			expect(workspace.activeTab.name).toBe('Untitled 1');
+			workspace.activeTab.addLayer();
+			expect(workspace.activeTab.layerProjection.activeLayer?.name).toBe('레이어 3');
+			await persistence.saveAll(workspace.toSnapshot());
+			const restored = await reopen('en');
+			expect(restored.activeTab.layerProjection.layersInStackOrder.map(l => l.name))
+				.toEqual(['Layer 1', '레이어 2', 'Layer 3']);
+		});
+
+		it('keeps numbers with their IDs through reorder, deletion, undo and redo', async () => {
+			overwriteGetLocale(() => 'ko');
+			const workspace = new Workspace(deps);
+			const tab = workspace.activeTab;
+			const first = tab.document.active_layer_id();
+			tab.addLayer();
+			const second = tab.document.active_layer_id();
+			tab.reorderLayer(first, 0);
+			tab.removeLayer(second);
+			tab.undo();
+			tab.redo();
+			expect(tab.layerProjection.layersInPanelOrder.map(l => l.name)).toEqual(['레이어 1']);
+			tab.undo();
+			await persistence.saveAll(workspace.toSnapshot());
+			const restored = await reopen('en');
+			expect(restored.activeTab.layerProjection.layersInPanelOrder.map(l => [l.id, l.name]))
+				.toEqual([[first, 'Layer 1'], [second, 'Layer 2']]);
+		});
+
+		it.each(['immediate', 'restored'])('never reuses a skipped-ahead number after deletion (%s)', async (path) => {
+			const workspace = new Workspace(deps);
+			const tab = workspace.activeTab;
+			tab.addLayer('レイヤー 3');
+			expect(tab.document.next_layer_number()).toBe(3);
+			tab.addLayer();
+			expect(tab.layerProjection.activeLayer?.name).toBe('Layer 4');
+			tab.removeLayer(tab.document.active_layer_id());
+
+			if (path === 'restored') await persistence.saveAll(workspace.toSnapshot());
+			const target = path === 'restored' ? (await reopen('ko')).activeTab : tab;
+			target.addLayer();
+			expect(target.layerProjection.activeLayer?.name).toBe(path === 'restored' ? '레이어 5' : 'Layer 5');
+			expect(target.layerProjection.layersInStackOrder[1].name).toBe('レイヤー 3');
+		});
+
+		it('restores the counter with history across consecutive collisions and deletion', async () => {
+			const legacy = makeTab({ layerName: '레이어 4' });
+			const workspace = new Workspace({ ...deps, restored: makeSnapshot({}, [legacy]) });
+			const tab = workspace.activeTab;
+			tab.addLayer('レイヤー 3');
+			tab.addLayer();
+			const id = tab.document.active_layer_id();
+			expect(tab.layerProjection.activeLayer?.name).toBe('Layer 5');
+			tab.undo();
+			expect(tab.document.next_layer_number()).toBe(3);
+			tab.redo();
+			expect(tab.document.next_layer_number()).toBe(6);
+			tab.removeLayer(id);
+			tab.undo();
+			expect(tab.layerProjection.layerById.get(id)?.name).toBe('Layer 5');
+			tab.redo();
+			expect(tab.layerProjection.layerById.has(id)).toBe(false);
+			await persistence.saveAll(workspace.toSnapshot());
+
+			const restored = (await reopen('ko')).activeTab;
+			restored.addLayer();
+			restored.addLayer();
+			expect(restored.layerProjection.layersInStackOrder.map((layer) => layer.name))
+				.toEqual(['레이어 4', 'レイヤー 3', '레이어 6', '레이어 7']);
+		});
+
+		it('reserves exact names across languages without translating literal inputs', async () => {
+			overwriteGetLocale(() => 'ko');
+			const workspace = new Workspace({ ...deps, restored: makeSnapshot() });
+			const tab = workspace.activeTab;
+			tab.addLayer('Layer 3');
+			tab.addLayer();
+			expect(tab.layerProjection.layersInStackOrder.map(l => l.name))
+				.toEqual(['Layer 1', 'Layer 3', '레이어 4']);
+			expect(workspace.addTab().name).toBe('제목 없음 2');
+		});
 	});
 
 	it('round-trips a single-tab workspace through save and restore', async () => {

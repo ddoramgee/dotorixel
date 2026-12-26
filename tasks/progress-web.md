@@ -12,8 +12,9 @@ None.
 
 ## Last Completed
 
-[WEB-002 — 1.1 Single-artwork preservation](../issues/WEB-002-artwork-preservation.md).
-Compared Web and Apple storage and documented 씨앗 and 깜박임. File exchange remains unverified.
+[WEB-003 — Automatic names](../issues/WEB-003-auto-names.md) on web/auto-names.
+Verified locale changes, literal names and numbering after deletion and restore
+with [SHARED-001](../issues/SHARED-001-layer-number.md). File exchange remains unverified.
 
 ## Next Up
 

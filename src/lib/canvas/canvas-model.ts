@@ -256,6 +256,9 @@ export interface Document {
 	 * not a valid UUID, or already exists in the document.
 	 */
 	add_layer(new_id: string, name: string): void;
+	/** Adds a pixel layer and advances past its assigned number. Throws for a
+	 * backward number or one with no representable successor. */
+	add_layer_with_number(new_id: string, name: string, assigned: number): void;
 	/**
 	 * Sets the singleton Reference Layer with decoded source RGBA bytes. The
 	 * core computes the initial auto-fit placement, keeps the Reference

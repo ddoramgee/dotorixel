@@ -70,6 +70,33 @@ test.describe('Layer panel — Reference Layer import', () => {
 		});
 	}
 
+	test('skips a literal reference filename and keeps the next number after deletion and reload', async ({ editorPage }) => {
+		const { page } = editorPage;
+		await importReferenceLayer(page, 'レイヤー 3');
+		const rows = page.locator('[data-layer-row]');
+		await expect(rows.last()).toContainText('レイヤー 3');
+		await page.locator('[data-add-layer]').click();
+		await page.getByRole('button', { name: 'Delete Layer 4', exact: true }).click();
+		await expect(rows).toHaveCount(2);
+		await page.evaluate(() => localStorage.setItem('PARAGLIDE_LOCALE', 'ko'));
+		await page.goto('/ko/editor');
+		await expect(rows.last()).toContainText('レイヤー 3');
+		await page.locator('[data-add-layer]').click();
+		await expect(rows.locator('[aria-label="레이어 5 숨기기"]')).toBeVisible();
+	});
+
+	for (const filename of ['', 'Reference', '  sketch.png  ']) {
+		test(`only unnamed references follow locale changes (${JSON.stringify(filename)})`, async ({ editorPage }) => {
+			const { page } = editorPage;
+			await importReferenceLayer(page, filename);
+			const name = page.locator('[data-layer-row]').last().locator('.name');
+			await expect(name).toHaveJSProperty('textContent', filename || 'Reference');
+			await page.evaluate(() => localStorage.setItem('PARAGLIDE_LOCALE', 'ko'));
+			await page.goto('/ko/editor');
+			await expect(name).toHaveJSProperty('textContent', filename || '참조');
+		});
+	}
+
 	test('imports a Reference Layer as the active fixed-bottom row without changing the Pixel add flow', async ({
 		editorPage
 	}) => {

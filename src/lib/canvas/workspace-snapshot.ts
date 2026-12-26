@@ -1,3 +1,4 @@
+import type { AutomaticNames } from '$lib/canvas/automatic-names';
 import type { ViewportData } from './viewport';
 import type { SelectionClipboardData } from './canvas-model';
 import type { CenterGuideAppearance } from './center-guides';
@@ -80,7 +81,7 @@ interface LiveTabSource {
 	readonly toSnapshot: () => TabSnapshot;
 }
 
-export interface TabSnapshot {
+export interface TabSnapshot extends AutomaticNames {
 	readonly id: string;
 	readonly name: string;
 	readonly width: number;

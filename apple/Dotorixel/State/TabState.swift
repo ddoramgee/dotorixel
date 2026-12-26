@@ -7,6 +7,12 @@ final class TabState {
     let shared: SharedState
     let documentId: String
     let name: String
+    let automaticTitleNumber: Int?
+
+    func displayName(in locale: Locale) -> String {
+        automaticTitleNumber.map { AutomaticName.title($0).display(in: locale) } ?? name
+    }
+
     @ObservationIgnored private var edit: EditLifecycle!
     private let notifier: DirtyNotifier
 
@@ -45,6 +51,7 @@ final class TabState {
         shared: SharedState,
         documentId: String,
         name: String,
+        automaticTitleNumber: Int? = nil,
         notifier: DirtyNotifier,
         isConstrainHeld: @escaping () -> Bool,
         consumePendingToolRestore: @escaping () -> EditorTool?,
@@ -55,6 +62,7 @@ final class TabState {
         self.shared = shared
         self.documentId = documentId
         self.name = name
+        self.automaticTitleNumber = automaticTitleNumber
         self.notifier = notifier
         self.viewport = viewport
         let effects: (EditEffect) -> Void = { [weak self] effect in self?.apply(effect) }
@@ -111,15 +119,15 @@ final class TabState {
         isConstrainHeld: @escaping () -> Bool,
         consumePendingToolRestore: @escaping () -> EditorTool?,
         frameScheduler: FrameScheduler = DisplayLinkFrameScheduler(),
+        automaticTitleNumber: Int? = nil,
         width: UInt32,
         height: UInt32
     ) {
-        // The first layer follows the web's naming convention ("Layer 1") —
-        // the name the layer panel row displays.
         try! self.init(
             shared: shared,
             documentId: documentId,
             name: name,
+            automaticTitleNumber: automaticTitleNumber,
             notifier: notifier,
             isConstrainHeld: isConstrainHeld,
             consumePendingToolRestore: consumePendingToolRestore,
@@ -146,6 +154,7 @@ final class TabState {
             shared: shared,
             documentId: snapshot.id,
             name: snapshot.name,
+            automaticTitleNumber: snapshot.automaticTitleNumber,
             notifier: notifier,
             isConstrainHeld: isConstrainHeld,
             consumePendingToolRestore: consumePendingToolRestore,
@@ -185,6 +194,10 @@ final class TabState {
     var isPlaybackLooping: Bool { edit.isPlaybackLooping }
     var playheadFrameId: String? { edit.playheadFrameId }
     var layersInPanelOrder: [AppleLayerMetadata] { edit.layersInPanelOrder }
+    func layersInPanelOrder(in locale: Locale) -> [AppleLayerMetadata] {
+        edit.layersInPanelOrder(in: locale)
+    }
+
     var pixelLayersInPanelOrder: [AppleLayerMetadata] { edit.pixelLayersInPanelOrder }
     var activeLayerId: String { edit.activeLayerId }
     var referenceLayerUnderlay: ReferenceLayerUnderlay? { edit.referenceLayerUnderlay }
@@ -283,7 +296,7 @@ final class TabState {
     }
 
     static func defaultLayerName(number: UInt32) -> LocalizedStringResource {
-        EditLifecycle.defaultLayerName(number: number)
+        AutomaticName.pixel(Int(number)).resource
     }
 
     func addLayer() {
@@ -501,6 +514,7 @@ final class TabState {
         return TabSnapshot(
             id: documentId,
             name: name,
+            automaticTitleNumber: automaticTitleNumber,
             document: edit.documentSnapshot(),
             timelinePanelCollapsed: isTimelinePanelCollapsed,
             viewport: TabViewportSnapshot(

@@ -553,6 +553,14 @@ impl WasmDocument {
     const MIN_FRAME_DURATION_MS: u32 = 1;
     /// Largest display duration a frame may hold (60_000 ms = 60 s).
     const MAX_FRAME_DURATION_MS: u32 = 60_000;
+
+    fn new_layer_id(&self, new_id: &str) -> Result<Uuid, JsError> {
+        let id = Uuid::parse_str(new_id).map_err(|e| JsError::new(&e.to_string()))?;
+        if self.inner.layers().iter().any(|l| l.id == id) {
+            return Err(JsError::new(&format!("Layer with id {id} already exists")));
+        }
+        Ok(id)
+    }
 }
 
 #[wasm_bindgen]
@@ -609,12 +617,29 @@ impl WasmDocument {
     /// decremented by `remove_layer`. Errors when `new_id` is not a valid UUID
     /// string or when a layer with the same id already exists in the document.
     pub fn add_layer(&mut self, new_id: String, name: String) -> Result<(), JsError> {
-        let id = Uuid::parse_str(&new_id).map_err(|e| JsError::new(&e.to_string()))?;
-        if self.inner.layers().iter().any(|l| l.id == id) {
-            return Err(JsError::new(&format!("Layer with id {id} already exists")));
-        }
+        let id = self.new_layer_id(&new_id)?;
         self.inner.add_layer(id, name);
         Ok(())
+    }
+
+    /// Adds a pixel layer using the number selected by the shell. Rejects
+    /// backward assignments and numbers without a representable successor.
+    pub fn add_layer_with_number(
+        &mut self,
+        new_id: String,
+        name: String,
+        assigned: f64,
+    ) -> Result<(), JsError> {
+        // A u32 parameter would silently truncate or wrap JavaScript numbers.
+        if assigned.fract() != 0.0 || !(1.0..=f64::from(u32::MAX)).contains(&assigned) {
+            return Err(JsError::new(
+                "Layer number must be a positive 32-bit integer",
+            ));
+        }
+        let id = self.new_layer_id(&new_id)?;
+        self.inner
+            .add_layer_with_number(id, name, assigned as u32)
+            .map_err(|error| JsError::new(&error.to_string()))
     }
 
     /// Sets the singleton Reference Layer, keeps it bottom-most, and makes it
@@ -627,10 +652,7 @@ impl WasmDocument {
         source_width: u32,
         source_height: u32,
     ) -> Result<(), JsError> {
-        let id = Uuid::parse_str(&new_id).map_err(|e| JsError::new(&e.to_string()))?;
-        if self.inner.layers().iter().any(|l| l.id == id) {
-            return Err(JsError::new(&format!("Layer with id {id} already exists")));
-        }
+        let id = self.new_layer_id(&new_id)?;
         self.inner
             .add_reference_layer(id, name, source_rgba.to_vec(), source_width, source_height)
             .map_err(|e| JsError::new(&e.to_string()))
@@ -2558,6 +2580,21 @@ mod tests {
     }
 
     // -- WasmHistoryManager Document path --
+
+    #[test]
+    fn wasm_history_restores_assigned_layer_number_with_the_stack() {
+        let mut doc = WasmDocument::new(2, 2, Uuid::new_v4().to_string(), "A".into()).unwrap();
+        let mut history = WasmHistoryManager::default_manager();
+        history.begin_edit(&doc);
+        doc.add_layer_with_number(Uuid::new_v4().to_string(), "B".into(), 5.0)
+            .unwrap();
+        assert!(history.end_edit(&doc));
+        let before = history.undo_document(&doc).unwrap();
+        assert_eq!(before.next_layer_number(), 2);
+        let after = history.redo_document(&before).unwrap();
+        assert_eq!(after.next_layer_number(), 6);
+        assert_eq!(after.active_layer_id(), doc.active_layer_id());
+    }
 
     #[test]
     fn wasm_history_manager_edit_then_undo_document_round_trip() {

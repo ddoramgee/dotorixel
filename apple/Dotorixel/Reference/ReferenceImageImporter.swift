@@ -75,7 +75,7 @@ enum ReferenceImageImporter {
 
     static func importFile(at url: URL) throws -> ReferenceImageSource {
         let fallbackName = String(localized: "Reference")
-        let name = url.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = url.lastPathComponent
         let displayName = name.isEmpty ? fallbackName : name
         let hasSecurityScope = url.startAccessingSecurityScopedResource()
         defer {
@@ -105,14 +105,15 @@ enum ReferenceImageImporter {
         } catch {
             throw ReferenceImageImportError.fileReadFailed(name: displayName)
         }
-        return try decode(data, contentType: contentType, name: displayName)
+        return try decode(data, contentType: contentType, name: name)
     }
 
     static func decode(
         _ data: Data,
         contentType: UTType?,
-        name: String
+        name filename: String
     ) throws -> ReferenceImageSource {
+        let name = filename.isEmpty ? String(localized: "Reference") : filename
         try validate(contentType: contentType, fileSize: data.count, name: name)
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -171,7 +172,7 @@ enum ReferenceImageImporter {
         }
 
         unpremultiplyAlpha(in: &rgba)
-        return ReferenceImageSource(name: name, rgba: rgba, width: width, height: height)
+        return ReferenceImageSource(name: filename, rgba: rgba, width: width, height: height)
     }
 
     /// Validates decoded dimensions and returns an overflow-safe RGBA layout.

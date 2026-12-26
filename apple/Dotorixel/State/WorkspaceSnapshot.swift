@@ -31,6 +31,7 @@ struct SharedStateSnapshot {
 struct TabSnapshot {
     let id: String
     let name: String
+    var automaticTitleNumber: Int?
     let document: DocumentSnapshot
     let timelinePanelCollapsed: Bool
     let viewport: TabViewportSnapshot

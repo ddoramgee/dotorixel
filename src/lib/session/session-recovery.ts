@@ -1,3 +1,4 @@
+import { documentName } from '$lib/canvas/automatic-names';
 import type { ExportSources } from '$lib/canvas/export';
 import { canvasFactory, documentFromLayerSource } from '$lib/canvas/wasm-backend';
 import type { SessionStorage } from './session-storage';
@@ -38,7 +39,7 @@ export async function recoverDrawings(storage: SessionStorage): Promise<Recovery
 			if (!document) continue;
 			const pixels = document.composite_for_export();
 			drawings.push({
-				name: record.name,
+				name: documentName(record),
 				pixels,
 				sources: {
 					still: () => canvasFactory.fromPixels(document.width, document.height, pixels),

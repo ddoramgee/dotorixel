@@ -11,7 +11,7 @@ export interface ReferenceLayerSource {
 }
 
 export type UndoableDocumentIntent =
-	| { readonly type: 'add-pixel-layer'; readonly name: string }
+	| { readonly type: 'add-pixel-layer'; readonly name: string; readonly assignedNumber?: number }
 	| { readonly type: 'set-reference-layer'; readonly source: ReferenceLayerSource }
 	| { readonly type: 'remove-layer'; readonly id: string }
 	| { readonly type: 'reorder-layer'; readonly id: string; readonly newVisualIndex: number }
@@ -223,7 +223,11 @@ export class DocumentChangeJournal {
 		switch (intent.type) {
 			case 'add-pixel-layer': {
 				const layerId = this.#deps.createLayerId?.() ?? crypto.randomUUID();
-				document.add_layer(layerId, intent.name);
+				if (intent.assignedNumber === undefined) {
+					document.add_layer(layerId, intent.name);
+				} else {
+					document.add_layer_with_number(layerId, intent.name, intent.assignedNumber);
+				}
 				return { changed: true, layerId };
 			}
 			case 'set-reference-layer': {

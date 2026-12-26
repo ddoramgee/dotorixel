@@ -773,6 +773,16 @@ fn parse_layer_id(id: &str) -> Result<Uuid, AppleError> {
     })
 }
 
+fn parse_new_pixel_layer_id(document: &Document, new_id: &str) -> Result<Uuid, AppleError> {
+    let id = parse_layer_id(new_id)?;
+    if document.layers().iter().any(|layer| layer.id == id) {
+        return Err(AppleError::Document {
+            message: format!("Layer with id {id} already exists"),
+        });
+    }
+    Ok(id)
+}
+
 fn parse_frame_id(id: &str) -> Result<Uuid, AppleError> {
     Uuid::parse_str(id).map_err(|e| AppleError::Document {
         message: format!("Invalid frame id {id:?}: {e}"),
@@ -1247,14 +1257,23 @@ impl AppleDocument {
     /// decremented by `remove_layer`. Errors when `new_id` is not a valid
     /// UUID string or when a layer with the same id already exists.
     fn add_layer(&self, new_id: String, name: String) -> Result<(), AppleError> {
-        let id = parse_layer_id(&new_id)?;
         let mut document = self.inner.lock().unwrap();
-        if document.layers().iter().any(|l| l.id == id) {
-            return Err(AppleError::Document {
-                message: format!("Layer with id {id} already exists"),
-            });
-        }
+        let id = parse_new_pixel_layer_id(&document, &new_id)?;
         document.add_layer(id, name);
+        Ok(())
+    }
+
+    /// Adds a pixel layer with the assigned automatic number. Rejects invalid
+    /// or duplicate IDs, numbers below the counter and numbers without a successor.
+    fn add_layer_with_number(
+        &self,
+        new_id: String,
+        name: String,
+        assigned: u32,
+    ) -> Result<(), AppleError> {
+        let mut document = self.inner.lock().unwrap();
+        let id = parse_new_pixel_layer_id(&document, &new_id)?;
+        document.add_layer_with_number(id, name, assigned)?;
         Ok(())
     }
 
