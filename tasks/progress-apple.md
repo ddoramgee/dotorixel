@@ -12,7 +12,7 @@ None.
 
 ## Last Completed
 
-[APPLE-001 — Automatic names](../issues/APPLE-001-automatic-names.md) — Verified localized titles and layers, literal legacy names and SwiftData restoration on `apple/auto-names`.
+[APPLE-001 — Automatic names](../issues/APPLE-001-automatic-names.md) — Verified localized names, legacy preservation and collision-safe numbering through deletion, history and SwiftData restoration on `apple/auto-names`.
 
 ## Next Up
 

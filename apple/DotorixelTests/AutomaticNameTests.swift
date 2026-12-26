@@ -91,4 +91,58 @@ struct AutomaticNameTests {
         #expect(restored.tabs.map { $0.displayName(in: japanese) } == ["Untitled 1", "제목 없음 2", "無題 3"])
         #expect(restored.tabs[0].layersInPanelOrder(in: english).map(\.name) == ["Layer 5", "Layer 4", "レイヤー 3", "Layer 1"])
     }
+
+    @Test(arguments: [false, true])
+    func deletingCollisionAdjustedLayerDoesNotFreeItsNumber(reopenAfterDelete: Bool) async throws {
+        let document = makeSingleLayerDocument(width: 4, height: 4)
+        try document.addLayer(newId: makeLayerId(), name: "レイヤー 3")
+        let workspace = workspaceWithDocument(document)
+        let tab = workspace.activeTab
+        #expect(tab.document.nextLayerNumber() == 3)
+        tab.addLayer()
+        #expect(tab.layersInPanelOrder(in: korean).first?.name == "레이어 4")
+        tab.removeLayer(id: tab.activeLayerId)
+
+        let target = reopenAfterDelete ? try await reopen(workspace) : workspace
+        #expect(target.activeTab.document.nextLayerNumber() == 5)
+        target.activeTab.addLayer()
+        let names = target.activeTab.layersInPanelOrder(in: english).map(\.name)
+        #expect(names == ["Layer 5", "レイヤー 3", "Layer 1"])
+    }
+
+    @Test func consecutiveCollisionsAdvanceInOneUndoableEdit() throws {
+        let document = makeSingleLayerDocument(width: 4, height: 4)
+        try document.addLayer(newId: makeLayerId(), name: "레이어 4")
+        try document.addLayer(newId: makeLayerId(), name: "レイヤー 5")
+        let frame = makeFrameId()
+        try document.addFrame(newId: frame)
+        let red = Color(r: 255, g: 0, b: 0, a: 255)
+        try document.setPixel(x: 1, y: 1, color: red)
+        let tab = workspaceWithDocument(document).activeTab
+        let original = tab.activeLayerId
+
+        tab.addLayer()
+        let added = tab.activeLayerId
+        #expect(tab.document.nextLayerNumber() == 7)
+        #expect(tab.layersInPanelOrder(in: korean).first?.name == "레이어 6")
+        tab.handleUndo()
+        #expect(!tab.canUndo)
+        #expect(tab.activeLayerId == original)
+        #expect(tab.document.nextLayerNumber() == 4)
+        tab.handleRedo()
+        #expect(tab.activeLayerId == added)
+        #expect(tab.document.nextLayerNumber() == 7)
+        #expect(tab.layersInPanelOrder(in: japanese).first?.name == "レイヤー 6")
+
+        tab.removeLayer(id: added)
+        tab.handleUndo()
+        #expect(tab.activeLayerId == added)
+        tab.handleRedo()
+        #expect(tab.document.nextLayerNumber() == 7)
+        #expect(tab.activeFrameId == frame)
+        #expect(try tab.document.getPixel(x: 1, y: 1) == red)
+        tab.addLayer()
+        #expect(tab.layersInPanelOrder(in: english).map(\.name) == ["Layer 7", "レイヤー 5", "레이어 4", "Layer 1"])
+        #expect(tab.document.nextLayerNumber() == 8)
+    }
 }

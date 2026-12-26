@@ -32,3 +32,12 @@ Fresh titles and first layers start in English while added layers retain the cre
 - Compiled the baseline `a525b08` SessionStore with `swiftc`, created a temporary on-disk SwiftData store, then opened it with the new model in another process. Untitled 1, Layer 1, 레이어 2 and Reference remained literal without provenance. This checks the schema, not image decoding.
 - `xcodebuild test -scheme Dotorixel -destination 'platform=iOS Simulator,name=iPad Pro 11-inch (M5),OS=26.4'` passed 826 tests in 145 suites. Reviewed and updated the Korean timeline snapshot showing 레이어 1 in place of Layer 1.
 - Locale tests inject en, ko and ja. SaveFlow tests cover untouched and explicit titles including the same suggestion. Accessibility labels and text field wiring were reviewed in code. Physical devices, VoiceOver, manual keyboard input, system language changes and portable file exchange were not tested.
+
+## Review follow-up — 2026-12-27
+
+Issue 086 requires deletion to leave the next number unchanged. At `83be3f7` a literal レイヤー 3 forced the next automatic name to 4 but the core incremented its counter only from 3 to 4. After deleting that layer, the regression test observed 4 and Layer 4 instead of 5 and Layer 5 both immediately and after a SwiftData round trip.
+
+- The Apple binding increments by one. Only when a number is skipped, reconstruct the document with the assigned number inside the pending edit, add the layer, then adopt the result. History and session storage use the same document counter. This copies the frame grid and any reference on collision. The ordinary path still edits in place. No shared Rust or binding changes.
+- Regression tests cover both deletion paths, consecutive Korean and Japanese literal collisions, English display, original names, frame pixels, and undo/redo of the addition and deletion. Undoing the addition restores the old counter. Redo restores the assigned number plus one.
+- macOS `xcodebuild test -scheme Dotorixel -destination 'platform=macOS'` with the five iOS snapshot exclusions above passed 785 tests in 139 suites.
+- `xcodebuild test -scheme Dotorixel -destination 'platform=iOS Simulator,name=iPad Pro 11-inch (M5),OS=26.4'` passed 828 tests in 145 suites, including the Korean timeline snapshot. No hardware or large-document memory profiling was performed.
