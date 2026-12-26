@@ -4,6 +4,10 @@ DOTORIXEL is a pixel art editor with a Svelte web shell, an Apple SwiftUI shell,
 
 ## Language
 
+### Korean terminology
+
+Use **그림** for an editable drawing, including a layered animation, throughout Korean UI copy, documentation, and design notes. For example, use **새 그림**, **그림 파일**, and **그림과 프로젝트**. Keep **Document** as the technical domain term.
+
 ### Document & Layers
 
 **Document**:
