@@ -13,6 +13,7 @@ Use the owning track section for new entries. Put the full issue ID in `#`, incl
 
 | # | Task | Date |
 |---|------|------|
+| APPLE-001 | [Bug fix — Localize automatic Apple artwork and layer names](../issues/APPLE-001-automatic-names.md) | 2026-12-27 |
 
 ## Earlier completions
 

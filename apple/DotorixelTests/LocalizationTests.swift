@@ -105,8 +105,7 @@ func resolve(_ resource: LocalizedStringResource, in localeIdentifier: String) -
 
 /// Cross-shell terminology: added layers are auto-named with the web's
 /// `layer_default_name` message ("Layer {n}" / "레이어 {n}" / "レイヤー {n}").
-/// The name is resolved once at creation and stored in the document — web
-/// parity, where the message is applied at the add-layer call site.
+/// Automatic names resolve at display time.
 @Suite("Localization — default layer name (web terminology parity)")
 struct DefaultLayerNameLocalizationTests {
 

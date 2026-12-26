@@ -24,6 +24,9 @@ final class EditLifecycle {
             placementInteraction.cancel()
         }
     }
+    // History restores the same IDs. Keep names for removed layers while
+    // undo or redo may bring them back, and persist only the live stack.
+    private var automaticNames: [String: AutomaticName] = [:]
     private let documentHistory = AppleDocumentHistory.defaultHistory()
     private let shared: SharedState
     private let isConstrainHeldProvider: () -> Bool
@@ -72,6 +75,7 @@ final class EditLifecycle {
             consumePendingToolRestore: consumePendingToolRestore,
             frameScheduler: frameScheduler, effects: effects, reportFailure: reportFailure
         )
+        automaticNames = snapshot.automaticNames
     }
 
     /// Creates fresh content inside its owner without a capture/restore round trip.
@@ -95,6 +99,7 @@ final class EditLifecycle {
             frameScheduler: frameScheduler, effects: effects,
             reportFailure: { assertionFailure($0) }
         )
+        automaticNames[document.activeLayerId()] = .pixel(1)
     }
 
     // Only this owner may pass a newly created binding directly. External
@@ -127,7 +132,14 @@ final class EditLifecycle {
 
     /// Captures preservation pixels without committing a live Floating Selection.
     func documentSnapshot() -> DocumentSnapshot {
-        DocumentSnapshot.capture(document, floatingSelection: floatingSelection)
+        var snapshot = DocumentSnapshot.capture(document, floatingSelection: floatingSelection)
+        for layer in snapshot.layers {
+            snapshot.automaticNames[layer.id] = automaticNames[layer.id]
+        }
+        if let reference = snapshot.reference {
+            snapshot.automaticNames[reference.id] = automaticNames[reference.id]
+        }
+        return snapshot
     }
 
     var hasUndoableEdit: Bool {
@@ -668,13 +680,12 @@ final class EditLifecycle {
         emit(.persistDocument)
     }
 
-    /// The localized default name for the layer numbered `number` — web
-    /// parity (`layer_default_name`: "Layer {n}"). Resolved once at creation
-    /// and stored in the document, like the web's add-layer call site.
-    /// Int-cast so the catalog key is a stable "Layer %lld" — UInt32
-    /// interpolation would generate a different format specifier.
-    static func defaultLayerName(number: UInt32) -> LocalizedStringResource {
-        "Layer \(Int(number))"
+    func layersInPanelOrder(in locale: Locale) -> [AppleLayerMetadata] {
+        layersInPanelOrder.map { layer in
+            var row = layer
+            row.name = automaticNames[layer.id]?.display(in: locale) ?? layer.name
+            return row
+        }
     }
 
     /// Creates a transparent pixel layer directly above the active layer and
@@ -686,8 +697,13 @@ final class EditLifecycle {
     /// stroke's pending Edit Baseline (iPad multitouch).
     func addLayer() {
         guard !isDrawing else { return }
-        let name = String(localized: Self.defaultLayerName(number: document.nextLayerNumber()))
+        let number = AutomaticName.availableNumber(
+            startingAt: Int(document.nextLayerNumber()),
+            avoiding: Set(document.layers().map(\.name)), for: AutomaticName.pixel
+        )
+        let name = "Layer \(number)"
         if performEdit({ (try? document.addLayer(newId: UUID().uuidString, name: name)) != nil }) {
+            automaticNames[document.activeLayerId()] = .pixel(number)
             // The new layer becomes the drawing target, deactivating an
             // active Reference — Navigation Bounds shrink to the canvas.
             emit(.reclampViewport)
@@ -710,7 +726,7 @@ final class EditLifecycle {
             do {
                 try document.addReferenceLayer(
                     newId: UUID().uuidString,
-                    name: source.name,
+                    name: source.name.isEmpty ? "Reference" : source.name,
                     sourceRgba: source.rgba,
                     sourceWidth: source.width,
                     sourceHeight: source.height
@@ -725,6 +741,9 @@ final class EditLifecycle {
             throw mutationError
         }
         if changed {
+            if source.name.isEmpty {
+                automaticNames[document.activeLayerId()] = .reference
+            }
             // A replacement resets the placement to fit the canvas — a
             // footprint that extended Navigation Bounds is gone, so the pan
             // must come back inside the shrunk region.

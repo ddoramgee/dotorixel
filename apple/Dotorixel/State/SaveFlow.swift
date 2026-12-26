@@ -57,7 +57,7 @@ final class SaveFlow {
     /// and anything else waits on the save dialog's three-way choice.
     /// No-ops while the browser is presented — the two surfaces share one
     /// presentation host and must not coexist.
-    func requestCloseTab(documentId: String) async {
+    func requestCloseTab(documentId: String, locale: Locale = .current) async {
         guard browserDocuments == nil, workspace.canCloseTab,
               let tab = tab(for: documentId) else { return }
         if await persistence?.isDocumentSaved(id: documentId) ?? false {
@@ -69,7 +69,7 @@ final class SaveFlow {
             // browser opened — while the saved flag was read.
             guard browserDocuments == nil,
                   let currentTab = self.tab(for: documentId) else { return }
-            pendingSave = PendingSave(documentId: documentId, documentName: currentTab.name)
+            pendingSave = PendingSave(documentId: documentId, documentName: currentTab.displayName(in: locale))
         }
     }
 
@@ -102,7 +102,7 @@ final class SaveFlow {
     /// save having stuck — closing anyway would hand the document to the
     /// closed-tab cleanup, deleting work the user chose to keep. On failure
     /// the dialog dismisses and the tab stays open.
-    func confirmSave(name: String) async {
+    func confirmSave(name: String?) async {
         guard let pending = takePendingSave() else { return }
         // The flush must stick before the keep: `saveDocumentAs` on a stale
         // record would mark content saved that is missing the latest edits.

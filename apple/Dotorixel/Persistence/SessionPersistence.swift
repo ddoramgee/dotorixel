@@ -95,13 +95,17 @@ actor SessionPersistence {
         (try? fetchDocument(id: id))?.saved ?? false
     }
 
+    /// A nil name keeps the title and its provenance. Any input is literal.
     /// Marks the stored document saved under `name` (web parity:
     /// `saveDocumentAs`) — the explicit keep that exempts it from the
     /// closed-tab cleanup in `save`. No-op when no record exists.
-    func saveDocumentAs(id: String, name: String) throws {
+    func saveDocumentAs(id: String, name: String?) throws {
         guard let record = try fetchDocument(id: id) else { return }
         record.saved = true
-        record.name = name
+        if let name {
+            record.name = name
+            record.automaticTitleNumber = nil
+        }
         try modelContext.save()
     }
 
@@ -123,6 +127,7 @@ actor SessionPersistence {
             return SavedDocumentSummary(
                 id: record.id,
                 name: record.name,
+                automaticTitleNumber: record.automaticTitleNumber,
                 width: snapshot.document.width,
                 height: snapshot.document.height,
                 pixels: document.compositeForExport(),
@@ -181,10 +186,11 @@ actor SessionPersistence {
         DocumentRecord(
             id: tab.id,
             name: tab.name,
+            automaticTitleNumber: tab.automaticTitleNumber,
             width: Int(tab.document.width),
             height: Int(tab.document.height),
-            layers: tab.document.layers.map(storedLayer),
-            reference: storedReference(tab.document.reference),
+            layers: storedLayers(tab.document),
+            reference: storedReference(tab.document),
             activeLayerId: tab.document.activeLayerId,
             nextLayerNumber: Int(tab.document.nextLayerNumber),
             frames: storedFrames(tab.document.frames),
@@ -201,10 +207,11 @@ actor SessionPersistence {
 
     private func update(_ record: DocumentRecord, from tab: TabSnapshot, at now: Date) {
         record.name = tab.name
+        record.automaticTitleNumber = tab.automaticTitleNumber
         record.width = Int(tab.document.width)
         record.height = Int(tab.document.height)
-        record.layers = tab.document.layers.map(storedLayer)
-        record.reference = storedReference(tab.document.reference)
+        record.layers = storedLayers(tab.document)
+        record.reference = storedReference(tab.document)
         record.activeLayerId = tab.document.activeLayerId
         record.nextLayerNumber = Int(tab.document.nextLayerNumber)
         record.frames = storedFrames(tab.document.frames)
@@ -212,6 +219,16 @@ actor SessionPersistence {
         record.marquee = storedMarquee(tab.document.marquee)
         record.timelinePanelCollapsed = tab.timelinePanelCollapsed
         record.updatedAt = now
+    }
+
+    private func storedLayers(_ snapshot: DocumentSnapshot) -> [StoredLayer] {
+        snapshot.layers.map { layer in
+            var stored = storedLayer(layer)
+            if case let .pixel(number) = snapshot.automaticNames[layer.id] {
+                stored.automaticNumber = number
+            }
+            return stored
+        }
     }
 
     private func storedLayer(_ layer: AppleLayerSnapshot) -> StoredLayer {
@@ -234,9 +251,9 @@ actor SessionPersistence {
     /// invariant — but if it ever does, the document saves without its
     /// reference rather than aborting the whole auto-save.
     private func storedReference(
-        _ reference: AppleReferenceLayerSnapshot?
+        _ snapshot: DocumentSnapshot
     ) -> StoredReference? {
-        guard let reference,
+        guard let reference = snapshot.reference,
               let sourcePng = try? appleEncodeReferencePng(
                   width: reference.naturalWidth,
                   height: reference.naturalHeight,
@@ -255,7 +272,8 @@ actor SessionPersistence {
                 y: reference.placement.y,
                 scale: reference.placement.scale,
                 rotation: Int(reference.placement.rotation)
-            )
+            ),
+            hasAutomaticName: snapshot.automaticNames[reference.id] == .reference
         )
     }
 
@@ -345,9 +363,19 @@ actor SessionPersistence {
             ? record.layers.last?.id ?? record.activeLayerId
             : record.activeLayerId
         let animation = animationSnapshot(record, canvasWidth: width, canvasHeight: height)
+        var automaticNames: [String: AutomaticName] = [:]
+        for layer in record.layers {
+            if let number = layer.automaticNumber, number > 0 {
+                automaticNames[layer.id.lowercased()] = .pixel(number)
+            }
+        }
+        if let reference, record.reference?.hasAutomaticName == true {
+            automaticNames[reference.id.lowercased()] = .reference
+        }
         return TabSnapshot(
             id: record.id,
             name: record.name,
+            automaticTitleNumber: record.automaticTitleNumber,
             document: DocumentSnapshot(
                 width: width,
                 height: height,
@@ -376,7 +404,8 @@ actor SessionPersistence {
                     record.marquee,
                     canvasWidth: width,
                     canvasHeight: height
-                )
+                ),
+                automaticNames: automaticNames
             ),
             timelinePanelCollapsed: record.timelinePanelCollapsed,
             viewport: viewportSnapshot(viewport)

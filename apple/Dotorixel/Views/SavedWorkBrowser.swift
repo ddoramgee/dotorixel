@@ -44,7 +44,7 @@ struct SavedWorkBrowser: View {
         .frame(maxWidth: browserWidth, maxHeight: browserHeight, alignment: .top)
         .background(DesignTokens.bgElevated)
         .alert(
-            Text("Delete \"\(deleteTarget?.name ?? "")\"?"),
+            Text("Delete \"\(deleteTarget?.displayName(in: locale) ?? "")\"?"),
             isPresented: isDeleteConfirmationPresented
         ) {
             Button("Delete", role: .destructive) {
@@ -118,7 +118,7 @@ struct SavedWorkBrowser: View {
                 VStack(alignment: .leading, spacing: 0) {
                     thumbnail(document)
                     VStack(alignment: .leading, spacing: DesignTokens.space1) {
-                        Text(verbatim: document.name)
+                        Text(verbatim: document.displayName(in: locale))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(DesignTokens.textPrimary)
                             .lineLimit(1)
@@ -133,7 +133,7 @@ struct SavedWorkBrowser: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(verbatim: document.name))
+            .accessibilityLabel(Text(verbatim: document.displayName(in: locale)))
 
             HStack {
                 Spacer()
@@ -148,7 +148,7 @@ struct SavedWorkBrowser: View {
                         .contentShape(Rectangle().inset(by: (24 - 44) / 2))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Delete \(document.name)")
+                .accessibilityLabel("Delete \(document.displayName(in: locale))")
             }
             .padding(.horizontal, 10)
             .padding(.bottom, DesignTokens.space3)

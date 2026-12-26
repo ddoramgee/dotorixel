@@ -16,6 +16,7 @@ struct DocumentSnapshot {
     let activeLayerId: String
     let nextLayerNumber: UInt32
     let marquee: AppleMarqueeRegion?
+    var automaticNames: [String: AutomaticName] = [:]
 
     /// Captures a value without resolving a Floating Selection or mutating the
     /// live Document. The lifecycle owns the baseline; this module applies its

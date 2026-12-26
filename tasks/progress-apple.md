@@ -12,7 +12,7 @@ None.
 
 ## Last Completed
 
-[299 — Apple frame duration draft lifecycle](../issues/299-apple-frame-duration-draft-lifecycle.md)
+[APPLE-001 — Automatic names](../issues/APPLE-001-automatic-names.md) — Verified localized titles and layers, literal legacy names and SwiftData restoration on `apple/auto-names`.
 
 ## Next Up
 

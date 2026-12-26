@@ -12,6 +12,7 @@ import SwiftUI
 /// panel scrolls horizontally — the grid carries the scroller and the ruler
 /// mirrors its offset, so ordinal N stays over column N at any scroll position.
 struct TimelinePanel: View {
+    @Environment(\.locale) private var locale
     let tab: TabState
 
     /// Publishes the duration field's text focus so the workspace can pause
@@ -251,7 +252,7 @@ struct TimelinePanel: View {
     }
 
     private var activeLayerName: String {
-        tab.layersInPanelOrder
+        tab.layersInPanelOrder(in: locale)
             .first { $0.id == tab.activeLayerId }?
             .name ?? ""
     }
@@ -450,7 +451,7 @@ struct TimelinePanel: View {
         VStack(spacing: 0) {
             // Panel order: top of the stack renders at the top.
             ForEach(
-                Array(tab.layersInPanelOrder.enumerated()),
+                Array(tab.layersInPanelOrder(in: locale).enumerated()),
                 id: \.element.id
             ) { panelIndex, layer in
                 layerRow(layer, panelIndex: panelIndex)
@@ -867,7 +868,7 @@ struct TimelinePanel: View {
     private func frameGrid(paneWidth: CGFloat) -> some View {
         VStack(spacing: 0) {
             ForEach(
-                Array(tab.layersInPanelOrder.enumerated()),
+                Array(tab.layersInPanelOrder(in: locale).enumerated()),
                 id: \.element.id
             ) { panelIndex, layer in
                 frameRow(layer, panelIndex: panelIndex, paneWidth: paneWidth)

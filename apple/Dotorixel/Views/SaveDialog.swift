@@ -6,11 +6,12 @@ import SwiftUI
 /// callbacks and presents this in a sheet.
 struct SaveDialog: View {
     let documentName: String
-    let onSave: (String) -> Void
+    let onSave: (String?) -> Void
     let onDelete: () -> Void
     let onCancel: () -> Void
 
-    @State private var name: String
+    // A write, even retyping the suggested text, makes the title literal.
+    @State private var editedName: String?
     @FocusState private var isNameFocused: Bool
 
     /// Web `.save-dialog` sizes (raw CSS values, not tokens).
@@ -19,21 +20,6 @@ struct SaveDialog: View {
     private let buttonHeight: CGFloat = 36
     /// Web `.btn-delete` destructive tint.
     private let destructive = SwiftUI.Color(red: 0xC0 / 255.0, green: 0x39 / 255.0, blue: 0x2B / 255.0)
-
-    init(
-        documentName: String,
-        onSave: @escaping (String) -> Void,
-        onDelete: @escaping () -> Void,
-        onCancel: @escaping () -> Void
-    ) {
-        self.documentName = documentName
-        self.onSave = onSave
-        self.onDelete = onDelete
-        self.onCancel = onCancel
-        // One-time copy for user editing (web parity: the dialog owns the
-        // name field's draft; the tab keeps its own name until save).
-        _name = State(initialValue: documentName)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -45,7 +31,10 @@ struct SaveDialog: View {
                 Text("Name")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(DesignTokens.textSecondary)
-                TextField("", text: $name)
+                TextField("", text: Binding(
+                    get: { editedName ?? documentName },
+                    set: { editedName = $0 }
+                ))
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
                     .foregroundStyle(DesignTokens.textPrimary)
@@ -60,7 +49,7 @@ struct SaveDialog: View {
                             )
                     }
                     .focused($isNameFocused)
-                    .onSubmit { onSave(name) }
+                    .onSubmit { onSave(editedName) }
             }
 
             HStack(spacing: DesignTokens.space3) {
@@ -68,7 +57,7 @@ struct SaveDialog: View {
                 actionButton("Cancel", foreground: DesignTokens.textSecondary, action: onCancel)
                 actionButton("Delete", foreground: destructive, action: onDelete)
                 Button {
-                    onSave(name)
+                    onSave(editedName)
                 } label: {
                     Text("Save")
                         .font(.system(size: 13, weight: .semibold))
