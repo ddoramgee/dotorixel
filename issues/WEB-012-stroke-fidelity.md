@@ -17,6 +17,7 @@ Process ordered freehand samples in the current event and include a valid releas
 
 - At the canvas input boundary verify pointer ownership, sample order, fallback, duplicates, tool changes, cancellation and release. Keep other interactions unchanged.
 - In the full editor compare fast and grouped input against sequential active-cell pixels and canvas output, including pixel-perfect, translucent drawing, erasing and single-step undo/redo.
+- A stationary release after panning must not extend a stroke. On exit, only extend a freehand stroke while its original button remains held.
 
 ## Results
 
@@ -30,4 +31,6 @@ Process ordered freehand samples in the current event and include a valid releas
 
 The four fast Chromium cases differed from their reference before this fix and matched afterwards. Fixed groups also matched in Firefox and WebKit. Physical pen and touch checks remain open.
 
-Serial checks passed with zero type errors or warnings, 1,819 Web tests and 189 Chromium E2E tests with retries disabled.
+The [follow-up comparison](../docs/research/web-012/README.md#stationary-release-and-chorded-exit) reproduced and fixed both unintended extensions while preserving genuine release-only points and held-button exits.
+
+Serial checks passed with zero type errors or warnings, 1,824 Web tests and 189 Chromium E2E tests with retries disabled.

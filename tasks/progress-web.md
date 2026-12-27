@@ -12,7 +12,7 @@ None.
 
 ## Last Completed
 
-[WEB-012 — Preserve fast pencil and eraser strokes](../issues/WEB-012-stroke-fidelity.md) on web/stroke-fidelity-fix. [Editor checks](../docs/research/web-012/README.md) matched sequential strokes with full composition at 256². The product limit is unchanged.
+[WEB-012 — Preserve fast pencil and eraser strokes](../issues/WEB-012-stroke-fidelity.md) on web/stroke-fidelity-fix. [Editor checks](../docs/research/web-012/README.md) matched sequential strokes with full composition at 256². Stationary releases after panning and exits after releasing the drawing button add no pixels. The product limit is unchanged.
 
 ## Next Up
 

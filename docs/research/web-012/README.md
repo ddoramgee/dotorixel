@@ -59,3 +59,22 @@ bun run check
 bun run test --maxWorkers=4
 bun run test:e2e --workers=4 --retries=0
 ```
+
+## Stationary release and chorded exit
+
+Repeated the following full-editor checks on main `add53ed`, the first input fix `3ffa947` and this follow-up. Each static build exposed the workspace for fixture setup, cell reads and history commands. Chromium 145.0.7632.6 ran in separate headless profiles at 1440×960. CDP mouse input generated trusted events. The horizontal wheel is a trackpad proxy. Physical trackpads, multi-button pens and touch hardware remain unverified.
+
+Use a 256² document with four visible layers, a filled second layer active, 1:1 scale, pan (20,20) and canvas element origin (49,84). Repeat with a translucent pixel-perfect pencil and an eraser. Start at client (119,164) with the left button, move to (129,164) and keep it down. This changes 11 active-cell pixels. Read RGBA after two animation frames at each step. The counts below are cumulative differences from the starting cell and were identical for both tools.
+
+| Continuation | main | First fix | Follow-up |
+| --- | ---: | ---: | ---: |
+| Horizontal wheel then stationary release | 11 | 31 | 11 |
+| No wheel, release only at (149,164) | 11 | 31 | 31 |
+| Right held after left release, inside move → exit | 30 → 70 | 11 → 67 | 11 → 11 |
+| Left held through exit | 67 | 67 | 67 |
+
+- Send a wheel event with delta (20,0) and wait 120 ms. Pan X becomes 0. Release at (129,164) without another move. The artwork point shifts from (60,60) to (80,60), still inside. The first fix converted stationary input through the changed viewport. Comparing the local release coordinates with the last accepted sample prevents this extension while preserving the distinct release-only control.
+- For the chord, press right, release left, move to (109,169), exit at (44,174), then release right. Pointer ID stayed 1. The observed `type(button, buttons)` sequence after the initial drag was `pointermove(2,3)`, `pointermove(0,2)`, `pointermove(-1,2)`, `pointerleave(-1,2)`, `pointerup(2,0)`. The first release generated a move. The first fix filtered that move and subsequent movement but still drew unconditionally on exit. Exit now ends the stroke and draws the exit point only while the original button is held. The control exits directly at (44,174).
+- For each case one undo restored the initial cell with no undo remaining. One redo reproduced the final cell and displayed canvas byte for byte. Compare the wheel case to its own panned view. The component tests separately exercise synthetic grouped moves across a viewport change, both button orders, normal exit and unrelated pointer IDs.
+
+To repeat the deterministic checks, run `node_modules/.bin/vitest run src/lib/canvas/PixelCanvasView.svelte.test.ts -t 'freehand pointer samples'`. The four failing cases on the first fix covered two tools and two button orders.

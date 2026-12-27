@@ -344,21 +344,26 @@
 		updateSelectionHover({ x, y });
 	}
 
+	function isDrawingButtonHeld(event: PointerEvent, button: number): boolean {
+		const mask = button === 2 ? 2 : 1;
+		return (event.buttons & mask) !== 0;
+	}
+
 	function handlePointerMove(event: PointerEvent): void {
 		placementOverlayPointerType = normalizePointerType(event.pointerType);
 		pushPointerToSession(event);
 		const pointer = canvasInteraction.drawingPointer;
 		if (pointer && pointer.id !== event.pointerId) return;
 		const freehand = pointer && (pointer.pending ? isFreehandTool() : isFreehandStroke);
-		const drawButtons = pointer?.button === 2 ? 2 : 1;
-		if (freehand && !(event.buttons & drawButtons)) return;
+		if (freehand && !isDrawingButtonHeld(event, pointer.button)) return;
 		const rect = canvasEl!.getBoundingClientRect();
 		const x = event.clientX - rect.left;
 		const y = event.clientY - rect.top;
 		const samples = freehand ? event.getCoalescedEvents?.() : undefined;
-		if (samples?.length) {
+		if (pointer && samples?.length) {
 			for (const sample of samples) {
-				if (sample.pointerId !== event.pointerId || !(sample.buttons & drawButtons)) continue;
+				if (sample.pointerId !== event.pointerId) continue;
+				if (!isDrawingButtonHeld(sample, pointer.button)) continue;
 				canvasInteraction.pointerMove(sample.clientX - rect.left, sample.clientY - rect.top);
 			}
 		} else {
@@ -403,6 +408,7 @@
 			!pointer.pending &&
 			isFreehandStroke &&
 			event.button === pointer.button &&
+			(x !== pointer.lastLocalX || y !== pointer.lastLocalY) &&
 			isInsideArtwork(x, y)
 		) {
 			canvasInteraction.pointerMove(x, y);
@@ -415,7 +421,8 @@
 		const pointer = canvasInteraction.drawingPointer;
 		if (pointer && pointer.id !== event.pointerId) return;
 		const { x, y } = toLocal(event);
-		canvasInteraction.pointerLeave(x, y);
+		const drawExitPoint = !pointer || !isFreehandStroke || isDrawingButtonHeld(event, pointer.button);
+		canvasInteraction.pointerLeave(x, y, drawExitPoint);
 		selectionHoverCoords = null;
 		clearSelectionDragAid();
 	}

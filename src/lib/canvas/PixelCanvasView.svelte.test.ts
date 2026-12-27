@@ -1734,6 +1734,44 @@ describe('freehand pointer samples', () => {
 		]);
 	});
 
+	it.each(['pencil', 'eraser'] as const)(
+		'does not extend a stationary %s release after the viewport pans',
+		async (tool) => {
+			const { canvas, pointer, move, points, view, onDrawEnd } = setup(tool);
+			canvas.dispatchEvent(pointer('pointerdown', 0, 0));
+			move([[1, 0], [1, 1]]);
+			await view.rerender({ viewport: { ...viewport, panX: viewport.panX - 10 } });
+			window.dispatchEvent(pointer('pointerup', 1, 1));
+			expect(points).toEqual([[0, 0], [1, 0], [1, 1]]);
+			expect(onDrawEnd).toHaveBeenCalledOnce();
+		}
+	);
+
+	it.each([
+		{ button: 0, held: 1, other: 2 },
+		{ button: 2, held: 2, other: 1 }
+	])('ends without extending on exit after releasing button $button', ({ button, held, other }) => {
+		const { canvas, pointer, points, onDrawEnd } = setup('eraser');
+		canvas.dispatchEvent(pointer('pointerdown', 0, 0, { button, buttons: held }));
+		canvas.dispatchEvent(pointer('pointermove', 1, 0, { buttons: 3 }));
+		canvas.dispatchEvent(pointer('pointermove', 1, 0, { button, buttons: other }));
+		canvas.dispatchEvent(pointer('pointermove', 2, 0, { buttons: other }));
+		expect(points).toEqual([[0, 0], [1, 0]]);
+		canvas.dispatchEvent(pointer('pointerleave', 4, 0, { buttons: other }));
+		expect(onDrawEnd).toHaveBeenCalledOnce();
+		window.dispatchEvent(pointer('pointerup', 4, 0, { button: button === 0 ? 2 : 0 }));
+		expect(points).toEqual([[0, 0], [1, 0]]);
+		expect(onDrawEnd).toHaveBeenCalledOnce();
+	});
+
+	it('extends to the exit while the drawing button remains held', () => {
+		const { canvas, pointer, points, onDrawEnd } = setup();
+		canvas.dispatchEvent(pointer('pointerdown', 0, 0));
+		canvas.dispatchEvent(pointer('pointerleave', 4, 0, { buttons: 3 }));
+		expect(points).toEqual([[0, 0], [4, 0]]);
+		expect(onDrawEnd).toHaveBeenCalledOnce();
+	});
+
 	it('protects the originating pen and includes a distinct release point before ending', () => {
 		const { canvas, pointer, move, points, onDrawEnd, onDrawCancel } = setup();
 		const pen = { pointerType: 'pen' };
