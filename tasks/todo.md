@@ -4,12 +4,12 @@
 
 Web owns this sequence. See [Web progress](progress-web.md), [Apple plan](todo-apple.md) and [coordination rules](progress.md). Keep original plan IDs when splitting issues. Take the first ready step in order. Record deferred checks with their blocker and revisit when ready. Keep independent ideas below the plan until selected.
 
-Preserve standalone drawing, saving and editing. Existing storage may be redesigned without migrating legacy data. Decide only cross-cutting questions early. Detail each UI and format when its step starts. Neither a new storage format nor an engine has been selected.
+Preserve standalone drawing, saving and editing. Existing storage may be redesigned without migrating legacy data. Decide only cross-cutting questions early. Detail each UI and format when its step starts. The [single-Document exchange decision](../docs/decisions/single-document-exchange.en.md) covers portable files. Local storage strategy, project packaging and engine selection remain separate decisions.
 
 ### 1. Portable artwork files (Milestone 4)
 
-- 1.2 — Round-trip both examples through a JSON candidate and compare fidelity, size and restore cost before choosing representation and core ownership
-- 1.3 — Reject invalid dimensions, opacity, frame references and unsupported versions before applying data
+- 1.3 — Reject invalid dimensions, opacity, frame references and unsupported versions before applying data. Follow the [SHARED-002](../issues/SHARED-002-document-exchange.md) validation boundary
+  - [SHARED-003 — Validation draft awaiting policy review, implementation pending](../issues/SHARED-003-document-validation.md). Review [WEB-006 measurements](../docs/research/web-005-007.md#web-006) and [WEB-007 rendering results](../docs/research/web-005-007.md#web-007) before choosing resource limits.
 - 1.4 — Export one editable artwork without changing auto-save state on failure or cancellation
 - 1.5 — Import as a new artwork, edit and resave without overwriting a namesake
 - 1.6 — After 1.5 and A10, verify web and Apple exchange in both directions using the same examples
