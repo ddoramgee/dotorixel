@@ -6,6 +6,7 @@ Use the owning track section for new entries. Put the full issue ID in `#`, incl
 
 | # | Task | Date |
 |---|------|------|
+| WEB-012 | [Input follow-up — Preserve fast pencil and eraser strokes](../issues/WEB-012-stroke-fidelity.md) | 2026-12-27 |
 | WEB-008 | [Rendering follow-up — Repeat the transparency checker tile](../issues/WEB-008-checker-pattern.md) | 2026-12-27 |
 | WEB-007 | [Before 1.3 — Compare game artwork rendering strategies](../issues/WEB-007-rendering.md) | 2026-12-27 |
 | WEB-006 | [Before 1.3 — Measure large game artwork editing and exchange](../issues/WEB-006-large-canvas.md) | 2026-12-27 |

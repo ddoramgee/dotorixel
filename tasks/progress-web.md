@@ -12,8 +12,7 @@ None.
 
 ## Last Completed
 
-[WEB-008 — Repeating transparency checker](../issues/WEB-008-checker-pattern.md) on web/checker-pattern-pr.
-[Editor comparisons](../docs/research/web-008/README.md) matched on Chromium, Firefox and WebKit. This follows the [WEB-007 rendering study](../issues/WEB-007-rendering.md). Its [measurements](../docs/research/web-005-007.md#web-007) still point to composition costs on larger sheets.
+[WEB-012 — Preserve fast pencil and eraser strokes](../issues/WEB-012-stroke-fidelity.md) on web/stroke-fidelity-fix. [Editor checks](../docs/research/web-012/README.md) matched sequential strokes with full composition at 256². The product limit is unchanged.
 
 ## Next Up
 

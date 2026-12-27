@@ -23,6 +23,7 @@ type InteractionMode =
 	| { readonly type: 'idle' }
 	| {
 			type: 'drawing';
+			pointerId: number;
 			lastPixel: CanvasPoint | null;
 			pendingCoords: CanvasPoint | null;
 			button: number;
@@ -98,6 +99,7 @@ export interface CanvasInteraction {
 	cancelDrawing(): void;
 	blur(): void;
 	readonly interactionType: InteractionType;
+	readonly drawingPointer: { id: number; button: number; pending: boolean } | null;
 }
 
 export function createCanvasInteraction(
@@ -201,6 +203,8 @@ export function createCanvasInteraction(
 			pointerType: PointerType,
 			button: number
 		): void {
+			// Only a finger stroke can yield to a second touch for pinch.
+			if (interaction.type === 'drawing' && interaction.pointerType !== 'touch') return;
 			activePointers.set(id, { x, y, pointerType });
 
 			if (getTwoTouchPointers() !== null) {
@@ -240,6 +244,7 @@ export function createCanvasInteraction(
 				const pendingSampleTarget = samplingTarget(x, y);
 				interaction = {
 					type: 'drawing',
+					pointerId: id,
 					lastPixel: null,
 					pendingCoords,
 					button,
@@ -251,6 +256,7 @@ export function createCanvasInteraction(
 
 			interaction = {
 				type: 'drawing',
+				pointerId: id,
 				lastPixel: null,
 				pendingCoords: null,
 				button,
@@ -323,8 +329,9 @@ export function createCanvasInteraction(
 		},
 
 		pointerUp(id: number, x: number, y: number): void {
-			clearLongPressTimer();
 			activePointers.delete(id);
+			if (interaction.type === 'drawing' && interaction.pointerId !== id) return;
+			clearLongPressTimer();
 
 			if (interaction.type === 'sampling') {
 				callbacks.onSampleEnd();
@@ -371,8 +378,9 @@ export function createCanvasInteraction(
 		},
 
 		pointerCancel(id: number): void {
-			clearLongPressTimer();
 			activePointers.delete(id);
+			if (interaction.type === 'drawing' && interaction.pointerId !== id) return;
+			clearLongPressTimer();
 
 			if (interaction.type === 'sampling') {
 				callbacks.onSampleCancel();
@@ -412,6 +420,15 @@ export function createCanvasInteraction(
 				callbacks.onDrawEnd();
 			}
 			interaction = { type: 'idle' };
+		},
+
+		get drawingPointer() {
+			if (interaction.type !== 'drawing') return null;
+			return {
+				id: interaction.pointerId,
+				button: interaction.button,
+				pending: interaction.pendingCoords !== null
+			};
 		},
 
 		get interactionType(): InteractionType {

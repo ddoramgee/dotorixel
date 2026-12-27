@@ -1602,6 +1602,7 @@ describe('PixelCanvasView', () => {
 		await fireEvent.pointerMove(canvas, {
 			pointerId: 2,
 			pointerType: 'touch',
+			buttons: 1,
 			clientX: 82,
 			clientY: 10
 		});
@@ -1640,6 +1641,7 @@ describe('PixelCanvasView', () => {
 		await fireEvent.pointerMove(canvas, {
 			pointerId: 1,
 			pointerType: 'mouse',
+			buttons: 1,
 			clientX: 20,
 			clientY: 10
 		});
@@ -1674,5 +1676,206 @@ describe('PixelCanvasView', () => {
 
 		expect(event.defaultPrevented).toBe(true);
 		expect(onViewportChange).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('freehand pointer samples', () => {
+	function setup(activeTool: ToolType = 'pencil') {
+		const points: number[][] = [];
+		const onDrawEnd = vi.fn();
+		const onDrawCancel = vi.fn();
+		const view = render(PixelCanvasView, {
+			props: {
+				pixelCanvas,
+				viewport,
+				activeTool,
+				onDrawEnd,
+				onDrawCancel,
+				onDraw: ({ x, y }) => points.push([x, y])
+			}
+		});
+		const canvas = screen.getByRole('application', { name: 'Pixel art canvas' });
+		function pointer(type: string, x: number, y: number, init: PointerEventInit = {}) {
+			return new PointerEvent(type, {
+				bubbles: true,
+				pointerId: 7,
+				pointerType: 'mouse',
+				buttons: type === 'pointerup' ? 0 : 1,
+				clientX: 8 + 10 * x,
+				clientY: 9 + 10 * y,
+				...init
+			});
+		}
+		function move(group: number[][], init: PointerEventInit = {}) {
+			const samples = group.map(([x, y]) => pointer('pointermove', x, y, init));
+			const event = samples.at(-1)!;
+			Object.defineProperty(event, 'getCoalescedEvents', { value: () => samples });
+			canvas.dispatchEvent(event);
+		}
+		return { canvas, pointer, move, points, onDrawEnd, onDrawCancel, view };
+	}
+
+	it.each(['pencil', 'eraser'] as const)('preserves turns and returns in a %s move', (tool) => {
+		const { canvas, pointer, move, points } = setup(tool);
+		canvas.dispatchEvent(pointer('pointerdown', 0, 0));
+		move([
+			[1, 0],
+			[1, 1],
+			[1, 1],
+			[2, 1],
+			[1, 1]
+		]);
+		expect(points).toEqual([
+			[0, 0],
+			[1, 0],
+			[1, 1],
+			[2, 1],
+			[1, 1]
+		]);
+	});
+
+	it('protects the originating pen and includes a distinct release point before ending', () => {
+		const { canvas, pointer, move, points, onDrawEnd, onDrawCancel } = setup();
+		const pen = { pointerType: 'pen' };
+		canvas.dispatchEvent(pointer('pointerdown', 0, 0, pen));
+		const other = { pointerId: 9, pointerType: 'touch' };
+		canvas.dispatchEvent(pointer('pointerdown', 2, 2, other));
+		canvas.dispatchEvent(pointer('pointerdown', 3, 1, { ...other, pointerId: 10 }));
+		move(
+			[
+				[2, 1],
+				[2, 2]
+			],
+			other
+		);
+		window.dispatchEvent(pointer('pointerup', 2, 3, other));
+		canvas.dispatchEvent(pointer('pointercancel', 2, 2, other));
+		canvas.dispatchEvent(pointer('pointerleave', 2, 2, other));
+		expect(onDrawEnd).not.toHaveBeenCalled();
+		expect(onDrawCancel).not.toHaveBeenCalled();
+		move(
+			[
+				[1, 0],
+				[2, 0]
+			],
+			pen
+		);
+		window.dispatchEvent(pointer('pointerup', 2, 1, pen));
+		expect(points).toEqual([
+			[0, 0],
+			[1, 0],
+			[2, 0],
+			[2, 1]
+		]);
+		expect(onDrawEnd).toHaveBeenCalledOnce();
+	});
+
+	it.each(['empty', 'missing'])(
+		'uses one parent for %s samples and deduplicates release',
+		(kind) => {
+			const { canvas, pointer, points } = setup();
+			canvas.dispatchEvent(pointer('pointerdown', 0, 0));
+			const event = pointer('pointermove', 2, 0);
+			Object.defineProperty(event, 'getCoalescedEvents', {
+				value: kind === 'empty' ? () => [] : undefined
+			});
+			canvas.dispatchEvent(event);
+			window.dispatchEvent(pointer('pointerup', 2, 0));
+			expect(points).toEqual([
+				[0, 0],
+				[2, 0]
+			]);
+		}
+	);
+
+	it('keeps the original tool and secondary button through a tool change', async () => {
+		const { canvas, pointer, move, points, view } = setup();
+		canvas.dispatchEvent(pointer('pointerdown', 0, 0, { button: 2, buttons: 2 }));
+		await view.rerender({ activeTool: 'line' });
+		move(
+			[
+				[1, 0],
+				[2, 0]
+			],
+			{ buttons: 2 }
+		);
+		move(
+			[
+				[2, 1],
+				[2, 2]
+			],
+			{ buttons: 1 }
+		);
+		window.dispatchEvent(pointer('pointerup', 3, 0, { button: 2 }));
+		expect(points).toEqual([
+			[0, 0],
+			[1, 0],
+			[2, 0],
+			[3, 0]
+		]);
+	});
+
+	it.each(['line', 'selection', 'eyedropper'] as const)(
+		'keeps %s on the original single-move path',
+		async (tool) => {
+			const { canvas, pointer, move, points, view } = setup(tool);
+			canvas.dispatchEvent(pointer('pointerdown', 0, 0));
+			await view.rerender({ activeTool: 'pencil' });
+			move([
+				[1, 0],
+				[2, 0]
+			]);
+			window.dispatchEvent(pointer('pointerup', 3, 0));
+			expect(points).toEqual([
+				[0, 0],
+				[2, 0]
+			]);
+		}
+	);
+
+	it('does not extend an interrupted touch stroke on release', () => {
+		const { canvas, pointer, move, points, onDrawCancel, onDrawEnd } = setup();
+		const touch = { pointerType: 'touch' };
+		canvas.dispatchEvent(pointer('pointerdown', 0, 0, touch));
+		expect(points).toEqual([]);
+		move(
+			[
+				[1, 0],
+				[2, 0]
+			],
+			touch
+		);
+		canvas.dispatchEvent(pointer('pointercancel', 2, 1, touch));
+		window.dispatchEvent(pointer('pointerup', 3, 0, touch));
+		expect(points).toEqual([
+			[0, 0],
+			[1, 0],
+			[2, 0]
+		]);
+		expect(onDrawCancel).toHaveBeenCalledOnce();
+		expect(onDrawEnd).not.toHaveBeenCalled();
+	});
+
+	it('ignores a hover, middle-button pan and out-of-art release', () => {
+		const { canvas, pointer, move, points } = setup();
+		move(
+			[
+				[1, 0],
+				[1, 1]
+			],
+			{ buttons: 0 }
+		);
+		canvas.dispatchEvent(pointer('pointerdown', 0, 0, { button: 1, buttons: 4 }));
+		move(
+			[
+				[1, 1],
+				[2, 1]
+			],
+			{ buttons: 4 }
+		);
+		window.dispatchEvent(pointer('pointerup', 2, 1, { button: 1 }));
+		canvas.dispatchEvent(pointer('pointerdown', 0, 0));
+		window.dispatchEvent(pointer('pointerup', 4, 0));
+		expect(points).toEqual([[0, 0]]);
 	});
 });
