@@ -25,6 +25,8 @@ export interface RenderableCanvas {
 }
 
 const MIN_CHECKER_SIZE = 4;
+// A tiny artwork can reach 8192px per pixel. Bound scratch RGBA to 1 MiB.
+const MAX_CHECKER_TILE_SIDE = 512;
 const MAX_REFERENCE_RASTER_CACHE_ENTRIES = 4;
 const CHECKER_LIGHT = '#ffffff';
 const CHECKER_DARK = '#e0e0e0';
@@ -58,11 +60,42 @@ function renderCheckerboard(
 	viewport: ViewportData
 ): void {
 	const scaledPixel = effectivePixelSize(viewport);
+	const pattern = checkerPattern(ctx, scaledPixel);
+	if (pattern) {
+		ctx.fillStyle = pattern;
+		ctx.fillRect(0, 0, canvas.width * scaledPixel, canvas.height * scaledPixel);
+	} else {
+		paintChecks(ctx, canvas.width, canvas.height, scaledPixel);
+	}
+}
 
+function checkerPattern(ctx: CanvasRenderingContext2D, scaledPixel: number): CanvasPattern | null {
+	const tilePixels = scaledPixel < 2 * MIN_CHECKER_SIZE ? 2 : 1;
+	const side = tilePixels * scaledPixel;
+	if (side <= 0 || side > MAX_CHECKER_TILE_SIDE) return null;
+
+	const tile = new OffscreenCanvas(side, side);
+	const tileCtx = tile.getContext('2d');
+	if (!tileCtx) return null;
+	paintChecks(tileCtx, tilePixels, tilePixels, scaledPixel);
+	try {
+		return ctx.createPattern(tile, 'repeat');
+	} catch (error) {
+		if (error instanceof DOMException && error.name === 'InvalidStateError') return null;
+		throw error;
+	}
+}
+
+function paintChecks(
+	ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+	width: number,
+	height: number,
+	scaledPixel: number
+): void {
 	if (scaledPixel < 2 * MIN_CHECKER_SIZE) {
 		// At low zoom, one checker color per art pixel
-		for (let y = 0; y < canvas.height; y++) {
-			for (let x = 0; x < canvas.width; x++) {
+		for (let y = 0; y < height; y++) {
+			for (let x = 0; x < width; x++) {
 				ctx.fillStyle = (x + y) % 2 === 0 ? CHECKER_LIGHT : CHECKER_DARK;
 				ctx.fillRect(x * scaledPixel, y * scaledPixel, scaledPixel, scaledPixel);
 			}
@@ -78,8 +111,8 @@ function renderCheckerboard(
 	const half = Math.ceil(scaledPixel / 2);
 	const rest = scaledPixel - half;
 
-	for (let y = 0; y < canvas.height; y++) {
-		for (let x = 0; x < canvas.width; x++) {
+	for (let y = 0; y < height; y++) {
+		for (let x = 0; x < width; x++) {
 			const px = x * scaledPixel;
 			const py = y * scaledPixel;
 

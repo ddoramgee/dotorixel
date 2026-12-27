@@ -12,7 +12,8 @@ None.
 
 ## Last Completed
 
-[WEB-007 — Rendering study](../issues/WEB-007-rendering.md). [Results](../docs/research/web-005-007.md#web-007) show a repeating checker helped six workloads meet the move budget. Larger sheets still need composition work. No product change.
+[WEB-008 — Repeating transparency checker](../issues/WEB-008-checker-pattern.md) on web/checker-pattern-pr.
+[Editor comparisons](../docs/research/web-008/README.md) matched on Chromium, Firefox and WebKit. This follows the [WEB-007 rendering study](../issues/WEB-007-rendering.md). Its [measurements](../docs/research/web-005-007.md#web-007) still point to composition costs on larger sheets.
 
 ## Next Up
 

@@ -25,7 +25,7 @@ class FakeOffscreenCanvas {
 
 	getContext(type: '2d') {
 		expect(type).toBe('2d');
-		return { putImageData: vi.fn() };
+		return { putImageData: vi.fn(), fillRect: vi.fn() };
 	}
 }
 
@@ -33,6 +33,7 @@ function createContext() {
 	let alpha = 1;
 	return {
 		clearRect: vi.fn(),
+		createPattern: vi.fn(() => ({})),
 		save: vi.fn(),
 		restore: vi.fn(),
 		translate: vi.fn(),
