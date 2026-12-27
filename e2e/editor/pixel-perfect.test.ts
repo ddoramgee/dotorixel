@@ -405,3 +405,103 @@ test.describe('Pixel Perfect', () => {
 		expect(canvas.pixelEquals(cornerAfter, paintedCorner)).toBe(true);
 	});
 });
+
+test('grouped freehand turns match separate moves and remain one undoable stroke', async ({
+	editorPage: { canvas, history, page, tools }
+}) => {
+	async function restoreSessionWithTranslucentForeground() {
+		await canvas.clickCanvas();
+		await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({ pixelPerfect: true });
+		await page.goto('/robots.txt');
+		await page.evaluate(async () => {
+			const db = await new Promise<IDBDatabase>((resolve, reject) => {
+				const request = indexedDB.open('dotorixel');
+				request.onsuccess = () => resolve(request.result);
+				request.onerror = () => reject(request.error);
+			});
+			const tx = db.transaction('workspace', 'readwrite');
+			const store = tx.objectStore('workspace');
+			const current = store.get('current');
+			current.onsuccess = () => {
+				current.result.sharedState.foregroundColor = { r: 244, g: 22, b: 16, a: 128 };
+				store.put(current.result);
+			};
+			await new Promise<void>((resolve, reject) => {
+				tx.oncomplete = () => resolve();
+				tx.onabort = () => reject(tx.error);
+			});
+			db.close();
+		});
+		await page.goto('/editor');
+		await waitForSessionRestored(page);
+	}
+
+	await restoreSessionWithTranslucentForeground();
+	const geo = await page.evaluate(readArtGeometry);
+	const { artPixelCss } = normalizeArtGrid(geo);
+	const shot = () => canvas.canvasLocator.evaluate((el: HTMLCanvasElement) => el.toDataURL());
+	async function stroke(grouped: boolean) {
+		await canvas.canvasLocator.evaluate(
+			(canvas, { geo, artPixelCss, grouped }) => {
+				const rect = canvas.getBoundingClientRect();
+				const path = [
+					[1, 1],
+					[3, 1],
+					[3, 3],
+					[4, 4],
+					[5, 4],
+					[6, 3],
+					[6, 2],
+					[5, 1],
+					[6, 2],
+					[6, 3],
+					[7, 4]
+				];
+				function pointer(type: string, [x, y]: number[]) {
+					return new PointerEvent(type, {
+						bubbles: true,
+						pointerId: 7,
+						pointerType: 'pen',
+						button: 0,
+						buttons: type === 'pointerup' ? 0 : 1,
+						clientX: rect.left + geo.artLeft + (x + 0.5) * artPixelCss,
+						clientY: rect.top + geo.artTop + (y + 0.5) * artPixelCss
+					});
+				}
+				canvas.dispatchEvent(pointer('pointerdown', path[0]));
+				const moves = path.slice(1).map((p) => pointer('pointermove', p));
+				if (grouped) {
+					const parent = pointer('pointermove', path.at(-2)!);
+					Object.defineProperty(parent, 'getCoalescedEvents', { value: () => moves.slice(0, -1) });
+					canvas.dispatchEvent(parent);
+				} else {
+					for (const move of moves) canvas.dispatchEvent(move);
+				}
+				canvas.dispatchEvent(pointer('pointerup', path.at(-1)!));
+			},
+			{ geo, artPixelCss, grouped }
+		);
+	}
+
+	for (const tool of ['Pencil', 'Eraser']) {
+		await tools.selectTool(tool);
+		const before = await shot();
+		await stroke(false);
+		const expected = await shot();
+		expect(expected).not.toBe(before);
+		await history.undo();
+		expect(await shot()).toBe(before);
+		await stroke(true);
+		expect(await shot()).toBe(expected);
+		if (tool === 'Pencil') {
+			await expect.poll(async () => {
+				const session = await page.evaluate(readStoredSession);
+				return session?.frames[0].paintedPixels?.some(({ a }) => a === 128);
+			}).toBe(true);
+		}
+		await history.undo();
+		expect(await shot()).toBe(before);
+		await history.redo();
+		expect(await shot()).toBe(expected);
+	}
+});

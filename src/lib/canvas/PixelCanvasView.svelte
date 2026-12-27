@@ -140,6 +140,11 @@
 	// sits above the action bar — so the selection UI is hidden, not cleared.
 	const displayedMarquee = $derived(isReferenceLayerActive ? null : marquee);
 
+	function isFreehandTool(): boolean {
+		return !isReferenceLayerActive && (activeTool === 'pencil' || activeTool === 'eraser');
+	}
+
+	let wasFreehandAtDrawStart = false;
 	const canvasInteraction = createCanvasInteraction(
 		{
 			screenToCanvas: (x, y) => viewportOps.screenToCanvas(viewport, x, y),
@@ -155,7 +160,10 @@
 			isSpaceHeld: () => isSpaceHeld
 		},
 		{
-			onDrawStart: (button, pointerType) => onDrawStart?.(button, pointerType),
+			onDrawStart: (button, pointerType) => {
+				wasFreehandAtDrawStart = isFreehandTool();
+				onDrawStart?.(button, pointerType);
+			},
 			onDraw: (c, p) => onDraw?.(c, p),
 			onDrawEnd: () => onDrawEnd?.(),
 			onDrawCancel: () => onDrawCancel?.(),
@@ -335,11 +343,31 @@
 		updateSelectionHover({ x, y });
 	}
 
+	function isDrawingButtonHeld(event: PointerEvent, button: number): boolean {
+		const mask = button === 2 ? 2 : 1;
+		return (event.buttons & mask) !== 0;
+	}
+
 	function handlePointerMove(event: PointerEvent): void {
 		placementOverlayPointerType = normalizePointerType(event.pointerType);
 		pushPointerToSession(event);
-		const { x, y } = toLocal(event);
-		canvasInteraction.pointerMove(x, y);
+		const pointer = canvasInteraction.drawingPointer;
+		if (pointer && pointer.id !== event.pointerId) return;
+		const freehand = pointer && (pointer.pending ? isFreehandTool() : wasFreehandAtDrawStart);
+		if (freehand && !isDrawingButtonHeld(event, pointer.button)) return;
+		const rect = canvasEl!.getBoundingClientRect();
+		const x = event.clientX - rect.left;
+		const y = event.clientY - rect.top;
+		const samples = freehand ? event.getCoalescedEvents?.() : undefined;
+		if (pointer && samples?.length) {
+			for (const sample of samples) {
+				if (sample.pointerId !== event.pointerId) continue;
+				if (!isDrawingButtonHeld(sample, pointer.button)) continue;
+				canvasInteraction.pointerMove(sample.clientX - rect.left, sample.clientY - rect.top);
+			}
+		} else {
+			canvasInteraction.pointerMove(x, y);
+		}
 		updateSelectionHover({ x, y });
 		updateSelectionDragAid({ x, y });
 	}
@@ -357,6 +385,12 @@
 		updateSelectionDragAid({ x, y });
 	}
 
+	function isInsideArtwork(x: number, y: number): boolean {
+		if (x < 0 || x >= viewportSize.width || y < 0 || y >= viewportSize.height) return false;
+		const point = viewportOps.screenToCanvas(viewport, x, y);
+		return point.x >= 0 && point.x < pixelCanvas.width && point.y >= 0 && point.y < pixelCanvas.height;
+	}
+
 	function handlePointerUp(event: PointerEvent): void {
 		if (!canvasEl) return;
 		if (commitPlacementDrag(event)) {
@@ -367,13 +401,27 @@
 		forwardedOverlayDrawPointerIds.delete(event.pointerId);
 		if (pendingOverlayTouch?.id === event.pointerId) pendingOverlayTouch = null;
 		const { x, y } = toLocal(event);
+		const pointer = canvasInteraction.drawingPointer;
+		if (
+			pointer?.id === event.pointerId &&
+			!pointer.pending &&
+			wasFreehandAtDrawStart &&
+			event.button === pointer.button &&
+			(x !== pointer.lastLocalX || y !== pointer.lastLocalY) &&
+			isInsideArtwork(x, y)
+		) {
+			canvasInteraction.pointerMove(x, y);
+		}
 		canvasInteraction.pointerUp(event.pointerId, x, y);
 		clearSelectionDragAid();
 	}
 
 	function handlePointerLeave(event: PointerEvent): void {
+		const pointer = canvasInteraction.drawingPointer;
+		if (pointer && pointer.id !== event.pointerId) return;
 		const { x, y } = toLocal(event);
-		canvasInteraction.pointerLeave(x, y);
+		const drawExitPoint = !pointer || !wasFreehandAtDrawStart || isDrawingButtonHeld(event, pointer.button);
+		canvasInteraction.pointerLeave(x, y, drawExitPoint);
 		selectionHoverCoords = null;
 		clearSelectionDragAid();
 	}

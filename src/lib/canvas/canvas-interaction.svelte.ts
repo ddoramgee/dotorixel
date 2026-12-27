@@ -23,7 +23,10 @@ type InteractionMode =
 	| { readonly type: 'idle' }
 	| {
 			type: 'drawing';
+			pointerId: number;
 			lastPixel: CanvasPoint | null;
+			lastLocalX: number;
+			lastLocalY: number;
 			pendingCoords: CanvasPoint | null;
 			button: number;
 			pointerType: PointerType;
@@ -83,7 +86,7 @@ export interface CanvasInteraction {
 	pointerMove(x: number, y: number): void;
 	windowPointerMove(id: number, x: number, y: number, buttons: number): void;
 	pointerUp(id: number, x: number, y: number): void;
-	pointerLeave(x: number, y: number): void;
+	pointerLeave(x: number, y: number, drawExitPoint?: boolean): void;
 	/**
 	 * Browser-level interruption (OS gesture conflict, incoming call, etc.).
 	 * Per W3C Pointer Events, the user never released — treat as cancellation:
@@ -98,6 +101,13 @@ export interface CanvasInteraction {
 	cancelDrawing(): void;
 	blur(): void;
 	readonly interactionType: InteractionType;
+	readonly drawingPointer: {
+		id: number;
+		button: number;
+		pending: boolean;
+		lastLocalX: number;
+		lastLocalY: number;
+	} | null;
 }
 
 export function createCanvasInteraction(
@@ -201,6 +211,7 @@ export function createCanvasInteraction(
 			pointerType: PointerType,
 			button: number
 		): void {
+			if (interaction.type === 'drawing' && interaction.pointerType !== 'touch') return;
 			activePointers.set(id, { x, y, pointerType });
 
 			if (getTwoTouchPointers() !== null) {
@@ -240,7 +251,10 @@ export function createCanvasInteraction(
 				const pendingSampleTarget = samplingTarget(x, y);
 				interaction = {
 					type: 'drawing',
+					pointerId: id,
 					lastPixel: null,
+					lastLocalX: x,
+					lastLocalY: y,
 					pendingCoords,
 					button,
 					pointerType
@@ -251,7 +265,10 @@ export function createCanvasInteraction(
 
 			interaction = {
 				type: 'drawing',
+				pointerId: id,
 				lastPixel: null,
+				lastLocalX: x,
+				lastLocalY: y,
 				pendingCoords: null,
 				button,
 				pointerType
@@ -268,6 +285,8 @@ export function createCanvasInteraction(
 			if (interaction.type !== 'drawing') return;
 			clearLongPressTimer();
 			commitPending();
+			interaction.lastLocalX = x;
+			interaction.lastLocalY = y;
 			drawAt(drawTarget(x, y));
 		},
 
@@ -323,8 +342,9 @@ export function createCanvasInteraction(
 		},
 
 		pointerUp(id: number, x: number, y: number): void {
-			clearLongPressTimer();
 			activePointers.delete(id);
+			if (interaction.type === 'drawing' && interaction.pointerId !== id) return;
+			clearLongPressTimer();
 
 			if (interaction.type === 'sampling') {
 				callbacks.onSampleEnd();
@@ -348,7 +368,7 @@ export function createCanvasInteraction(
 			interaction = { type: 'idle' };
 		},
 
-		pointerLeave(x: number, y: number): void {
+		pointerLeave(x: number, y: number, drawExitPoint = true): void {
 			clearLongPressTimer();
 			if (interaction.type === 'pinching') return;
 
@@ -364,15 +384,16 @@ export function createCanvasInteraction(
 					interaction = { type: 'idle' };
 					return;
 				}
-				drawAt(drawTarget(x, y));
+				if (drawExitPoint) drawAt(drawTarget(x, y));
 				callbacks.onDrawEnd();
 				interaction = { type: 'idle' };
 			}
 		},
 
 		pointerCancel(id: number): void {
-			clearLongPressTimer();
 			activePointers.delete(id);
+			if (interaction.type === 'drawing' && interaction.pointerId !== id) return;
+			clearLongPressTimer();
 
 			if (interaction.type === 'sampling') {
 				callbacks.onSampleCancel();
@@ -412,6 +433,17 @@ export function createCanvasInteraction(
 				callbacks.onDrawEnd();
 			}
 			interaction = { type: 'idle' };
+		},
+
+		get drawingPointer() {
+			if (interaction.type !== 'drawing') return null;
+			return {
+				id: interaction.pointerId,
+				lastLocalX: interaction.lastLocalX,
+				lastLocalY: interaction.lastLocalY,
+				button: interaction.button,
+				pending: interaction.pendingCoords !== null
+			};
 		},
 
 		get interactionType(): InteractionType {
