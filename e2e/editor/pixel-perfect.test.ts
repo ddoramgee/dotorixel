@@ -409,31 +409,34 @@ test.describe('Pixel Perfect', () => {
 test('grouped freehand turns match separate moves and remain one undoable stroke', async ({
 	editorPage: { canvas, history, page, tools }
 }) => {
-	// The palette only exposes opaque swatches. Restore a translucent drawing color.
-	await canvas.clickCanvas();
-	await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({ pixelPerfect: true });
-	await page.goto('/robots.txt');
-	await page.evaluate(async () => {
-		const db = await new Promise<IDBDatabase>((resolve, reject) => {
-			const request = indexedDB.open('dotorixel');
-			request.onsuccess = () => resolve(request.result);
-			request.onerror = () => reject(request.error);
+	async function restoreSessionWithTranslucentForeground() {
+		await canvas.clickCanvas();
+		await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({ pixelPerfect: true });
+		await page.goto('/robots.txt');
+		await page.evaluate(async () => {
+			const db = await new Promise<IDBDatabase>((resolve, reject) => {
+				const request = indexedDB.open('dotorixel');
+				request.onsuccess = () => resolve(request.result);
+				request.onerror = () => reject(request.error);
+			});
+			const tx = db.transaction('workspace', 'readwrite');
+			const store = tx.objectStore('workspace');
+			const current = store.get('current');
+			current.onsuccess = () => {
+				current.result.sharedState.foregroundColor = { r: 244, g: 22, b: 16, a: 128 };
+				store.put(current.result);
+			};
+			await new Promise<void>((resolve, reject) => {
+				tx.oncomplete = () => resolve();
+				tx.onabort = () => reject(tx.error);
+			});
+			db.close();
 		});
-		const tx = db.transaction('workspace', 'readwrite');
-		const store = tx.objectStore('workspace');
-		const current = store.get('current');
-		current.onsuccess = () => {
-			current.result.sharedState.foregroundColor = { r: 244, g: 22, b: 16, a: 128 };
-			store.put(current.result);
-		};
-		await new Promise<void>((resolve, reject) => {
-			tx.oncomplete = () => resolve();
-			tx.onabort = () => reject(tx.error);
-		});
-		db.close();
-	});
-	await page.goto('/editor');
-	await waitForSessionRestored(page);
+		await page.goto('/editor');
+		await waitForSessionRestored(page);
+	}
+
+	await restoreSessionWithTranslucentForeground();
 	const geo = await page.evaluate(readArtGeometry);
 	const { artPixelCss } = normalizeArtGrid(geo);
 	const shot = () => canvas.canvasLocator.evaluate((el: HTMLCanvasElement) => el.toDataURL());

@@ -144,8 +144,7 @@
 		return !isReferenceLayerActive && (activeTool === 'pencil' || activeTool === 'eraser');
 	}
 
-	// StrokeEngine fixes the tool at draw start, which touch may defer until the first move.
-	let isFreehandStroke = false;
+	let wasFreehandAtDrawStart = false;
 	const canvasInteraction = createCanvasInteraction(
 		{
 			screenToCanvas: (x, y) => viewportOps.screenToCanvas(viewport, x, y),
@@ -162,7 +161,7 @@
 		},
 		{
 			onDrawStart: (button, pointerType) => {
-				isFreehandStroke = isFreehandTool();
+				wasFreehandAtDrawStart = isFreehandTool();
 				onDrawStart?.(button, pointerType);
 			},
 			onDraw: (c, p) => onDraw?.(c, p),
@@ -354,7 +353,7 @@
 		pushPointerToSession(event);
 		const pointer = canvasInteraction.drawingPointer;
 		if (pointer && pointer.id !== event.pointerId) return;
-		const freehand = pointer && (pointer.pending ? isFreehandTool() : isFreehandStroke);
+		const freehand = pointer && (pointer.pending ? isFreehandTool() : wasFreehandAtDrawStart);
 		if (freehand && !isDrawingButtonHeld(event, pointer.button)) return;
 		const rect = canvasEl!.getBoundingClientRect();
 		const x = event.clientX - rect.left;
@@ -406,7 +405,7 @@
 		if (
 			pointer?.id === event.pointerId &&
 			!pointer.pending &&
-			isFreehandStroke &&
+			wasFreehandAtDrawStart &&
 			event.button === pointer.button &&
 			(x !== pointer.lastLocalX || y !== pointer.lastLocalY) &&
 			isInsideArtwork(x, y)
@@ -421,7 +420,7 @@
 		const pointer = canvasInteraction.drawingPointer;
 		if (pointer && pointer.id !== event.pointerId) return;
 		const { x, y } = toLocal(event);
-		const drawExitPoint = !pointer || !isFreehandStroke || isDrawingButtonHeld(event, pointer.button);
+		const drawExitPoint = !pointer || !wasFreehandAtDrawStart || isDrawingButtonHeld(event, pointer.button);
 		canvasInteraction.pointerLeave(x, y, drawExitPoint);
 		selectionHoverCoords = null;
 		clearSelectionDragAid();

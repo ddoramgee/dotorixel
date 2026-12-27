@@ -211,7 +211,6 @@ export function createCanvasInteraction(
 			pointerType: PointerType,
 			button: number
 		): void {
-			// Only a finger stroke can yield to a second touch for pinch.
 			if (interaction.type === 'drawing' && interaction.pointerType !== 'touch') return;
 			activePointers.set(id, { x, y, pointerType });
 
