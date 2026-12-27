@@ -16,7 +16,9 @@ Use one self-contained file per editable Document. It contains three logical par
 
 | Part | Contents |
 | --- | --- |
-| JSON metadata | Title and dimensions, ordered Layers and Frames with stable IDs, names and automatic-name provenance and numbers, visibility, opacity, durations in ms, Cel associations, active Layer and Frame, next layer number and any Reference Layer metadata and placement. |
+| JSON metadata for the Document | Title and automatic title number when applicable, dimensions, active Layer and Frame IDs, next layer number and Cel associations by Pixel Layer and Frame ID. |
+| JSON metadata for ordered Layers | Stable ID, kind, name, automatic-name provenance and number when applicable, visibility, opacity and any Reference Layer placement. |
+| JSON metadata for ordered Frames | Stable ID and duration in milliseconds only. |
 | One gzip stream | All Pixel Layer Cels as lossless raw RGBA pixels. Preserve every Layer × Frame association, including hidden Layers and fully transparent Cels. The compressed data excludes the JSON and the reference image. |
 | Optional PNG | The singleton Reference Layer source at natural resolution, stored separately in the same file. Carry the PNG bytes unchanged without applying gzip to them. Preserve its position, scale and rotation across all Frames. |
 

@@ -15,6 +15,18 @@ Web reserves SHARED-002 as sole allocator and owner for this decision. It affect
 - Use 씨앗 to check independent hidden pixels, no imported Marquee and the next number 7. Use 깜박임 to check all six Cels, B → A → C at 80/160/240 ms, nil-UUID A active on 빛 and a rotated PNG underlay. Both shells must preserve these associations through editing and a second save.
 - Web 1.3 still needs the validation contract. The experimental W005 files cannot serve as stable product fixtures. Apple A09 depends on versioned examples and agreed validation rules, and A10 also depends on A09 and the 1.3 contract. Web 1.6 remains the exchange check after 1.5 and A10. This decision does not close those items.
 
+## Problem statement
+
+Choose a portable representation for one editable still or animation and divide responsibility between the shared core and shells.
+
+## Acceptance criteria
+
+Retrospective summary of the Web 1.2 plan and decision evidence.
+
+- Check both examples above through restore, edit and resave against WEB-002. Identify what belongs to the Document and what stays local.
+- Compare preservation, file bytes, restoration and full-save costs across the WEB-005 candidates. Explain trade-offs and limits of the evidence.
+- Record the representation and ownership of validation, reconstruction, file access and local persistence in an ADR. Identify the remaining validation and interoperability work.
+
 ## Results
 
 | File | Description |

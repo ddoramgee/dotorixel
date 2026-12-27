@@ -8,7 +8,7 @@ None.
 
 ## Paused or blocked
 
-1.3 — [SHARED-003](../issues/SHARED-003-document-validation.md). Resume policy review after assessing WEB-006 and WEB-007 against agreed size and resource criteria. No implementation started.
+1.3 — [SHARED-003](../issues/SHARED-003-document-validation.md). Once policy review is authorized, use WEB-006 and WEB-007 to establish size and resource criteria during that review. Implementation requires separate approval and has not started.
 
 ## Last Completed
 
