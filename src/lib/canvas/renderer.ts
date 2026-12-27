@@ -25,8 +25,9 @@ export interface RenderableCanvas {
 }
 
 const MIN_CHECKER_SIZE = 4;
-// A tiny artwork can reach 8192px per pixel. Bound scratch RGBA to 1 MiB.
-const MAX_CHECKER_TILE_SIDE = 512;
+const CHECKER_TILE_BYTE_BUDGET = 1024 * 1024;
+const RGBA_BYTES_PER_PIXEL = 4;
+const MAX_CHECKER_TILE_SIDE = Math.floor(Math.sqrt(CHECKER_TILE_BYTE_BUDGET / RGBA_BYTES_PER_PIXEL));
 const MAX_REFERENCE_RASTER_CACHE_ENTRIES = 4;
 const CHECKER_LIGHT = '#ffffff';
 const CHECKER_DARK = '#e0e0e0';

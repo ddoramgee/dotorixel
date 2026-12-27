@@ -1,4 +1,3 @@
-// Run from repository root after bun run wasm:build.
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -50,7 +49,6 @@ async function editor(browser, base, fn) {
 		locale: 'en-US',
 		deviceScaleFactor: 1
 	};
-	// WebKit's ephemeral store may reject IndexedDB Blob writes.
 	const page =
 		browser.browserType() === webkit
 			? (await webkit.launchPersistentContext('', options)).pages()[0]
@@ -93,8 +91,6 @@ async function resize(page, n) {
 		await input.press('Enter');
 	}
 	await page.waitForFunction((n) => window.paints.at(-1).w === n && window.paints.at(-1).h === n, n);
-	// Resize preserves the old pixel size. Seed a fresh test context's stored camera
-	// at the default for the new size, then restore through the real application.
 	await page.waitForFunction(async (n) => {
 		const db = await new Promise((resolve) => {
 			const q = indexedDB.open('dotorixel');
@@ -105,6 +101,9 @@ async function resize(page, n) {
 		db.close();
 		return docs.some((d) => d.width === n && d.height === n);
 	}, n);
+	await resetStoredCameraAndReopenEditor(page, n);
+}
+async function resetStoredCameraAndReopenEditor(page, n) {
 	const size = await page.locator('canvas.pixel-canvas').boundingBox();
 	await page.goto('http://127.0.0.1:5198/camera.html');
 	await page.evaluate(
