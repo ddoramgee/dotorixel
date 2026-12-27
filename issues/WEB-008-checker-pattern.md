@@ -9,6 +9,17 @@ track: web
 
 [WEB-007](../docs/research/web-005-007.md#web-007) identified the checker loop as a rendering bottleneck. Keep the existing Web plan and canvas limits intact.
 
+## What to build
+
+Replace the Web editor's per-check transparency background loop with a repeating tile for ordinary zoom levels. Reuse the existing color and rounding rules. Build the tile for the current paint and context without retaining a cache. Leave composition, overlay order and the 256-pixel canvas limit unchanged.
+
+### Acceptance criteria
+
+- Fill the artwork with one pattern rectangle anchored at the rounded pan. Keep the background inside the artwork through zoom and pan. Below 8 pixels per art pixel alternate whole pixels. At 8 and above split each pixel into four checks, giving odd remainders to the top and left.
+- Bound the tile side to 512 pixels. Fall back to direct painting at larger sizes, when a tile context or pattern is unavailable, or when pattern creation raises `InvalidStateError`.
+- Match the baseline editor at all 24 named states in each of Chromium, Firefox and WebKit, including edits, playback, zoom transitions, guides, selection and a translucent reference. Fail comparisons on page exceptions or error-level console messages.
+- Compare checker and renderer submission times on 64² and 256² artwork with identical pointer input. Report median and p90 separately from visual checks.
+
 ## Verification
 
 Exercise renderPixelCanvas through its public drawing context and compare the running editor against main. Check zoom, odd checker halves, panning, edges, overlays, editing, playback and pattern failure.

@@ -55,15 +55,16 @@ async function editor(browser, base, fn) {
 		browser.browserType() === webkit
 			? (await webkit.launchPersistentContext('', options)).pages()[0]
 			: await browser.newPage(options);
-	page.on('console', (msg) => {
-		if (msg.type() === 'error') console.error(msg.text());
-	});
 	page.setDefaultTimeout(8000);
 	const errors = [];
-	page.on('pageerror', (e) => {
-		errors.push(e.message);
-		console.error(e.message);
+	function recordError(message) {
+		errors.push(message);
+		console.error(message);
+	}
+	page.on('console', (msg) => {
+		if (msg.type() === 'error') recordError(msg.text());
 	});
+	page.on('pageerror', (e) => recordError(e.message));
 	try {
 		await page.route('**/camera.html', (route) =>
 			route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Camera fixture</title>' })
@@ -78,8 +79,8 @@ async function editor(browser, base, fn) {
 		);
 		assert.equal(await page.evaluate(() => window.paints.at(-1).base), base);
 		const result = await fn(page);
-		assert.deepEqual(errors, []);
 		assert.equal(await page.evaluate(() => window.paints.at(-1).base), base);
+		assert.deepEqual(errors, []);
 		return result;
 	} finally {
 		await page.context().close();
