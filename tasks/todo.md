@@ -9,7 +9,7 @@ Preserve standalone drawing, saving and editing. Existing storage may be redesig
 ### 1. Portable artwork files (Milestone 4)
 
 - 1.3 — Reject invalid dimensions, opacity, frame references and unsupported versions before applying data. Follow the [SHARED-002](../issues/SHARED-002-document-exchange.md) validation boundary
-  - [SHARED-003 — Validation draft awaiting policy review, implementation pending](../issues/SHARED-003-document-validation.md). Review [WEB-006 measurements](../docs/research/web-005-007.md#web-006) and [WEB-007 rendering results](../docs/research/web-005-007.md#web-007) before choosing resource limits.
+  - [SHARED-003 — Validation draft awaiting policy review, implementation pending](../issues/SHARED-003-document-validation.md). Review [WEB-006 measurements](../docs/research/web-005-007.md#web-006), [WEB-007 rendering results](../docs/research/web-005-007.md#web-007), [WEB-009 partial composition](../issues/WEB-009-partial-composite.md), [WEB-010 editor study](../issues/WEB-010-editor-composite.md) and [WEB-011 stroke study](../issues/WEB-011-stroke-fidelity.md) before choosing resource limits.
 - 1.4 — Export one editable artwork without changing auto-save state on failure or cancellation
 - 1.5 — Import as a new artwork, edit and resave without overwriting a namesake
 - 1.6 — After 1.5 and A10, verify web and Apple exchange in both directions using the same examples
