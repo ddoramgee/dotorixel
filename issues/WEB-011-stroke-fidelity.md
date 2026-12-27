@@ -5,9 +5,15 @@ created: 2026-12-27
 track: web
 ---
 
+## What to build
+
+*Retrospective summary of the recorded investigation and acceptance criteria.*
+
+Compare representative moves, ordered coalesced samples and animation-frame batches in isolation. Check fast and fixed inputs on both render paths to separate missing browser samples, skipped edits and rendering differences.
+
 ## Investigation
 
-Before 1.3, follow [WEB-010](WEB-010-editor-composite.md) with an isolated comparison of representative moves, ordered coalesced samples and animation-frame batches. Keep SHARED-003 paused and the product unchanged.
+This study follows [WEB-010](WEB-010-editor-composite.md) before Web 1.3. Keep SHARED-003 paused and the product unchanged.
 
 ## Acceptance criteria
 

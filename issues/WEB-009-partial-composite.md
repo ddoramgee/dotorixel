@@ -5,9 +5,15 @@ created: 2026-12-27
 track: web
 ---
 
+## What to build
+
+*Retrospective summary of the recorded investigation and acceptance criteria.*
+
+Build an isolated comparison of current rendering, surface reuse, a single dirty rectangle and batched tiles at 32 px and 64 px. Measure work and memory across five workloads and check the resulting pixels.
+
 ## Investigation
 
-Follow [WEB-007](WEB-007-rendering.md) and [WEB-008](WEB-008-checker-pattern.md) before revisiting Web 1.3 policy. Compare current rendering, reusable surfaces, one dirty rectangle and batched 32 and 64 pixel tiles. Use an isolated build. Preserve product limits, storage and the SHARED-003 pause.
+This study follows [WEB-007](WEB-007-rendering.md) and [WEB-008](WEB-008-checker-pattern.md) ahead of Web 1.3 policy review. Keep product limits and storage unchanged and SHARED-003 on hold.
 
 ## Acceptance criteria
 

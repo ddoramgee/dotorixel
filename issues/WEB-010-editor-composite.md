@@ -5,9 +5,15 @@ created: 2026-12-27
 track: web
 ---
 
+## What to build
+
+*Retrospective summary of the recorded investigation and acceptance criteria.*
+
+Integrate the [WEB-009](WEB-009-partial-composite.md) 32 px tile candidate into an isolated Svelte editor build. Compare continuous input with full composition at five sizes and check rendering, playback and persistence.
+
 ## Investigation
 
-Before 1.3, integrate the [WEB-009](WEB-009-partial-composite.md) 32px candidate into an isolated Svelte editor build. Preserve the product, history, storage and SHARED-003 pause.
+This pre-1.3 study keeps the existing product, history and storage behavior intact. SHARED-003 remains on hold.
 
 ## Acceptance criteria
 
