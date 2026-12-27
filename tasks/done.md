@@ -6,6 +6,10 @@ Use the owning track section for new entries. Put the full issue ID in `#`, incl
 
 | # | Task | Date |
 |---|------|------|
+| WEB-007 | [Before 1.3 — Compare game artwork rendering strategies](../issues/WEB-007-rendering.md) | 2026-12-27 |
+| WEB-006 | [Before 1.3 — Measure large game artwork editing and exchange](../issues/WEB-006-large-canvas.md) | 2026-12-27 |
+| SHARED-002 | [1.2 — Decide single-Document exchange and Rust responsibilities](../issues/SHARED-002-document-exchange.md) | 2026-12-27 |
+| WEB-005 | [1.2 — Compare artwork encodings, restoration and animation save costs](../issues/WEB-005-json-roundtrip.md) | 2026-12-27 |
 | WEB-004 | [WEB-003 follow-up — Separate name history from snapshot selection](../issues/WEB-004-name-refactor.md) | 2026-12-27 |
 | SHARED-001 | [WEB-003 — Advance the document counter past assigned numbers](../issues/SHARED-001-layer-number.md) | 2026-12-27 |
 | WEB-003 | [Bug fix — Localize automatic names across web sessions](../issues/WEB-003-auto-names.md) | 2026-12-27 |

@@ -8,14 +8,12 @@ None.
 
 ## Paused or blocked
 
-None.
+1.3 — [SHARED-003](../issues/SHARED-003-document-validation.md). Resume policy review after assessing WEB-006 and WEB-007 against agreed size and resource criteria. No implementation started.
 
 ## Last Completed
 
-[WEB-004 — Automatic name history](../issues/WEB-004-name-refactor.md) on web/name-refactor.
-Verified automatic names across history, reference replacement and restore.
-File exchange remains unverified.
+[WEB-007 — Rendering study](../issues/WEB-007-rendering.md). [Results](../docs/research/web-005-007.md#web-007) show a repeating checker helped six workloads meet the move budget. Larger sheets still need composition work. No product change.
 
 ## Next Up
 
-- 1.2 — Round-trip both examples through a JSON candidate and compare fidelity, size and restore cost before choosing representation and core ownership
+- Use a new Web branch from current main after policy review is authorized. Review SHARED-003 compatibility, limits and failure behavior before authorizing implementation. Keep 1.3 open.

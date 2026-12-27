@@ -1,0 +1,24 @@
+---
+title: Decide the single-Document exchange format and core responsibilities
+status: done
+created: 2026-12-27
+track: web
+---
+
+## Web 1.2 decision
+
+Web reserves SHARED-002 as sole allocator and owner for this decision. It affects Web and Apple. Both tracks share this issue and the Web entry in the completion log. The only prior allocation across the checkout, local main, known refs and completion log was SHARED-001. No concurrent Apple item or separate worktree was recorded.
+
+## Dependencies and handoff
+
+- [WEB-002](WEB-002-artwork-preservation.md) supplies preservation criteria. [WEB-005](WEB-005-json-roundtrip.md) through `90d71a6` supplies the comparison and cost evidence.
+- Use 씨앗 to check independent hidden pixels, no imported Marquee and the next number 7. Use 깜박임 to check all six Cels, B → A → C at 80/160/240 ms, nil-UUID A active on 빛 and a rotated PNG underlay. Both shells must preserve these associations through editing and a second save.
+- Web 1.3 still needs the validation contract. The experimental W005 files cannot serve as stable product fixtures. Apple A09 depends on versioned examples and agreed validation rules, and A10 also depends on A09 and the 1.3 contract. Web 1.6 remains the exchange check after 1.5 and A10. This decision does not close those items.
+
+## Results
+
+| File | Description |
+| --- | --- |
+| [Single-Document exchange ADR](../docs/decisions/single-document-exchange.en.md) | Accepted JSON metadata, one gzip stream for all Cel RGBA bytes and a separate optional PNG inside one file. Rust owns Document validation and faithful reconstruction. Shells own file access, UI, sessions and auto-save. |
+
+This closes the Web 1.2 decision only. No schema version, extension, compression implementation owner or local storage change was selected.
