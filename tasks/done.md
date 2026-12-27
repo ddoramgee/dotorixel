@@ -6,6 +6,7 @@ Use the owning track section for new entries. Put the full issue ID in `#`, incl
 
 | # | Task | Date |
 |---|------|------|
+| WEB-008 | [Rendering follow-up — Repeat the transparency checker tile](../issues/WEB-008-checker-pattern.md) | 2026-12-27 |
 | WEB-007 | [Before 1.3 — Compare game artwork rendering strategies](../issues/WEB-007-rendering.md) | 2026-12-27 |
 | WEB-006 | [Before 1.3 — Measure large game artwork editing and exchange](../issues/WEB-006-large-canvas.md) | 2026-12-27 |
 | SHARED-002 | [1.2 — Decide single-Document exchange and Rust responsibilities](../issues/SHARED-002-document-exchange.md) | 2026-12-27 |

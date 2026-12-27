@@ -59,6 +59,7 @@ function createContext() {
 	let alpha = 1;
 	const ctx = {
 		clearRect: vi.fn(),
+		createPattern: vi.fn((_tile: FakeOffscreenCanvas, _repeat: string): object | null => ({})),
 		save: vi.fn(() => calls.push(['save'])),
 		restore: vi.fn(() => calls.push(['restore'])),
 		translate: vi.fn((x: number, y: number) => calls.push(['translate', x, y])),
@@ -96,6 +97,86 @@ function createContext() {
 }
 
 describe('renderPixelCanvas', () => {
+	function renderTransparent(
+		ctx: ReturnType<typeof createContext>,
+		pixelSize: number,
+		width = 1,
+		height = 1
+	) {
+		vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
+		vi.stubGlobal('ImageData', FakeImageData);
+		const canvas = { width, height, pixels: () => new Uint8Array(width * height * 4) };
+		const viewport: ViewportData = {
+			pixelSize,
+			zoom: 1,
+			panX: -5.6,
+			panY: 4.4,
+			showGrid: false,
+			gridColor: '#000',
+			showOnionSkin: false,
+			showCenterGuides: false,
+			centerGuideAxes: 'both'
+		};
+		renderPixelCanvas(ctx as unknown as CanvasRenderingContext2D, canvas, viewport, {
+			width: 600,
+			height: 400
+		});
+	}
+
+	it('fills an odd-sized artwork once at the rounded pan', () => {
+		const ctx = createContext();
+		renderTransparent(ctx, 7, 255, 127);
+		expect(ctx.fillRect).toHaveBeenCalledTimes(1);
+		expect(ctx.fillRect).toHaveBeenCalledWith(0, 0, 1785, 889);
+		expect(ctx.calls).toContainEqual(['translate', -6, 4]);
+	});
+
+	it('changes the checker period at 8px and rounds odd halves toward the origin', () => {
+		const ctx = createContext();
+		for (const size of [7, 8, 9, 7]) renderTransparent(ctx, size);
+		const tiles = ctx.createPattern.mock.calls.map(([tile]) => tile);
+		expect(tiles.map((tile) => [tile.width, tile.height])).toEqual([
+			[14, 14],
+			[8, 8],
+			[9, 9],
+			[14, 14]
+		]);
+		expect(tiles[2].ops).toEqual([
+			['fillStyle', '#ffffff'],
+			['fillRect', 0, 0, 5, 5],
+			['fillRect', 5, 5, 4, 4],
+			['fillStyle', '#e0e0e0'],
+			['fillRect', 5, 0, 4, 5],
+			['fillRect', 0, 5, 5, 4]
+		]);
+	});
+
+	it('keeps odd checker halves and artwork edges when pattern creation fails', () => {
+		const ctx = createContext();
+		ctx.createPattern
+			.mockImplementationOnce(() => {
+				throw new DOMException('Unavailable', 'InvalidStateError');
+			})
+			.mockReturnValueOnce(null);
+		for (let i = 0; i < 2; i++) {
+			ctx.fillRect.mockClear();
+			renderTransparent(ctx, 9);
+			expect(ctx.fillRect.mock.calls).toEqual([
+				[0, 0, 5, 5],
+				[5, 5, 4, 4],
+				[5, 0, 4, 5],
+				[0, 5, 5, 4]
+			]);
+		}
+	});
+
+	it('avoids a giant temporary surface for a single pixel at maximum zoom', () => {
+		const ctx = createContext();
+		renderTransparent(ctx, 8192);
+		expect(FakeOffscreenCanvas.instances.map((c) => c.width)).toEqual([1]);
+		expect(ctx.fillRect).toHaveBeenCalledWith(4096, 4096, 4096, 4096);
+	});
+
 	it('draws a Reference underlay from its original source before the Pixel composite', () => {
 		vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
 		vi.stubGlobal('ImageData', FakeImageData);
@@ -321,9 +402,7 @@ describe('renderPixelCanvas', () => {
 		// Exactly one draw (the pixel composite), no tint fills, no alpha dip.
 		const drawCalls = ctx.calls.filter((call) => call[0] === 'drawImage');
 		expect(drawCalls).toHaveLength(1);
-		expect(FakeOffscreenCanvas.instances.every((instance) => instance.ops.length === 0)).toBe(
-			true
-		);
+		expect((drawCalls[0][1] as FakeOffscreenCanvas).ops).toEqual([]);
 		expect(ctx.calls.some((call) => call[0] === 'globalAlpha' && call[1] === 0.4)).toBe(false);
 	});
 
