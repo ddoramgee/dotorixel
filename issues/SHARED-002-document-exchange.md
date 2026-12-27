@@ -23,7 +23,7 @@ Choose a portable representation for one editable still or animation and divide 
 
 Retrospective summary of the Web 1.2 plan and decision evidence.
 
-- Check both examples above through restore, edit and resave against WEB-002. Identify what belongs to the Document and what stays local.
+- Evaluate the Web-only WEB-005 prototype against the WEB-002 preservation criteria for both examples. Identify what belongs to the Document and what stays local.
 - Compare preservation, file bytes, restoration and full-save costs across the WEB-005 candidates. Explain trade-offs and limits of the evidence.
 - Record the representation and ownership of validation, reconstruction, file access and local persistence in an ADR. Identify the remaining validation and interoperability work.
 
@@ -33,4 +33,4 @@ Retrospective summary of the Web 1.2 plan and decision evidence.
 | --- | --- |
 | [Single-Document exchange ADR](../docs/decisions/single-document-exchange.en.md) | Accepted JSON metadata, one gzip stream for all Cel RGBA bytes and a separate optional PNG inside one file. Rust owns Document validation and faithful reconstruction. Shells own file access, UI, sessions and auto-save. |
 
-This closes the Web 1.2 decision only. No schema version, extension, compression implementation owner or local storage change was selected.
+This closes the Web 1.2 decision only. WEB-005 exercised restore, edit and resave in the Web prototype. Bidirectional Web and Apple file exchange for both examples remains unverified and is deferred to Web 1.6 after Web 1.5 and Apple A10. No schema version, extension, compression implementation owner or local storage change was selected.
