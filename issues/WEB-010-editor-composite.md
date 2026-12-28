@@ -63,3 +63,5 @@ rounded-zero destination: 16777216 pixels, 67108864 bytes, 0 differences
 ```
 
 This checks baseline agreement for two-layer RGBA output only. It cannot detect defects common to both builds or establish browser rendering, Apple behavior or performance.
+
+See the [release WASM benchmark](../docs/research/web-010-benchmark.md) for six timed inputs, reproduction steps and results.
