@@ -26,3 +26,11 @@ Compare continuous pointer input with full composition at five sizes. Record eve
 Keep batched 32px tiles as a candidate for known edits. All 25 tool/size combinations met the provisional movement budget. Large cancellation and history redraws still missed it. Preserve the 256 limit and SHARED-003 pause.
 
 The 1,670 raw/display checks had zero mismatches across ten sessions including reloads. The unchanged Web and Rust suites passed.
+
+### Full composition follow-up
+
+Web owns this shared Rust change for both shells. At full layer opacity, a transparent source preserves even hidden destination RGB. Otherwise an opaque source or a transparent destination allows a direct RGBA copy. All remaining pixels retain scaled source-over behavior. No shell changes or dependency on SHARED-003.
+
+`Document::composite` tests compare all 65,536 alpha pairs at five layer opacities with scalar blending and cover a three-layer stack where alpha 1 at 15% opacity rounds to zero.
+
+Node 22.12.0 compared release WASM `WasmDocument.composite()` against `cd35754` with no byte differences across two 256³ sweeps. Each varied both channel bytes and one alpha. One used opaque sources over every destination alpha. The other used every source alpha over a bottom layer with alpha 1 at 15% opacity. Green and blue were permutations of red, so this does not cover every RGB tuple.

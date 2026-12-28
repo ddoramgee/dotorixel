@@ -8,7 +8,7 @@ Use the owning track section for new entries. Put the full issue ID in `#`, incl
 |---|------|------|
 | WEB-012 | [Input follow-up — Preserve fast pencil and eraser strokes and guard stroke endings](../issues/WEB-012-stroke-fidelity.md) | 2026-12-27 |
 | WEB-011 | [Before 1.3 — Compare fast stroke fidelity in the Web editor](../issues/WEB-011-stroke-fidelity.md) | 2026-12-27 |
-| WEB-010 | [Before 1.3 — Verify batched tiles in the full Web editor](../issues/WEB-010-editor-composite.md) | 2026-12-27 |
+| WEB-010 | [Before 1.3 — Verify batched tiles in the full Web editor](../issues/WEB-010-editor-composite.md) · [Direct copy in full composition](../issues/WEB-010-editor-composite.md#full-composition-follow-up) | 2026-12-27 · 2026-12-28 |
 | WEB-009 | [Before 1.3 — Compare partial composition strategies](../issues/WEB-009-partial-composite.md) | 2026-12-27 |
 | WEB-008 | [Rendering follow-up — Repeat the transparency checker tile](../issues/WEB-008-checker-pattern.md) | 2026-12-27 |
 | WEB-007 | [Before 1.3 — Compare game artwork rendering strategies](../issues/WEB-007-rendering.md) | 2026-12-27 |

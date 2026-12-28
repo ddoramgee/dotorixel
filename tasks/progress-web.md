@@ -12,6 +12,8 @@ None.
 
 ## Last Completed
 
+[WEB-010 follow-up](../issues/WEB-010-editor-composite.md#full-composition-follow-up) on `ddoramgee/web/blend-copy` — Full composition now copies eligible RGBA pixels directly. Rust tests cover every alpha pair and hidden RGB. Local commit pending integration.
+
 [WEB-012 — Preserve fast pencil and eraser strokes](../issues/WEB-012-stroke-fidelity.md) merged in [PR #405](https://github.com/ddoramgee/dotorixel/pull/405). [Editor checks](../docs/research/web-012/README.md) matched sequential strokes with full composition at 256². Stationary releases after panning and exits after releasing the drawing button add no pixels. The product limit is unchanged.
 
 The [WEB-009 through WEB-011 studies](../docs/research/web-009-011.md) informed the input fix. Partial composition remains experimental. Keep both local research tags until the related product and design decisions are settled.
