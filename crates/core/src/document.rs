@@ -1525,11 +1525,18 @@ fn normalize_reference_underlay(
 /// `dst` must already match `canvas.width() * canvas.height() * 4` bytes.
 fn blend_pixel_canvas_over(dst: &mut [u8], canvas: &PixelCanvas, opacity: f32) {
     let opacity = opacity.clamp(0.0, 1.0);
+    let is_full_opacity = opacity == 1.0;
     for (chunk, src) in dst.chunks_exact_mut(4).zip(canvas.pixels().chunks_exact(4)) {
-        // A fully transparent source contribution must leave the destination
-        // byte-for-byte unchanged (a destination may carry non-zero RGB behind a
-        // zero alpha); skipping also keeps the common transparent-pixel case cheap.
-        if (src[3] as f32 / 255.0) * opacity == 0.0 {
+        if is_full_opacity {
+            match (src[3], chunk[3]) {
+                (0, _) => continue,
+                (255, _) | (_, 0) => {
+                    chunk.copy_from_slice(src);
+                    continue;
+                }
+                _ => {}
+            }
+        } else if (src[3] as f32 / 255.0) * opacity == 0.0 {
             continue;
         }
         let blended = Color::new(src[0], src[1], src[2], src[3])
@@ -3548,6 +3555,69 @@ mod tests {
             doc.layers[0].visible,
             "visibility must remain unchanged on error"
         );
+    }
+
+    #[test]
+    fn composite_preserves_hidden_rgb_until_a_nontransparent_pixel_covers_it() {
+        let mut doc = Document::new(1, 1, Uuid::new_v4(), "Bottom".into()).unwrap();
+        doc.layers[0].opacity = 0.15;
+        set_pixel_canvas(
+            &mut doc.layers[0],
+            PixelCanvas::with_color(1, 1, Color::new(9, 32, 127, 1)).unwrap(),
+        );
+        assert_eq!(doc.composite(), [9, 32, 127, 0]);
+
+        doc.add_layer(Uuid::new_v4(), "Middle".into());
+        set_pixel_canvas(
+            &mut doc.layers[1],
+            PixelCanvas::with_color(1, 1, Color::new(231, 11, 124, 0)).unwrap(),
+        );
+        assert_eq!(doc.composite(), [9, 32, 127, 0]);
+
+        doc.add_layer(Uuid::new_v4(), "Top".into());
+        set_pixel_canvas(
+            &mut doc.layers[2],
+            PixelCanvas::with_color(1, 1, Color::new(16, 74, 252, 128)).unwrap(),
+        );
+        assert_eq!(doc.composite(), [16, 74, 252, 128]);
+    }
+
+    #[test]
+    fn composite_matches_scalar_source_over_for_every_alpha_pair() {
+        let mut doc = Document::new(256, 256, Uuid::new_v4(), "Bottom".into()).unwrap();
+        doc.add_layer(Uuid::new_v4(), "Top".into());
+        let mut bottom = Vec::new();
+        let mut top = Vec::new();
+        for dst_a in 0..=255u8 {
+            for src_a in 0..=255u8 {
+                bottom.extend([dst_a, 255 - src_a, 37, dst_a]);
+                top.extend([255 - dst_a, src_a, 213, src_a]);
+            }
+        }
+        set_pixel_canvas(
+            &mut doc.layers[0],
+            PixelCanvas::from_pixels(256, 256, bottom).unwrap(),
+        );
+        set_pixel_canvas(
+            &mut doc.layers[1],
+            PixelCanvas::from_pixels(256, 256, top).unwrap(),
+        );
+
+        for opacity in [0.0, 0.15, 0.5, 0.999, 1.0] {
+            doc.layers[1].opacity = opacity;
+            for (index, actual) in doc.composite().chunks_exact(4).enumerate() {
+                let dst_a = (index / 256) as u8;
+                let src_a = index as u8;
+                let dst = Color::new(dst_a, 255 - src_a, 37, dst_a).source_over(Color::TRANSPARENT);
+                let src = Color::new(255 - dst_a, src_a, 213, src_a);
+                let expected = src.source_over_scaled(dst, opacity);
+                assert_eq!(
+                    actual,
+                    [expected.r, expected.g, expected.b, expected.a],
+                    "dst alpha {dst_a}, src alpha {src_a}, opacity {opacity}"
+                );
+            }
+        }
     }
 
     #[test]
