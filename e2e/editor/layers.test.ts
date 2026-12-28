@@ -1,4 +1,5 @@
-import { test, expect } from './fixtures';
+import { test, expect, waitForSessionRestored } from './fixtures';
+import { readStoredSession } from './stored-session';
 import type { Page } from '@playwright/test';
 
 const TINY_PNG_BUFFER = Buffer.from(
@@ -69,6 +70,38 @@ test.describe('Layer panel — Reference Layer import', () => {
 			buffer: TINY_PNG_BUFFER
 		});
 	}
+
+	test('redo restores the undone stroke after a reference import fails to save', async ({
+		editorPage
+	}) => {
+		const { page, canvas, history } = editorPage;
+		const storedPixels = async () => (await page.evaluate(readStoredSession))?.frames[0].paintedPixels;
+		await canvas.clickCanvas();
+		const drawn = await canvas.readPixelAtCenter();
+		await expect.poll(storedPixels).toHaveLength(1);
+		await history.undo();
+		await page.evaluate(() => {
+			const commit = IDBTransaction.prototype.commit;
+			IDBTransaction.prototype.commit = function () {
+				if (!this.objectStoreNames.contains('documents')) return commit.call(this);
+				IDBTransaction.prototype.commit = commit;
+				this.abort();
+			};
+		});
+
+		await importReferenceLayer(page, 'rejected.png');
+		await expect(
+			page.getByRole('alert').filter({ hasText: 'could not save the Reference Layer' })
+		).toBeVisible();
+		await history.redo();
+		await expect(page.locator('[data-layer-row]')).toHaveCount(1);
+		expect(await canvas.readPixelAtCenter()).toEqual(drawn);
+		await expect.poll(storedPixels).toHaveLength(1);
+		await page.reload();
+		await waitForSessionRestored(page);
+		await expect(page.locator('[data-layer-row]')).toHaveCount(1);
+		expect(await canvas.readPixelAtCenter()).toEqual(drawn);
+	});
 
 	test('skips a literal reference filename and keeps the next number after deletion and reload', async ({ editorPage }) => {
 		const { page } = editorPage;

@@ -18,6 +18,7 @@ import {
 	canvasFactory,
 	clearActiveLayerPixels,
 	createDocumentHistory,
+	documentFromLayerSource,
 	fitReferencePlacementToCanvas,
 	marqueeRegionFromDrag,
 	resizeDocumentWithAnchor,
@@ -59,7 +60,7 @@ import {
 	referenceLayerUnderlaySourceCoords,
 	type ReferenceLayerUnderlay
 } from '../reference-layer-underlay';
-import type { DirtyNotifier } from './dirty-notifier';
+import { NO_OP_DIRTY_NOTIFIER, type DirtyNotifier } from './dirty-notifier';
 import {
 	DocumentChangeJournal,
 	type DocumentChangeResult,
@@ -650,18 +651,32 @@ export class TabState {
 		this.#applyEffects(this.#toolRunner.draw(current, previous));
 	};
 
+	#strokeEnd?: PromiseWithResolvers<void>;
+
+	whenStrokeEnds(): Promise<void> {
+		if (!this.isDrawing) return Promise.resolve();
+		this.#strokeEnd ??= Promise.withResolvers<void>();
+		return this.#strokeEnd.promise;
+	}
+
+	#finishStroke(): void {
+		this.#documentChangeJournal.endEdit();
+		this.#strokeEnd?.resolve();
+		this.#strokeEnd = undefined;
+	}
+
 	drawEnd = (): void => {
 		// End the selection-drag stroke before applying effects so the final
 		// Marquee commit's snapshot reads the live Marquee, not the stale baseline.
 		this.#floatingSelection.endSelectionDrag();
 		this.#applyEffects(this.#toolRunner.drawEnd());
-		this.#documentChangeJournal.endEdit();
+		this.#finishStroke();
 	};
 
 	drawCancel = (): void => {
 		this.#applyEffects(this.#toolRunner.drawCancel());
 		this.#floatingSelection.endSelectionDrag();
-		this.#documentChangeJournal.endEdit();
+		this.#finishStroke();
 	};
 
 	modifierChanged = (): void => {
@@ -879,15 +894,31 @@ export class TabState {
 		if (result.changed && result.layerId) this.#automaticLayerNameHistory.set(result.layerId, automatic);
 	};
 
+	/** Run the same core placement and naming rules without touching live history or dirty state. */
+	prepareReferenceLayer(source: ReferenceLayerSource): TabSnapshot {
+		const snapshot = this.toSnapshot();
+		const draft = new TabState({
+			...snapshot,
+			documentId: snapshot.id,
+			document: documentFromLayerSource(snapshot),
+			shared: this.shared,
+			keyboard: { getShiftHeld: () => false },
+			notifier: NO_OP_DIRTY_NOTIFIER
+		});
+		draft.setReferenceLayer(source);
+		return { ...draft.toSnapshot(), viewport: snapshot.viewport };
+	}
+
 	/**
 	 * Sets or replaces the document's singleton Reference Layer from a decoded
 	 * source image. The previous Reference document state remains undoable, so
 	 * old source blobs stay cached even after a successful replacement.
 	 */
-	setReferenceLayer = (source: ReferenceLayerSource): string => {
+	setReferenceLayer = (source: ReferenceLayerSource, savedLayerId?: string): string => {
 		const automatic = source.name === '' ? { kind: 'reference' } as const : undefined;
 		const result = this.#mutate({
 			type: 'set-reference-layer',
+			savedLayerId,
 			source: { ...source, name: layerName(source.name, automatic) }
 		});
 		if (!result.changed || !result.layerId) {

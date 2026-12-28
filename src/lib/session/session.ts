@@ -1,3 +1,4 @@
+import type { ReferenceLayerSource, TabState } from '$lib/canvas/editor-session/tab-state.svelte';
 import type { Color } from '$lib/canvas/color';
 import type { TabSnapshot } from '$lib/canvas/workspace-snapshot';
 import { createAutoSaveDirtyNotifier } from '$lib/canvas/editor-session/dirty-notifier';
@@ -31,6 +32,8 @@ export interface SessionHandle {
 	 * they are still waiting for the debounce.
 	 */
 	flush(reason?: 'exit'): Promise<void>;
+	/** Publish the reference to the target's history only after its save commits. */
+	importReferenceLayer(tab: TabState, source: ReferenceLayerSource): Promise<void>;
 	/** Check whether a document has been explicitly saved by the user. */
 	isDocumentSaved(documentId: string): Promise<boolean>;
 	/** Keep the current name when omitted. Any supplied name is literal, even a retyped default. */
@@ -95,6 +98,27 @@ export async function openSession(
 			markDirty: (docId) => autoSave.markDirty(docId),
 			notifyTabClosed: (docId) => autoSave.notifyTabRemoved(docId),
 			flush: (reason) => autoSave.flush(reason),
+			importReferenceLayer: (tab, source) => autoSave.saveCandidate(() => {
+				if (!workspace.tabs.includes(tab)) throw new Error('Reference target was closed');
+				const previousId = tab.layerProjection.referenceLayer?.id;
+				const version = tab.renderVersion;
+				const snapshot = tab.prepareReferenceLayer(source);
+				return {
+					snapshot,
+					commit: async () => {
+						// A live stroke owns the history baseline until it ends or is cancelled.
+						while (workspace.tabs.includes(tab) && tab.isDrawing) await tab.whenStrokeEnds();
+						if (!workspace.tabs.includes(tab)) return;
+						if (tab.layerProjection.referenceLayer?.id !== previousId) {
+							autoSave.markDirty(tab.documentId);
+							throw new Error('Reference target changed while saving');
+						}
+						// Apply only the import to the latest pixels, including edits saved on exit.
+						if (tab.renderVersion !== version) autoSave.markDirty(tab.documentId);
+						tab.setReferenceLayer(source, snapshot.activeLayerId);
+					}
+				};
+			}),
 			isDocumentSaved: (docId) => persistence.isDocumentSaved(docId),
 			saveDocumentAs: (docId, name) => persistence.saveDocumentAs(docId, name),
 			discardTab: (docId, closeTab) => autoSave.discardTab(docId, closeTab),

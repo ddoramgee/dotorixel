@@ -1,7 +1,12 @@
-import type { WorkspaceSaveSource } from '$lib/canvas/workspace-snapshot';
+import type { TabSnapshot, WorkspaceSaveSource } from '$lib/canvas/workspace-snapshot';
 import type { SessionPersistence } from './session-persistence';
 
 export type SaveProblem = 'quota' | 'unknown';
+
+interface SaveCandidate {
+	readonly snapshot: TabSnapshot;
+	readonly commit: () => Promise<void>;
+}
 
 /**
  * Decides when the workspace reaches storage. Ordinary changes wait for a
@@ -136,12 +141,34 @@ export class AutoSave {
 	flush(reason?: 'exit'): Promise<void> {
 		this.#clearTimer();
 		if (reason === 'exit') this.#submitPendingEditsOnExit();
+		return this.#queueSave();
+	}
+
+	#queueSave(): Promise<void> {
 		if (this.#followUpSave) return this.#followUpSave;
 		if (!this.#runningSave) return this.#startSave();
 
 		const startFollowUp = () => this.#saveLatestChangesAfterExitWrites();
 		this.#followUpSave = this.#runningSave.then(startFollowUp, startFollowUp);
 		return this.#followUpSave;
+	}
+
+	/** Only the first write sees the candidate. Retries always read the live workspace. */
+	async saveCandidate(prepare: () => SaveCandidate): Promise<void> {
+		while (this.#pendingDiscards.size || this.#runningSave || this.#followUpSave) {
+			await this.whenIdle();
+		}
+		const candidate = prepare();
+		this.#dirtyDocIds.add(candidate.snapshot.id);
+		this.#dirty = true;
+		// Keep any debounce scheduled by earlier edits in case both writes fail.
+		try {
+			await this.#startSave(candidate);
+		} catch (error) {
+			// Preserve the normal save warning and retry path if the original also fails.
+			await this.#queueSave().catch(() => {});
+			throw error;
+		}
 	}
 
 	/** Resolves when no save is running or queued, whether or not they succeeded. */
@@ -179,15 +206,17 @@ export class AutoSave {
 		});
 	}
 
-	#startSave(): Promise<void> {
-		const save = this.#save().finally(() => {
+	#startSave(candidate?: SaveCandidate): Promise<void> {
+		const write = this.#save(undefined, candidate?.snapshot);
+		// Queued saves must snapshot after the new layer reaches the live tab.
+		const save = (candidate ? write.then(candidate.commit) : write).finally(() => {
 			this.#runningSave = null;
 		});
 		this.#runningSave = save;
 		return save;
 	}
 
-	async #save(discardId?: string): Promise<void> {
+	async #save(discardId?: string, candidate?: TabSnapshot): Promise<void> {
 		while (this.#pendingDiscards.size) await Promise.allSettled(this.#pendingDiscards);
 		if (!this.#dirty) return;
 		this.#dirty = false;
@@ -203,7 +232,10 @@ export class AutoSave {
 		const hadDocuments = documentIds.size > 0;
 		this.#inFlightDocuments.add(documentIds);
 		try {
-			const source = this.#getSaveSource();
+			const live = this.#getSaveSource();
+			const source = candidate
+				? { ...live, tabs: live.tabs.map((tab) => (tab.id === candidate.id ? candidate : tab)) }
+				: live;
 			await this.#persistence.save(source, documentIds);
 			this.#resolveSavedFailures(source, documentIds, saveSequence);
 		} catch (error) {

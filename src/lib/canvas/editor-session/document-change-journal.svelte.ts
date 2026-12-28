@@ -12,7 +12,11 @@ export interface ReferenceLayerSource {
 
 export type UndoableDocumentIntent =
 	| { readonly type: 'add-pixel-layer'; readonly name: string; readonly assignedNumber?: number }
-	| { readonly type: 'set-reference-layer'; readonly source: ReferenceLayerSource }
+	| {
+			readonly type: 'set-reference-layer';
+			readonly source: ReferenceLayerSource;
+			readonly savedLayerId?: string;
+	  }
 	| { readonly type: 'remove-layer'; readonly id: string }
 	| { readonly type: 'reorder-layer'; readonly id: string; readonly newVisualIndex: number }
 	| { readonly type: 'set-layer-visibility'; readonly id: string; readonly visible: boolean }
@@ -231,7 +235,7 @@ export class DocumentChangeJournal {
 				return { changed: true, layerId };
 			}
 			case 'set-reference-layer': {
-				const layerId = this.#deps.createLayerId?.() ?? crypto.randomUUID();
+				const layerId = intent.savedLayerId ?? this.#deps.createLayerId?.() ?? crypto.randomUUID();
 				document.add_reference_layer(
 					layerId,
 					intent.source.name,
@@ -518,8 +522,15 @@ export class DocumentChangeJournal {
 			case 'commit-floating-selection':
 				this.#invalidateRenderAndMarkDirty();
 				break;
-			case 'add-pixel-layer':
 			case 'set-reference-layer':
+				if (intent.savedLayerId) {
+					this.#deps.reclampViewport();
+					this.#deps.invalidateRender();
+				} else {
+					this.#reclampViewportInvalidateRenderAndMarkDirty();
+				}
+				break;
+			case 'add-pixel-layer':
 			case 'remove-layer':
 			case 'set-layer-visibility':
 			case 'set-reference-placement':

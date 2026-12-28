@@ -455,26 +455,16 @@
 		referenceLayerImport = { name: displayName };
 		try {
 			const decoded = await decodeReferenceBlob(file);
-			let didMutate = false;
 			try {
-				targetTab.setReferenceLayer({
+				if (!session) throw new Error('Session storage is unavailable');
+				await session.importReferenceLayer(targetTab, {
 					name: file.name,
 					sourceBlob: file,
 					sourceRgba: decoded.data,
 					naturalWidth: decoded.width,
 					naturalHeight: decoded.height
 				});
-				didMutate = true;
-				await session?.flush();
 			} catch (error) {
-				if (didMutate) {
-					targetTab.undo();
-					try {
-						await session?.flush();
-					} catch {
-						// The in-memory rollback is the user-visible recovery.
-					}
-				}
 				console.error('Reference Layer import could not be persisted:', error);
 				pushReferenceLayerError(m.reference_layer_import_storage_failed({ name: displayName }));
 			}
