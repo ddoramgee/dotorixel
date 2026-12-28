@@ -1528,13 +1528,13 @@ fn blend_pixel_canvas_over(dst: &mut [u8], canvas: &PixelCanvas, opacity: f32) {
     let is_full_opacity = opacity == 1.0;
     for (chunk, src) in dst.chunks_exact_mut(4).zip(canvas.pixels().chunks_exact(4)) {
         if is_full_opacity {
-            // Preserve hidden destination RGB even when both alphas are zero.
-            if src[3] == 0 {
-                continue;
-            }
-            if src[3] == 255 || chunk[3] == 0 {
-                chunk.copy_from_slice(src);
-                continue;
+            match (src[3], chunk[3]) {
+                (0, _) => continue,
+                (255, _) | (_, 0) => {
+                    chunk.copy_from_slice(src);
+                    continue;
+                }
+                _ => {}
             }
         } else if (src[3] as f32 / 255.0) * opacity == 0.0 {
             continue;
@@ -3560,12 +3560,13 @@ mod tests {
     #[test]
     fn composite_preserves_hidden_rgb_until_a_nontransparent_pixel_covers_it() {
         let mut doc = Document::new(1, 1, Uuid::new_v4(), "Bottom".into()).unwrap();
-        // A nonzero contribution can round to alpha zero while retaining RGB.
         doc.layers[0].opacity = 0.15;
         set_pixel_canvas(
             &mut doc.layers[0],
             PixelCanvas::with_color(1, 1, Color::new(9, 32, 127, 1)).unwrap(),
         );
+        assert_eq!(doc.composite(), [9, 32, 127, 0]);
+
         doc.add_layer(Uuid::new_v4(), "Middle".into());
         set_pixel_canvas(
             &mut doc.layers[1],
