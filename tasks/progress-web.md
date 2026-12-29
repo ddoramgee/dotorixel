@@ -12,7 +12,7 @@ None.
 
 ## Last Completed
 
-[WEB-014 — Preserve history on failed reference imports](../issues/WEB-014-reference-redo.md) on `ddoramgee/web/fix-reference-redo` — Web 1.3 follow-up. Failed saves preserve both history branches and pending edits. Local commit pending integration.
+[WEB-014 — Preserve history on failed reference imports](../issues/WEB-014-reference-redo.md) on `ddoramgee/web/fix-reference-redo` — Web 1.3 follow-up. Failed saves preserve both history branches and pending edits. [Review follow-up](../issues/WEB-014-reference-redo.md#late-writes-and-stroke-ownership) covers concurrent writes, publication failures and strokes across tab changes. Local commit pending integration.
 
 [WEB-010 follow-up](../issues/WEB-010-editor-composite.md#full-composition-follow-up) on `ddoramgee/web/blend-copy` — Full composition now copies eligible RGBA pixels directly. Rust tests cover every alpha pair and hidden RGB. Local commit pending integration.
 

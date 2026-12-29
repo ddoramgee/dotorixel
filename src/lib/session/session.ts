@@ -101,7 +101,6 @@ export async function openSession(
 			importReferenceLayer: (tab, source) => autoSave.saveCandidate(() => {
 				if (!workspace.tabs.includes(tab)) throw new Error('Reference target was closed');
 				const previousId = tab.layerProjection.referenceLayer?.id;
-				const version = tab.renderVersion;
 				const snapshot = tab.prepareReferenceLayer(source);
 				return {
 					snapshot,
@@ -109,13 +108,16 @@ export async function openSession(
 						// A live stroke owns the history baseline until it ends or is cancelled.
 						while (workspace.tabs.includes(tab) && tab.isDrawing) await tab.whenStrokeEnds();
 						if (!workspace.tabs.includes(tab)) return;
-						if (tab.layerProjection.referenceLayer?.id !== previousId) {
+						try {
+							if (tab.layerProjection.referenceLayer?.id !== previousId) {
+								throw new Error('Reference target changed while saving');
+							}
+							tab.setReferenceLayer(source, snapshot.activeLayerId);
+						} catch (error) {
+							// The candidate is already in storage. Recover from the live tab.
 							autoSave.markDirty(tab.documentId);
-							throw new Error('Reference target changed while saving');
+							throw error;
 						}
-						// Apply only the import to the latest pixels, including edits saved on exit.
-						if (tab.renderVersion !== version) autoSave.markDirty(tab.documentId);
-						tab.setReferenceLayer(source, snapshot.activeLayerId);
 					}
 				};
 			}),

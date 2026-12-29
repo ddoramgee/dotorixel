@@ -16,6 +16,7 @@ import type { Workspace } from './workspace.svelte';
  */
 export class InputPipeline {
 	readonly #workspace: Workspace;
+	#strokeOwner?: string;
 	readonly #keyboard: KeyboardInput;
 	readonly #constrainLatch: ConstrainLatch;
 
@@ -27,21 +28,28 @@ export class InputPipeline {
 
 	handleDrawStart = (button: number, pointerType: PointerType): void => {
 		if (this.#keyboard.isShortcutHintsVisible) return;
-		this.#workspace.activeTab.drawStart(button, pointerType);
+		const tab = this.#workspace.activeTab;
+		tab.drawStart(button, pointerType);
+		this.#strokeOwner = tab.isDrawing ? tab.documentId : undefined;
 	};
 
 	handleDraw = (current: CanvasPoint, previous: CanvasPoint | null): void => {
 		if (this.#keyboard.isShortcutHintsVisible) return;
-		this.#workspace.activeTab.draw(current, previous);
+		const tab = this.#workspace.activeTab;
+		if (tab.documentId === this.#strokeOwner && tab.isDrawing) tab.draw(current, previous);
 	};
 
 	handleDrawEnd = (): void => {
-		this.#workspace.activeTab.drawEnd();
+		const tab = this.#workspace.activeTab;
+		if (tab.documentId === this.#strokeOwner && tab.isDrawing) tab.drawEnd();
+		this.#strokeOwner = undefined;
 		this.#restoreTemporaryTool();
 	};
 
 	handleDrawCancel = (): void => {
-		this.#workspace.activeTab.drawCancel();
+		const tab = this.#workspace.activeTab;
+		if (tab.documentId === this.#strokeOwner && tab.isDrawing) tab.drawCancel();
+		this.#strokeOwner = undefined;
 		this.#restoreTemporaryTool();
 	};
 

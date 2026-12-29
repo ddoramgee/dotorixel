@@ -27,3 +27,13 @@ Exercise the editor file input, undo and redo, and IndexedDB persistence across 
 On 891ed0e the redo produced two layers instead of one. The regression now passes. In Chromium 145, 18 isolated runs based on f668850 compared actual history steps and separate reloads against corrected expectations. New and replacement imports preserved C and D after aborts. Successful imports replaced that branch with one reversible step.
 
 Another 16 runs covered the 100-entry limit, delayed success and abort notifications, live and completed strokes, switching tabs, exit writes, pending changes and scheduled retries after two aborts. The storage fault was an explicit IndexedDB abort. No memory policy, shared contract or Apple behavior changed.
+
+## Late writes and stroke ownership
+
+Review follow-up on 56a4c4a. All three cases reproduced before their fixes. Seven session regressions in `src/lib/session/reference-import.test.ts` cover these paths.
+
+- Zoom alone left the render version unchanged. An exit save or another tab's discard wrote the old layer before the import response arrived. AutoSave now queues a fresh read when a bypassing write includes the candidate document. Uncontested imports keep their single write.
+- An injected exception before applying the saved layer left the candidate in storage. The session now marks the live document dirty on publication failure so the recovery write and retry use the original. This covers failure before mutation. A failed recovery still needs a successful retry before storage matches memory.
+- Switching or closing tabs stranded the old stroke and blocked the save queue. Leaving a tab now finishes its stroke at the last sample. The input pipeline ignores subsequent samples and completion events for that stroke on the other tab. Disposal closes storage after the queue drains.
+
+Chromium checks repeated the previous 34 cases and added seven per import mode (new and replacement). Zoom plus exit or discard retained the new PNG and placement after reload. The failure cases recovered the original pixels, reference, placement and history, including after an aborted recovery and manual retry. Tab changes during a stroke allowed the other tab to save and reopen. Tests used isolated storage, delayed transaction events and injected errors. Process termination between writes and real memory exhaustion were outside this check.

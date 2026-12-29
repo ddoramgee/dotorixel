@@ -30,6 +30,7 @@ export class AutoSave {
 	#dirtyDocIds = new Set<string>();
 	#liveStrokes = new Map<string, { wasIncludedInSaveAttempt: boolean }>();
 	#timer: ReturnType<typeof setTimeout> | null = null;
+	#candidateDocumentId?: string;
 	#runningSave: Promise<void> | null = null;
 	#followUpSave: Promise<void> | null = null;
 	#exitWrites: Promise<void>[] = [];
@@ -207,9 +208,11 @@ export class AutoSave {
 	}
 
 	#startSave(candidate?: SaveCandidate): Promise<void> {
+		this.#candidateDocumentId = candidate?.snapshot.id;
 		const write = this.#save(undefined, candidate?.snapshot);
 		// Queued saves must snapshot after the new layer reaches the live tab.
 		const save = (candidate ? write.then(candidate.commit) : write).finally(() => {
+			this.#candidateDocumentId = undefined;
 			this.#runningSave = null;
 		});
 		this.#runningSave = save;
@@ -227,6 +230,13 @@ export class AutoSave {
 		if (discardId !== undefined) {
 			documentIds.delete(discardId);
 			if (dirtyDocIds.delete(discardId)) this.markDirty(discardId);
+		}
+		// Exit and discard can submit live state before the candidate reaches the tab.
+		// Queue another read of that tab after commit, even for viewport-only changes.
+		if (!candidate && this.#candidateDocumentId && documentIds.has(this.#candidateDocumentId)) {
+			this.#dirtyDocIds.add(this.#candidateDocumentId);
+			this.#dirty = true;
+			this.#saveInBackground();
 		}
 		const saveSequence = ++this.#saveSequence;
 		const hadDocuments = documentIds.size > 0;
