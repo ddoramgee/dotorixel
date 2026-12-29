@@ -37,3 +37,9 @@ Review follow-up on 56a4c4a. All three cases reproduced before their fixes. Seve
 - Switching or closing tabs stranded the old stroke and blocked the save queue. Leaving a tab now finishes its stroke at the last sample. The input pipeline ignores subsequent samples and completion events for that stroke on the other tab. Disposal closes storage after the queue drains.
 
 Chromium checks repeated the previous 34 cases and added seven per import mode (new and replacement). Zoom plus exit or discard retained the new PNG and placement after reload. The failure cases recovered the original pixels, reference, placement and history, including after an aborted recovery and manual retry. Tab changes during a stroke allowed the other tab to save and reopen. Tests used isolated storage, delayed transaction events and injected errors. Process termination between writes and real memory exhaustion were outside this check.
+
+## Delayed tab closes
+
+Review B on 7b7a17f. With saved A, unsaved drawing B and blank C, holding the completion notification for B's stroke save and clicking Close A twice closed B without confirmation. B's painted pixel was still present in IndexedDB immediately after the incorrect close. The next workspace save removed the unsaved record, and only C reopened. Concurrent requests to close A and C left C open. Closing A while B's prompt was visible redirected Save or Delete to C.
+
+The page now tracks pending close requests by tab, reserves the last tab and looks up the current position at the moment of removal. The save prompt carries the document ID. A tab that gained artwork while its close was waiting needs confirmation. Four Chromium regressions in `e2e/editor/close-tabs.test.ts` exercise the real close buttons and check tab order, stored pixels and reload, including reopening B from Saved Works after Save.
