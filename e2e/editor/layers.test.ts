@@ -71,6 +71,37 @@ test.describe('Layer panel — Reference Layer import', () => {
 		});
 	}
 
+	for (const destination of ['COLORS', 'SETTINGS', 'docked']) {
+		test(`leaving the canvas for ${destination} finishes the stroke before importing`, async ({
+			editorPage
+		}) => {
+			const { page, canvas } = editorPage;
+			const button = (name: string) => page.getByRole('button', { name, exact: true });
+			await page.setViewportSize({ width: 1023, height: 800 });
+			await expect(button('DRAW')).toBeVisible();
+			const surface = canvas.canvasLocator;
+			await surface.hover();
+			await page.mouse.down();
+			if (destination === 'docked') {
+				await page.setViewportSize({ width: 1024, height: 800 });
+				await expect(page.locator('.editor-docked')).toBeVisible();
+			} else {
+				await button(destination).press('Enter');
+				await expect(surface).toHaveCount(0);
+			}
+			await page.mouse.up();
+			if (destination !== 'docked') await button('LAYERS').click();
+			await importReferenceLayer(page, 'after.png');
+			await expect(page.locator('[data-layer-row]').last()).toContainText('after.png');
+			await page.keyboard.press('Control+z');
+			await expect(page.locator('[data-layer-row]')).toHaveCount(1);
+			if (destination !== 'docked') await button('DRAW').click();
+			await expect(button('Undo')).toBeEnabled();
+			await button('Undo').click();
+			await expect(button('Undo')).toBeDisabled();
+		});
+	}
+
 	test('redo restores the undone stroke after a reference import fails to save', async ({
 		editorPage
 	}) => {

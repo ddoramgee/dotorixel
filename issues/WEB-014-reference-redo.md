@@ -43,3 +43,11 @@ Chromium checks repeated the previous 34 cases and added seven per import mode (
 Review B on 7b7a17f. With saved A, unsaved drawing B and blank C, holding the completion notification for B's stroke save and clicking Close A twice closed B without confirmation. B's painted pixel was still present in IndexedDB immediately after the incorrect close. The next workspace save removed the unsaved record, and only C reopened. Concurrent requests to close A and C left C open. Closing A while B's prompt was visible redirected Save or Delete to C.
 
 The page now tracks pending close requests by tab, reserves the last tab and looks up the current position at the moment of removal. The save prompt carries the document ID. A tab that gained artwork while its close was waiting needs confirmation. Four Chromium regressions in `e2e/editor/close-tabs.test.ts` exercise the real close buttons and check tab order, stored pixels and reload, including reopening B from Saved Works after Save.
+
+## Canvas removal during a stroke
+
+Review A on 5abb6c2. Removing the canvas before pointer release left the drawing tab's history baseline open. Normal saves could still run, but a reference import waiting for the stroke held the whole save queue. This affected imports started both before and after removal.
+
+`PixelCanvasView` now uses the interaction's existing blur policy on destruction. A started stroke ends once at its last sample. The component regression checks late release and cancellation. Three editor tests hold the mouse down while activating Colors or Settings with Enter or resizing from 1023 to 1024 pixels. They then import through the file chooser and undo the import and stroke separately.
+
+An isolated Chromium check also exercised the reverse resize, delayed reference write completion and edited the inactive document through its tab API without switching tabs. Across four transitions and three import timings, the original stroke, both documents' pixels and any imported reference survived history traversal and reload after the fix. Physical touch and pen behavior remain outside this check.
