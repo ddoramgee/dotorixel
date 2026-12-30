@@ -12,7 +12,7 @@ None.
 
 ## Last Completed
 
-1.3 — [WEB-013 research archive](../issues/WEB-013-canvas320.md) on `ddoramgee/web-canvas-research-integration`. The [measurements and independent proposals](../docs/research/web-013.md) inform the pending policy review. Keep 256 px per axis.
+1.3 — [WEB-013 research summary](../issues/WEB-013-canvas320.md) on `ddoramgee/web-canvas-research-integration`. The [measurements and independent proposals](../docs/research/web-013.md) inform the pending policy review. [Restore the full study](../docs/research/web-013.md#archive) from the remote tag `archive/web-013`. Keep 256 px per axis.
 
 [WEB-014 — Preserve history on failed reference imports](../issues/WEB-014-reference-redo.md) on `ddoramgee/web/fix-reference-redo` — Web 1.3 follow-up. Failed saves preserve both history branches and pending edits. [Review follow-up](../issues/WEB-014-reference-redo.md#late-writes-and-stroke-ownership) covers concurrent writes, publication failures and strokes across tab changes. [Delayed closes](../issues/WEB-014-reference-redo.md#delayed-tab-closes) keep the requested tab identity. [Canvas removal](../issues/WEB-014-reference-redo.md#canvas-removal-during-a-stroke) finishes the active stroke. Merged in [PR #408](https://github.com/ddoramgee/dotorixel/pull/408).
 

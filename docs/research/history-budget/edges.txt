@@ -1,8 +1,0 @@
-{ cost: 1016, delta: -1, expected: 1 }
-{ cost: 1016, delta: 0, expected: 2 }
-{ cost: 1016, delta: 1, expected: 2 }
-Variable-size round trip and 8 simulated oversize decisions passed
-{
-  sameValueBefore: [ 0, 1, 630, 1138, 508 ],
-  sameValueAfter: [ 0, 1, 906, 1414, 508 ]
-}
