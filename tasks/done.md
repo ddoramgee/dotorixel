@@ -6,6 +6,7 @@ Use the owning track section for new entries. Put the full issue ID in `#`, incl
 
 | # | Task | Date |
 |---|------|------|
+| WEB-014 | [1.3 follow-up — Preserve history on failed reference imports](../issues/WEB-014-reference-redo.md) · [Late writes and stroke ownership](../issues/WEB-014-reference-redo.md#late-writes-and-stroke-ownership) · [Delayed tab closes](../issues/WEB-014-reference-redo.md#delayed-tab-closes) · [Canvas removal](../issues/WEB-014-reference-redo.md#canvas-removal-during-a-stroke) | 2026-12-29 · 2026-12-30 |
 | WEB-012 | [Input follow-up — Preserve fast pencil and eraser strokes and guard stroke endings](../issues/WEB-012-stroke-fidelity.md) | 2026-12-27 |
 | WEB-011 | [Before 1.3 — Compare fast stroke fidelity in the Web editor](../issues/WEB-011-stroke-fidelity.md) | 2026-12-27 |
 | WEB-010 | [Before 1.3 — Verify batched tiles in the full Web editor](../issues/WEB-010-editor-composite.md) · [Direct copy in full composition](../issues/WEB-010-editor-composite.md#full-composition-follow-up) | 2026-12-27 · 2026-12-28 |

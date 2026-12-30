@@ -18,7 +18,7 @@ import type { SavedDocumentSummary } from '$lib/session/session-storage-types';
  * dialog is open; that owns *how* an open one behaves.
  */
 export type ActiveModal =
-	| { readonly kind: 'save'; readonly tabIndex: number }
+	| { readonly kind: 'save'; readonly documentId: string }
 	| {
 		readonly kind: 'savedWork';
 		readonly documents: readonly SavedDocumentSummary[];
@@ -41,9 +41,9 @@ export class ModalState {
 		return this.#active !== null;
 	}
 
-	/** Open the unsaved-close confirmation for the tab at `tabIndex`. */
-	openSave(tabIndex: number): void {
-		this.#active = { kind: 'save', tabIndex };
+	/** Open the unsaved-close confirmation for the requested document. */
+	openSave(documentId: string): void {
+		this.#active = { kind: 'save', documentId };
 	}
 
 	/** Open the saved-work browser over `documents`, with no document yet opening. */

@@ -1,7 +1,12 @@
-import type { WorkspaceSaveSource } from '$lib/canvas/workspace-snapshot';
+import type { TabSnapshot, WorkspaceSaveSource } from '$lib/canvas/workspace-snapshot';
 import type { SessionPersistence } from './session-persistence';
 
 export type SaveProblem = 'quota' | 'unknown';
+
+interface SaveCandidate {
+	readonly snapshot: TabSnapshot;
+	readonly commit: () => Promise<void>;
+}
 
 /**
  * Decides when the workspace reaches storage. Ordinary changes wait for a
@@ -25,6 +30,7 @@ export class AutoSave {
 	#dirtyDocIds = new Set<string>();
 	#liveStrokes = new Map<string, { wasIncludedInSaveAttempt: boolean }>();
 	#timer: ReturnType<typeof setTimeout> | null = null;
+	#candidateDocumentId?: string;
 	#runningSave: Promise<void> | null = null;
 	#followUpSave: Promise<void> | null = null;
 	#exitWrites: Promise<void>[] = [];
@@ -136,12 +142,37 @@ export class AutoSave {
 	flush(reason?: 'exit'): Promise<void> {
 		this.#clearTimer();
 		if (reason === 'exit') this.#submitPendingEditsOnExit();
+		return this.#queueSave();
+	}
+
+	#queueSave(): Promise<void> {
 		if (this.#followUpSave) return this.#followUpSave;
 		if (!this.#runningSave) return this.#startSave();
 
 		const startFollowUp = () => this.#saveLatestChangesAfterExitWrites();
 		this.#followUpSave = this.#runningSave.then(startFollowUp, startFollowUp);
 		return this.#followUpSave;
+	}
+
+	/** Only the first write sees the candidate. Retries always read the live workspace. */
+	async saveCandidate(prepare: () => SaveCandidate): Promise<void> {
+		while (this.#pendingDiscards.size || this.#runningSave || this.#followUpSave) {
+			await this.whenIdle();
+		}
+		const candidate = prepare();
+		this.#markPendingWithoutResettingDebounce(candidate.snapshot.id);
+		try {
+			await this.#startSave(candidate);
+		} catch (candidateError) {
+			const saveLiveWorkspace = this.#queueSave();
+			await saveLiveWorkspace.catch(() => {});
+			throw candidateError;
+		}
+	}
+
+	#markPendingWithoutResettingDebounce(documentId: string): void {
+		this.#dirtyDocIds.add(documentId);
+		this.#dirty = true;
 	}
 
 	/** Resolves when no save is running or queued, whether or not they succeeded. */
@@ -179,15 +210,18 @@ export class AutoSave {
 		});
 	}
 
-	#startSave(): Promise<void> {
-		const save = this.#save().finally(() => {
+	#startSave(candidate?: SaveCandidate): Promise<void> {
+		this.#candidateDocumentId = candidate?.snapshot.id;
+		const write = this.#save(undefined, candidate?.snapshot);
+		const writeAndCommit = candidate ? write.then(candidate.commit) : write;
+		this.#runningSave = writeAndCommit.finally(() => {
+			this.#candidateDocumentId = undefined;
 			this.#runningSave = null;
 		});
-		this.#runningSave = save;
-		return save;
+		return this.#runningSave;
 	}
 
-	async #save(discardId?: string): Promise<void> {
+	async #save(discardId?: string, candidate?: TabSnapshot): Promise<void> {
 		while (this.#pendingDiscards.size) await Promise.allSettled(this.#pendingDiscards);
 		if (!this.#dirty) return;
 		this.#dirty = false;
@@ -199,11 +233,21 @@ export class AutoSave {
 			documentIds.delete(discardId);
 			if (dirtyDocIds.delete(discardId)) this.markDirty(discardId);
 		}
+		const pendingCandidateId = this.#candidateDocumentId;
+		const writesLiveTabBeforeCommit =
+			!candidate && pendingCandidateId && documentIds.has(pendingCandidateId);
+		if (writesLiveTabBeforeCommit) {
+			this.#markPendingWithoutResettingDebounce(pendingCandidateId);
+			this.#saveInBackground();
+		}
 		const saveSequence = ++this.#saveSequence;
 		const hadDocuments = documentIds.size > 0;
 		this.#inFlightDocuments.add(documentIds);
 		try {
-			const source = this.#getSaveSource();
+			const live = this.#getSaveSource();
+			const source = candidate
+				? { ...live, tabs: live.tabs.map((tab) => (tab.id === candidate.id ? candidate : tab)) }
+				: live;
 			await this.#persistence.save(source, documentIds);
 			this.#resolveSavedFailures(source, documentIds, saveSequence);
 		} catch (error) {

@@ -1715,6 +1715,19 @@ describe('freehand pointer samples', () => {
 		return { canvas, pointer, move, points, onDrawEnd, onDrawCancel, view };
 	}
 
+	it('ends a live stroke once on unmount without adding a release sample', () => {
+		const { canvas, pointer, move, points, onDrawEnd, onDrawCancel, view } = setup();
+		canvas.dispatchEvent(pointer('pointerdown', 0, 0));
+		move([[1, 0], [2, 0]]);
+		view.unmount();
+		expect(onDrawEnd).toHaveBeenCalledOnce();
+		window.dispatchEvent(pointer('pointerup', 3, 1));
+		window.dispatchEvent(pointer('pointercancel', 3, 1));
+		expect(onDrawEnd).toHaveBeenCalledOnce();
+		expect(onDrawCancel).not.toHaveBeenCalled();
+		expect(points).toEqual([[0, 0], [1, 0], [2, 0]]);
+	});
+
 	it.each(['pencil', 'eraser'] as const)('preserves turns and returns in a %s move', (tool) => {
 		const { canvas, pointer, move, points } = setup(tool);
 		canvas.dispatchEvent(pointer('pointerdown', 0, 0));

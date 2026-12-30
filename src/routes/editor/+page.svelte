@@ -271,50 +271,56 @@
 		workspace.setBackgroundColor(hexToColor(hex));
 	}
 
-	async function closeTabImmediately(index: number) {
-		await session?.flush();
-		workspace.closeTab(index);
+	const closingTabs = new Set<TabState>();
+	const saveTarget = $derived.by(() => {
+		const active = modal.active;
+		if (active?.kind === 'save') {
+			return workspace.tabs.find((tab) => tab.documentId === active.documentId);
+		}
+	});
+
+	function closeRequestedTab(tab: TabState) {
+		const index = workspace.tabs.indexOf(tab);
+		if (index !== -1) workspace.closeTab(index);
 	}
 
 	async function handleCloseTab(index: number) {
 		const tab = workspace.tabs[index];
-		const isSaved = await session?.isDocumentSaved(tab.documentId) ?? false;
+		if (!tab || closingTabs.has(tab) || modal.isOpen) return;
+		const wouldCloseLastTab = workspace.tabs.length - closingTabs.size <= 1;
+		if (wouldCloseLastTab) return;
 
-		if (isSaved) {
-			await closeTabImmediately(index);
-			return;
+		closingTabs.add(tab);
+		try {
+			const isSaved = await session?.isDocumentSaved(tab.documentId);
+			if (isSaved || tab.isDocumentBlank()) await session?.flush();
+			const needsSavePromptAfterWait = !isSaved && !tab.isDocumentBlank();
+			if (needsSavePromptAfterWait) {
+				if (!modal.isOpen) modal.openSave(tab.documentId);
+				return;
+			}
+			closeRequestedTab(tab);
+		} finally {
+			closingTabs.delete(tab);
 		}
-
-		if (tab.isDocumentBlank()) {
-			await closeTabImmediately(index);
-			return;
-		}
-
-		modal.openSave(index);
 	}
 
 	async function handleSaveDialogSave(name?: string) {
-		const active = modal.active;
-		if (active?.kind !== 'save') return;
-		const closeIndex = active.tabIndex;
-		const tab = workspace.tabs[closeIndex];
-		const docId = tab.documentId;
+		const tab = saveTarget;
+		if (!tab) return;
 		await session?.flush();
-		await session?.saveDocumentAs(docId, name);
+		await session?.saveDocumentAs(tab.documentId, name);
 		modal.close();
-		workspace.closeTab(closeIndex);
+		closeRequestedTab(tab);
 	}
 
 	async function handleSaveDialogDelete() {
-		const active = modal.active;
-		if (active?.kind !== 'save') return;
-		const closeIndex = active.tabIndex;
-		const tab = workspace.tabs[closeIndex];
-		const docId = tab.documentId;
-		await session?.discardTab(docId, () => {
+		const tab = saveTarget;
+		if (!tab) return;
+		await session?.discardTab(tab.documentId, () => {
 			modal.close();
-			workspace.closeTab(closeIndex);
-			workspace.references.removeDoc(docId);
+			closeRequestedTab(tab);
+			workspace.references.removeDoc(tab.documentId);
 		});
 	}
 
@@ -455,26 +461,16 @@
 		referenceLayerImport = { name: displayName };
 		try {
 			const decoded = await decodeReferenceBlob(file);
-			let didMutate = false;
 			try {
-				targetTab.setReferenceLayer({
+				if (!session) throw new Error('Session storage is unavailable');
+				await session.importReferenceLayer(targetTab, {
 					name: file.name,
 					sourceBlob: file,
 					sourceRgba: decoded.data,
 					naturalWidth: decoded.width,
 					naturalHeight: decoded.height
 				});
-				didMutate = true;
-				await session?.flush();
 			} catch (error) {
-				if (didMutate) {
-					targetTab.undo();
-					try {
-						await session?.flush();
-					} catch {
-						// The in-memory rollback is the user-visible recovery.
-					}
-				}
 				console.error('Reference Layer import could not be persisted:', error);
 				pushReferenceLayerError(m.reference_layer_import_storage_failed({ name: displayName }));
 			}
@@ -1162,9 +1158,9 @@
 	/>
 {/if}
 
-{#if activeModal?.kind === 'save'}
+{#if saveTarget}
 	<SaveDialog
-		documentName={workspace.tabs[activeModal.tabIndex].name}
+		documentName={saveTarget.name}
 		onSave={handleSaveDialogSave}
 		onDelete={handleSaveDialogDelete}
 		onCancel={handleSaveDialogCancel}

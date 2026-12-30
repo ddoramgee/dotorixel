@@ -12,10 +12,10 @@ describe('ModalState', () => {
 		expect(new ModalState().active).toBeNull();
 	});
 
-	it('opens the save dialog carrying the target tab index', () => {
+	it('opens the save dialog carrying the target document ID', () => {
 		const modal = new ModalState();
-		modal.openSave(3);
-		expect(modal.active).toEqual({ kind: 'save', tabIndex: 3 });
+		modal.openSave('doc-3');
+		expect(modal.active).toEqual({ kind: 'save', documentId: 'doc-3' });
 	});
 
 	it('opens the saved-work browser carrying its documents, with no document opening yet', () => {
@@ -51,7 +51,7 @@ describe('ModalState', () => {
 
 	it('keeps at most one dialog open — opening another replaces the first', () => {
 		const modal = new ModalState();
-		modal.openSave(1);
+		modal.openSave('doc-1');
 		modal.openReferences();
 		expect(modal.active).toEqual({ kind: 'references' });
 	});
@@ -101,9 +101,9 @@ describe('ModalState', () => {
 
 		it('is a no-op when the saved-work browser is not the active dialog', () => {
 			const modal = new ModalState();
-			modal.openSave(0);
+			modal.openSave('doc-0');
 			modal.removeSavedWorkDoc('a');
-			expect(modal.active).toEqual({ kind: 'save', tabIndex: 0 });
+			expect(modal.active).toEqual({ kind: 'save', documentId: 'doc-0' });
 		});
 	});
 });

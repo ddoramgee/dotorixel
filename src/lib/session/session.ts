@@ -1,3 +1,4 @@
+import type { ReferenceLayerSource, TabState } from '$lib/canvas/editor-session/tab-state.svelte';
 import type { Color } from '$lib/canvas/color';
 import type { TabSnapshot } from '$lib/canvas/workspace-snapshot';
 import { createAutoSaveDirtyNotifier } from '$lib/canvas/editor-session/dirty-notifier';
@@ -31,6 +32,8 @@ export interface SessionHandle {
 	 * they are still waiting for the debounce.
 	 */
 	flush(reason?: 'exit'): Promise<void>;
+	/** Publish the reference to the target's history only after its save commits. */
+	importReferenceLayer(tab: TabState, source: ReferenceLayerSource): Promise<void>;
 	/** Check whether a document has been explicitly saved by the user. */
 	isDocumentSaved(documentId: string): Promise<boolean>;
 	/** Keep the current name when omitted. Any supplied name is literal, even a retyped default. */
@@ -95,6 +98,30 @@ export async function openSession(
 			markDirty: (docId) => autoSave.markDirty(docId),
 			notifyTabClosed: (docId) => autoSave.notifyTabRemoved(docId),
 			flush: (reason) => autoSave.flush(reason),
+			importReferenceLayer: (tab, source) => autoSave.saveCandidate(() => {
+				if (!workspace.tabs.includes(tab)) throw new Error('Reference target was closed');
+				const previousId = tab.layerProjection.referenceLayer?.id;
+				const snapshot = tab.prepareReferenceLayer(source);
+
+				function publishOrScheduleLiveTabRecovery() {
+					try {
+						if (tab.layerProjection.referenceLayer?.id !== previousId) {
+							throw new Error('Reference target changed while saving');
+						}
+						tab.setReferenceLayer(source, snapshot.activeLayerId);
+					} catch (error) {
+						autoSave.markDirty(tab.documentId);
+						throw error;
+					}
+				}
+
+				async function commitAfterStrokeEnds() {
+					while (workspace.tabs.includes(tab) && tab.isDrawing) await tab.whenStrokeEnds();
+					if (workspace.tabs.includes(tab)) publishOrScheduleLiveTabRecovery();
+				}
+
+				return { snapshot, commit: commitAfterStrokeEnds };
+			}),
 			isDocumentSaved: (docId) => persistence.isDocumentSaved(docId),
 			saveDocumentAs: (docId, name) => persistence.saveDocumentAs(docId, name),
 			discardTab: (docId, closeTab) => autoSave.discardTab(docId, closeTab),

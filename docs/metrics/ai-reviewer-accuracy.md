@@ -10,14 +10,20 @@ only Miss rows may be grouped, with an explicit (×N) count.
 
 | Reviewer | Total | Accept | Reject | Miss | Accept % | Recall |
 |----------|-------|--------|--------|------|----------|--------|
-| greptile-apps[bot] | 235 | 179 | 56 | 337 | 76% | 35% |
-| cubic-dev-ai[bot] | 392 | 309 | 83 | 226 | 79% | 58% |
-| coderabbitai[bot] | 345 | 248 | 97 | 277 | 72% | 47% |
+| greptile-apps[bot] | 235 | 179 | 56 | 340 | 76% | 34% |
+| cubic-dev-ai[bot] | 396 | 312 | 84 | 226 | 79% | 58% |
+| coderabbitai[bot] | 345 | 248 | 97 | 280 | 72% | 47% |
 
 ## Log
 
 | PR | Reviewer | Verdict | Summary |
 |----|----------|---------|---------|
+| #408 | cubic-dev-ai[bot] | Accept | Wait for the [undo write](https://github.com/ddoramgee/dotorixel/pull/408#discussion_r5087745808) before arming the one-shot import failure. |
+| #408 | cubic-dev-ai[bot] | Accept | Restore the [temporary Alt tool](https://github.com/ddoramgee/dotorixel/pull/408#discussion_r5087745822) when switching or closing tabs ends a stroke before pointer release. |
+| #408 | cubic-dev-ai[bot] | Reject | WEB-014 began with Problem and Acceptance. No original [What to build](https://github.com/ddoramgee/dotorixel/pull/408#discussion_r5087745834) section exists to restore. |
+| #408 | cubic-dev-ai[bot] | Accept | Remove the [WEB-013 reference](https://github.com/ddoramgee/dotorixel/pull/408#discussion_r5087745843) from the public issue and identify the unpublished investigation. |
+| #408 | greptile-apps[bot] | Miss (×3) | [Reviewed the PR](https://github.com/ddoramgee/dotorixel/pull/408#issuecomment-8190806803) without flagging the undo race, deferred Alt restore or unpublished issue reference. |
+| #408 | coderabbitai[bot] | Miss (×3) | [Posted a skip notice](https://github.com/ddoramgee/dotorixel/pull/408#issuecomment-8190673784) without flagging the three findings accepted from cubic. |
 | #399 | greptile-apps[bot] | Accept | [Closed blank tabs](https://github.com/ddoramgee/dotorixel/pull/399#discussion_r5048284460) escaped cleanup when the workspace write aborted. Keep their IDs eligible through retry. |
 | #399 | coderabbitai[bot] | Miss | [Posted a skip notice](https://github.com/ddoramgee/dotorixel/pull/399#issuecomment-8039529000) without flagging the cleanup gap accepted from Greptile. |
 | #395 | greptile-apps[bot] | Accept | [Unfinished strokes](https://github.com/ddoramgee/dotorixel/pull/395#discussion_r5044436077) could be lost on reload while a previous save was pending. Submit live edits on exit. |

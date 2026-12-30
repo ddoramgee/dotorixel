@@ -1,4 +1,5 @@
-import { test, expect } from './fixtures';
+import { test, expect, waitForSessionRestored } from './fixtures';
+import { readStoredSession } from './stored-session';
 import type { Page } from '@playwright/test';
 
 const TINY_PNG_BUFFER = Buffer.from(
@@ -69,6 +70,70 @@ test.describe('Layer panel — Reference Layer import', () => {
 			buffer: TINY_PNG_BUFFER
 		});
 	}
+
+	for (const destination of ['COLORS', 'SETTINGS', 'docked']) {
+		test(`leaving the canvas for ${destination} finishes the stroke before importing`, async ({
+			editorPage
+		}) => {
+			const { page, canvas } = editorPage;
+			const button = (name: string) => page.getByRole('button', { name, exact: true });
+			await page.setViewportSize({ width: 1023, height: 800 });
+			await expect(button('DRAW')).toBeVisible();
+			const surface = canvas.canvasLocator;
+			await surface.hover();
+			await page.mouse.down();
+			if (destination === 'docked') {
+				await page.setViewportSize({ width: 1024, height: 800 });
+				await expect(page.locator('.editor-docked')).toBeVisible();
+			} else {
+				await button(destination).press('Enter');
+				await expect(surface).toHaveCount(0);
+			}
+			await page.mouse.up();
+			if (destination !== 'docked') await button('LAYERS').click();
+			await importReferenceLayer(page, 'after.png');
+			await expect(page.locator('[data-layer-row]').last()).toContainText('after.png');
+			await page.keyboard.press('Control+z');
+			await expect(page.locator('[data-layer-row]')).toHaveCount(1);
+			if (destination !== 'docked') await button('DRAW').click();
+			await expect(button('Undo')).toBeEnabled();
+			await button('Undo').click();
+			await expect(button('Undo')).toBeDisabled();
+		});
+	}
+
+	test('redo restores the undone stroke after a reference import fails to save', async ({
+		editorPage
+	}) => {
+		const { page, canvas, history } = editorPage;
+		const storedPixels = async () => (await page.evaluate(readStoredSession))?.frames[0].paintedPixels;
+		await canvas.clickCanvas();
+		const drawn = await canvas.readPixelAtCenter();
+		await expect.poll(storedPixels).toHaveLength(1);
+		await history.undo();
+		await expect.poll(storedPixels).toHaveLength(0);
+		await page.evaluate(() => {
+			const commit = IDBTransaction.prototype.commit;
+			IDBTransaction.prototype.commit = function () {
+				if (!this.objectStoreNames.contains('documents')) return commit.call(this);
+				IDBTransaction.prototype.commit = commit;
+				this.abort();
+			};
+		});
+
+		await importReferenceLayer(page, 'rejected.png');
+		await expect(
+			page.getByRole('alert').filter({ hasText: 'could not save the Reference Layer' })
+		).toBeVisible();
+		await history.redo();
+		await expect(page.locator('[data-layer-row]')).toHaveCount(1);
+		expect(await canvas.readPixelAtCenter()).toEqual(drawn);
+		await expect.poll(storedPixels).toHaveLength(1);
+		await page.reload();
+		await waitForSessionRestored(page);
+		await expect(page.locator('[data-layer-row]')).toHaveCount(1);
+		expect(await canvas.readPixelAtCenter()).toEqual(drawn);
+	});
 
 	test('skips a literal reference filename and keeps the next number after deletion and reload', async ({ editorPage }) => {
 		const { page } = editorPage;

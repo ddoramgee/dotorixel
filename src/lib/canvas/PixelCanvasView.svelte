@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import type { CanvasPoint, MarqueeRegion, ReferencePlacement } from './canvas-model';
 	import { viewportOps } from './wasm-backend';
 	import { effectivePixelSize, type ViewportData, type ViewportSize } from './viewport';
@@ -175,6 +176,9 @@
 			onSampleCancel: () => onSampleCancel?.()
 		}
 	);
+	// Layout changes can remove the window pointer listeners before the release arrives.
+	onDestroy(() => canvasInteraction.blur());
+
 	const isSelectionActionBarDragging = $derived(canvasInteraction.interactionType !== 'idle');
 
 	$effect(() => {

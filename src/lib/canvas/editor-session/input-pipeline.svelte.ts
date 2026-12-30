@@ -16,6 +16,7 @@ import type { Workspace } from './workspace.svelte';
  */
 export class InputPipeline {
 	readonly #workspace: Workspace;
+	#strokeOwner?: string;
 	readonly #keyboard: KeyboardInput;
 	readonly #constrainLatch: ConstrainLatch;
 
@@ -27,22 +28,27 @@ export class InputPipeline {
 
 	handleDrawStart = (button: number, pointerType: PointerType): void => {
 		if (this.#keyboard.isShortcutHintsVisible) return;
-		this.#workspace.activeTab.drawStart(button, pointerType);
+		const tab = this.#workspace.activeTab;
+		tab.drawStart(button, pointerType);
+		this.#strokeOwner = tab.isDrawing ? tab.documentId : undefined;
 	};
 
 	handleDraw = (current: CanvasPoint, previous: CanvasPoint | null): void => {
 		if (this.#keyboard.isShortcutHintsVisible) return;
-		this.#workspace.activeTab.draw(current, previous);
+		const tab = this.#workspace.activeTab;
+		if (tab.documentId === this.#strokeOwner && tab.isDrawing) tab.draw(current, previous);
 	};
 
 	handleDrawEnd = (): void => {
-		this.#workspace.activeTab.drawEnd();
-		this.#restoreTemporaryTool();
+		const tab = this.#workspace.activeTab;
+		if (tab.documentId === this.#strokeOwner && tab.isDrawing) tab.drawEnd();
+		this.releaseStroke(tab.documentId);
 	};
 
 	handleDrawCancel = (): void => {
-		this.#workspace.activeTab.drawCancel();
-		this.#restoreTemporaryTool();
+		const tab = this.#workspace.activeTab;
+		if (tab.documentId === this.#strokeOwner && tab.isDrawing) tab.drawCancel();
+		this.releaseStroke(tab.documentId);
 	};
 
 	/**
@@ -51,7 +57,9 @@ export class InputPipeline {
 	 * doesn't change tools under the pointer. Stroke end/cancel is the point
 	 * where that deferred restore lands.
 	 */
-	#restoreTemporaryTool(): void {
+	releaseStroke(documentId: string): void {
+		if (this.#strokeOwner !== documentId) return;
+		this.#strokeOwner = undefined;
 		const restored = this.#keyboard.consumePendingToolRestore();
 		if (restored !== null) {
 			this.#workspace.setActiveTool(restored);

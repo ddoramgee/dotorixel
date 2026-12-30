@@ -24,6 +24,7 @@ import type { FrameScheduler } from './playback-controller.svelte';
 
 export interface WorkspaceDeps {
 	readonly notifier: DirtyNotifier;
+	readonly onStrokeEnded?: (documentId: string) => void;
 	readonly keyboard: { readonly getShiftHeld: () => boolean };
 	readonly gridColor?: string;
 	readonly restored?: WorkspaceSnapshot;
@@ -96,6 +97,7 @@ export class Workspace {
 	activeIndex = $state(0);
 
 	#notifier: DirtyNotifier;
+	readonly #onStrokeEnded: WorkspaceDeps['onStrokeEnded'];
 	#keyboard: { readonly getShiftHeld: () => boolean };
 	#gridColor?: string;
 	#frameScheduler?: FrameScheduler;
@@ -106,6 +108,7 @@ export class Workspace {
 
 	constructor(deps: WorkspaceDeps) {
 		this.#notifier = deps.notifier;
+		this.#onStrokeEnded = deps.onStrokeEnded;
 		this.#keyboard = deps.keyboard;
 		this.#gridColor = deps.gridColor;
 		this.#frameScheduler = deps.frameScheduler;
@@ -167,7 +170,7 @@ export class Workspace {
 	}
 
 	addTab(): TabState {
-		this.#stopOutgoingPlayback(this.tabs.length);
+		this.#finishOutgoingInteraction(this.tabs.length);
 		const tab = this.createTab();
 		this.tabs.push(tab);
 		this.activeIndex = this.tabs.length - 1;
@@ -176,7 +179,7 @@ export class Workspace {
 	}
 
 	openDocument(doc: OpenDocumentInput): TabState {
-		this.#stopOutgoingPlayback(this.tabs.length);
+		this.#finishOutgoingInteraction(this.tabs.length);
 		const document = singleLayerDocument(doc.width, doc.height, doc.pixels);
 		const tab = this.createTab({
 			documentId: doc.id,
@@ -197,7 +200,7 @@ export class Workspace {
 	 * stored record yet must go through `addTab` / `openDocument` instead.
 	 */
 	openSnapshot(tabSnap: TabSnapshot): TabState {
-		this.#stopOutgoingPlayback(this.tabs.length);
+		this.#finishOutgoingInteraction(this.tabs.length);
 		const tab = this.createTab({
 			documentId: tabSnap.id,
 			name: tabSnap.name,
@@ -216,7 +219,7 @@ export class Workspace {
 	closeTab(index: number): void {
 		if (this.tabs.length <= 1) return;
 		const removed = this.tabs[index];
-		removed.stopPlayback(); // discard the closed tab's transient playback clock
+		this.#finishTabInteraction(removed);
 		this.tabs.splice(index, 1);
 		if (index === this.activeIndex) {
 			this.activeIndex = Math.min(index, this.tabs.length - 1);
@@ -227,21 +230,20 @@ export class Workspace {
 	}
 
 	setActiveTab(index: number): void {
-		this.#stopOutgoingPlayback(index);
+		this.#finishOutgoingInteraction(index);
 		this.activeIndex = index;
 	}
 
-	/**
-	 * Discards the currently-active tab's transient playback before a different
-	 * tab becomes active. A tab is only ever active while playing and a
-	 * newly-activated tab always starts stopped, so every activation path
-	 * (select, add, open) must stop the outgoing tab's clock — otherwise it keeps
-	 * ticking in the background. No-op when the active tab is unchanged.
-	 */
-	#stopOutgoingPlayback(nextIndex: number): void {
-		if (nextIndex !== this.activeIndex) {
-			this.activeTab.stopPlayback();
+	#finishOutgoingInteraction(nextIndex: number): void {
+		if (nextIndex !== this.activeIndex) this.#finishTabInteraction(this.activeTab);
+	}
+
+	#finishTabInteraction(tab: TabState): void {
+		if (tab.isDrawing) {
+			tab.drawEnd();
+			this.#onStrokeEnded?.(tab.documentId);
 		}
+		tab.stopPlayback();
 	}
 
 	setActiveTool(tool: ToolType): void {
