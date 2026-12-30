@@ -31,6 +31,16 @@ Propose strict UTF-8 JSON with one object, unique keys after escape decoding, re
 - Use one ordered list of Frame IDs per Pixel Layer to associate successive fixed-length Cels with Frames. Require exactly the Frame axis in order. Traverse Pixel Layers bottom first, then their Cels, each top-left row-major straight RGBA8. Cel index `i` occupies `[i × B, (i + 1) × B)` in inflated bytes, with `B = width × height × 4`. No stored Cel offsets. An implicit grid would save metadata but make mistaken ID associations harder to detect. This is a candidate replacement for the experiment's two offset spaces.
 - Recommend accepting only exact 1.0 and known fields initially. Reject unknown major, minor, fields or variants as unsupported before applying anything. Reject missing required fields as malformed. Strict reading avoids silently deleting unknown content on resave. An alternative is a dedicated optional extensions object preserved verbatim under bounded size with a required-feature list. This improves forward compatibility but needs round-trip and ownership rules. Never infer compatibility from the extension or downgrade silently.
 
+## Canvas dimensions and reader support
+
+Supporting larger canvases is a follow-up development goal. The product currently supports **1–256 px on each axis**. Keep that range in the initial reader and writer profile. Leave the next size and release date open.
+
+- **Format.** Define width and height as exact positive integers with a documented representation wide enough for growth. Choose the wire range during review, independently of today's product limit. Reject zero, negative, fractional or out-of-representation dimensions as invalid Document data. Never round, wrap, clamp or resize to fit.
+- **Reader profile.** Check each axis against the reader's supported range before narrowing to a core or binding type. For a known format, report a representable dimension beyond that range as **Profile exceeded**. Show the dimensions and supported range and suggest opening the original in a reader that supports that size. Stop before decoding pixels. This outcome says nothing about the integrity of the unread payload.
+- **Versioning.** Raising a profile limit alone needs no format version change when the same fields, encoding and pixel layout retain their meaning. A change to representation or semantics requires a compatibility review under the format version policy. A matching version alone cannot guarantee that an older reader can edit a larger drawing.
+
+For supported axes, use checked wide arithmetic for area, row stride, bytes per Cel, grid size, total inflated bytes, byte ranges and peak reservations. Check sums and products before use and verify host index and binding conversions before allocation. Reject overflow without attempting allocation. Apply area and aggregate byte limits independently of axis limits. Assess available working memory separately for each operation, including room to save the workspace.
+
 ## Proposed limits for review
 
 All maxima are inclusive. One MiB is 1,048,576 bytes. Checks are cumulative. Passing an individual maximum gives no guarantee of admission. These are candidate policies for portable files only. Writers should preflight the same profile so a file they produce can be reopened.
@@ -68,7 +78,7 @@ Use stable categories with bounded field paths and safe limit details for diagno
 | Unsupported version or feature | 이 버전에서는 열 수 없는 그림입니다. 앱을 업데이트하거나 호환되는 버전으로 다시 저장하세요. |
 | Malformed container, gzip or PNG | 파일 일부가 손상되었습니다. 원본에서 다시 내보내거나 백업 파일을 선택하세요. |
 | Invalid Document | 레이어와 프레임 정보가 올바르지 않습니다. 원본에서 다시 저장하세요. |
-| Profile exceeded | 그림 파일의 허용 크기를 넘었습니다. 원본에서 프레임 수나 참고 이미지 크기를 줄여 다시 저장하세요. Show the failed limit and actual value when safe. Prefer distinct profile and resource errors so users can tell whether retrying can help. A single generic message is simpler to translate but obscures that difference. |
+| Profile exceeded | 그림 파일의 허용 크기를 넘었습니다. 원본에서 프레임 수나 참고 이미지 크기를 줄여 다시 저장하세요. For canvas dimensions, use the reader guidance above instead. Show the failed limit and actual value when safe. Prefer distinct profile and resource errors so users can tell whether retrying can help. A single generic message is simpler to translate but obscures that difference. |
 | Temporary resource or handoff failure | 그림을 열 수 없습니다. 다른 작업을 저장하고 메모리나 저장 공간을 확보한 뒤 다시 시도하세요. |
 
 ## Acceptance cases for later implementation
@@ -78,11 +88,21 @@ These are proposed cases, not executed tests. Preserve the actual failure catego
 | Case | Expected result |
 | --- | --- |
 | 씨앗 and 깜박임 from WEB-002 | Hidden blue survives, counter 7 advances to 8 after addition. Restore B/A/C at 80/160/240 ms with nil A active on 빛. Editing only that Cel leaves the other five intact. PNG placement and decoded pixels survive. |
-| Boundary matrix | Exercise each inclusive cap, one below and one above with other constraints satisfied where possible. Accept 1×1 and 256×256, opacity 0/1 and durations 1/60,000. Reject width 0/257, negative or fractional counts and durations 0/60,001. At 256² test 128 versus 129 Cels. Exercise the combined budget even when individual caps pass. |
+| Boundary matrix | Exercise each inclusive cap, one below and one above with other constraints satisfied where possible. Accept 1×1 and 256×256, opacity 0/1 and durations 1/60,000. Reject negative or fractional counts and durations 0/60,001. At 256² test 128 versus 129 Cels. Exercise the combined budget even when individual caps pass. |
+| Canvas dimensions | With one Cel, reject 0×1, 1×0, negative and fractional axes as invalid. Accept 256×1 and 1×256. For the same format, report 257×1, 1×257 and 320×180 as exceeding the current profile even though each has fewer pixels than 256². Repeat at and just beyond each future limit. Round-trip newly supported sizes through export and import without changing dimensions or pixels. |
+| Arithmetic | Exercise a raw integer that would round or wrap into range, overflowing products and sums, and a byte range too large for the host index. Fail before allocating pixel buffers. |
 | Compatibility and shape | Reject W005, unknown versions or fields, duplicate escaped keys, invalid UTF-8, truncated sections, length wraparound, gaps, surplus bytes and unsupported layer kinds. |
 | Numeric and identity faults | Reject opacity −0.01 or 1.01, a value above 1 rounding to f32 1, exponent overflow and nonfinite adapter inputs on either Layer kind. Reject duplicate or dangling IDs, missing/extra Cel, wrong Frame order, missing active pointers, counter reuse, bad rotation and zero scale. |
 | Resource and codec faults | Accept bounded high-ratio Bounce. Reject C−1 or C+1 bytes, corrupt CRC, second member, PNG header mismatch, oversized dimensions, decompression beyond budget, missing or orphan PNG, and oversized metadata before costly allocation. |
 | Failure isolation | Inject read, allocation, decode, binding, staging and commit failures, cancellation and stale completion while another edit or auto-save is pending. Compare pixels, pointers, History, tab order, Playback, workspace settings, dirty state, pending writes and durable records. A later save of the original must still succeed. |
+
+## Before expanding canvas support
+
+[WEB-013](../research/web-013.md) found that one 320×180 drawing paused the entire session in an older reader. A width-first resize could also save 320×256 along the way. Use these sizes as regression examples. Local recovery remains a shell responsibility.
+
+- Open a mixed workspace in a reader with the smaller profile. Preserve the unsupported drawing and its position without rewriting it. Edit and save supported tabs, then reopen in a capable reader and verify order, original pixels and intended edits. For portable imports, verify that rejection leaves the source file, other tabs and pending saves intact.
+- Apply both dimensions in one undoable resize. Verify undo, redo, auto-save and reopen without persisting an intermediate size. Check fit and pointer alignment on narrow portrait and landscape screens.
+- Compare the current boundary and proposed sizes on target devices. Measure [editing and playback](../research/web-013.md#editing) for single-Cel and whole-grid changes, then [History and saves](../research/web-013.md#history-and-saves) across tabs with references. Verify peak memory, responsiveness, undo/redo, failed saves, retries and exit recovery against reviewed budgets. The [desktop trials](../research/web-013.md#policy-review) establish no safe device ceiling.
 
 ## Decisions and follow-up
 
