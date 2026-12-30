@@ -160,16 +160,19 @@ export class AutoSave {
 			await this.whenIdle();
 		}
 		const candidate = prepare();
-		this.#dirtyDocIds.add(candidate.snapshot.id);
-		this.#dirty = true;
-		// Keep any debounce scheduled by earlier edits in case both writes fail.
+		this.#markPendingWithoutResettingDebounce(candidate.snapshot.id);
 		try {
 			await this.#startSave(candidate);
-		} catch (error) {
-			// Preserve the normal save warning and retry path if the original also fails.
-			await this.#queueSave().catch(() => {});
-			throw error;
+		} catch (candidateError) {
+			const saveLiveWorkspace = this.#queueSave();
+			await saveLiveWorkspace.catch(() => {});
+			throw candidateError;
 		}
+	}
+
+	#markPendingWithoutResettingDebounce(documentId: string): void {
+		this.#dirtyDocIds.add(documentId);
+		this.#dirty = true;
 	}
 
 	/** Resolves when no save is running or queued, whether or not they succeeded. */
@@ -210,13 +213,12 @@ export class AutoSave {
 	#startSave(candidate?: SaveCandidate): Promise<void> {
 		this.#candidateDocumentId = candidate?.snapshot.id;
 		const write = this.#save(undefined, candidate?.snapshot);
-		// Queued saves must snapshot after the new layer reaches the live tab.
-		const save = (candidate ? write.then(candidate.commit) : write).finally(() => {
+		const writeAndCommit = candidate ? write.then(candidate.commit) : write;
+		this.#runningSave = writeAndCommit.finally(() => {
 			this.#candidateDocumentId = undefined;
 			this.#runningSave = null;
 		});
-		this.#runningSave = save;
-		return save;
+		return this.#runningSave;
 	}
 
 	async #save(discardId?: string, candidate?: TabSnapshot): Promise<void> {
@@ -231,11 +233,11 @@ export class AutoSave {
 			documentIds.delete(discardId);
 			if (dirtyDocIds.delete(discardId)) this.markDirty(discardId);
 		}
-		// Exit and discard can submit live state before the candidate reaches the tab.
-		// Queue another read of that tab after commit, even for viewport-only changes.
-		if (!candidate && this.#candidateDocumentId && documentIds.has(this.#candidateDocumentId)) {
-			this.#dirtyDocIds.add(this.#candidateDocumentId);
-			this.#dirty = true;
+		const pendingCandidateId = this.#candidateDocumentId;
+		const writesLiveTabBeforeCommit =
+			!candidate && pendingCandidateId && documentIds.has(pendingCandidateId);
+		if (writesLiveTabBeforeCommit) {
+			this.#markPendingWithoutResettingDebounce(pendingCandidateId);
 			this.#saveInBackground();
 		}
 		const saveSequence = ++this.#saveSequence;

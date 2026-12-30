@@ -216,8 +216,7 @@ export class Workspace {
 	closeTab(index: number): void {
 		if (this.tabs.length <= 1) return;
 		const removed = this.tabs[index];
-		if (removed.isDrawing) removed.drawEnd();
-		removed.stopPlayback();
+		this.#finishTabInteraction(removed);
 		this.tabs.splice(index, 1);
 		if (index === this.activeIndex) {
 			this.activeIndex = Math.min(index, this.tabs.length - 1);
@@ -232,13 +231,13 @@ export class Workspace {
 		this.activeIndex = index;
 	}
 
-	// Pointer capture can end after the viewport has switched tabs or disappeared.
-	// Resolve the outgoing stroke and its history baseline while it still owns input.
 	#finishOutgoingInteraction(nextIndex: number): void {
-		if (nextIndex !== this.activeIndex) {
-			if (this.activeTab.isDrawing) this.activeTab.drawEnd();
-			this.activeTab.stopPlayback();
-		}
+		if (nextIndex !== this.activeIndex) this.#finishTabInteraction(this.activeTab);
+	}
+
+	#finishTabInteraction(tab: TabState): void {
+		if (tab.isDrawing) tab.drawEnd();
+		tab.stopPlayback();
 	}
 
 	setActiveTool(tool: ToolType): void {

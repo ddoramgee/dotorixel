@@ -271,7 +271,6 @@
 		workspace.setBackgroundColor(hexToColor(hex));
 	}
 
-	// Keep one tab open even if several close requests are waiting on storage.
 	const closingTabs = new Set<TabState>();
 	const saveTarget = $derived.by(() => {
 		const active = modal.active;
@@ -288,14 +287,15 @@
 	async function handleCloseTab(index: number) {
 		const tab = workspace.tabs[index];
 		if (!tab || closingTabs.has(tab) || modal.isOpen) return;
-		if (workspace.tabs.length <= closingTabs.size + 1) return;
+		const wouldCloseLastTab = workspace.tabs.length - closingTabs.size <= 1;
+		if (wouldCloseLastTab) return;
 
 		closingTabs.add(tab);
 		try {
 			const isSaved = await session?.isDocumentSaved(tab.documentId);
 			if (isSaved || tab.isDocumentBlank()) await session?.flush();
-			// A blank document may have been edited while the save was pending.
-			if (!isSaved && !tab.isDocumentBlank()) {
+			const needsSavePromptAfterWait = !isSaved && !tab.isDocumentBlank();
+			if (needsSavePromptAfterWait) {
 				if (!modal.isOpen) modal.openSave(tab.documentId);
 				return;
 			}

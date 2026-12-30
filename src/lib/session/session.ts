@@ -102,24 +102,25 @@ export async function openSession(
 				if (!workspace.tabs.includes(tab)) throw new Error('Reference target was closed');
 				const previousId = tab.layerProjection.referenceLayer?.id;
 				const snapshot = tab.prepareReferenceLayer(source);
-				return {
-					snapshot,
-					commit: async () => {
-						// A live stroke owns the history baseline until it ends or is cancelled.
-						while (workspace.tabs.includes(tab) && tab.isDrawing) await tab.whenStrokeEnds();
-						if (!workspace.tabs.includes(tab)) return;
-						try {
-							if (tab.layerProjection.referenceLayer?.id !== previousId) {
-								throw new Error('Reference target changed while saving');
-							}
-							tab.setReferenceLayer(source, snapshot.activeLayerId);
-						} catch (error) {
-							// The candidate is already in storage. Recover from the live tab.
-							autoSave.markDirty(tab.documentId);
-							throw error;
+
+				function publishOrScheduleLiveTabRecovery() {
+					try {
+						if (tab.layerProjection.referenceLayer?.id !== previousId) {
+							throw new Error('Reference target changed while saving');
 						}
+						tab.setReferenceLayer(source, snapshot.activeLayerId);
+					} catch (error) {
+						autoSave.markDirty(tab.documentId);
+						throw error;
 					}
-				};
+				}
+
+				async function commitAfterStrokeEnds() {
+					while (workspace.tabs.includes(tab) && tab.isDrawing) await tab.whenStrokeEnds();
+					if (workspace.tabs.includes(tab)) publishOrScheduleLiveTabRecovery();
+				}
+
+				return { snapshot, commit: commitAfterStrokeEnds };
 			}),
 			isDocumentSaved: (docId) => persistence.isDocumentSaved(docId),
 			saveDocumentAs: (docId, name) => persistence.saveDocumentAs(docId, name),

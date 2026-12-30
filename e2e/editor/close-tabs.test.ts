@@ -42,6 +42,17 @@ for (const { action, second } of [
 		const button = (name: string) => page.getByRole('button', { name, exact: true });
 		const dialog = page.getByRole('dialog');
 
+		async function releaseWriteAfterIndexedDbRead() {
+			await page.evaluate(readStoredTabs);
+			await page.evaluate(() => window.dispatchEvent(new Event('release-write')));
+		}
+
+		async function flushTabChangesViaSavedWorks() {
+			await button('Saved Works').click();
+			await expect(dialog).toBeVisible();
+			await page.keyboard.press('Escape');
+		}
+
 		await canvas.clickCanvas();
 		await button('New tab').click();
 		await button('Close Untitled 1').click();
@@ -70,9 +81,7 @@ for (const { action, second } of [
 
 		await button(`Close ${second}`).click();
 		if (second === drawingTab) await expect(dialog).toBeVisible();
-		// Let both saved-status reads finish before delivering the stroke save response.
-		await page.evaluate(readStoredTabs);
-		await page.evaluate(() => window.dispatchEvent(new Event('release-write')));
+		await releaseWriteAfterIndexedDbRead();
 		await expect(button('Close A')).toHaveCount(0);
 		if (second === drawingTab) {
 			await expect(dialog.locator('#save-dialog-name')).toHaveValue(drawingTab);
@@ -87,10 +96,7 @@ for (const { action, second } of [
 		const names = survivors.map((tab) => tab.name);
 		await expect(tabs).toHaveText(names);
 
-		// Opening Saved Works flushes the new order and cleans up closed unsaved documents.
-		await button('Saved Works').click();
-		await expect(dialog).toBeVisible();
-		await page.keyboard.press('Escape');
+		await flushTabChangesViaSavedWorks();
 		const after = await page.evaluate(readStoredTabs);
 		expect(after.order).toEqual(survivors.map((tab) => tab.id));
 		expect(after.docs.find((doc) => doc.id === a)?.saved).toBe(true);

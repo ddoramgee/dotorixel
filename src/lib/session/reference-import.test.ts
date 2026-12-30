@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
-import { openSession } from './session';
+import { openSession, type SessionHandle } from './session';
 import { SessionStorage } from './session-storage';
 
 vi.mock('$lib/reference-images/decode-reference-blob', () => ({
@@ -145,9 +145,12 @@ it.each(['switch', 'close', 'cancel'])('releases a pending import on stroke owne
 	} finally {
 		if (tab.isDrawing) tab.drawEnd();
 		storage.close();
-		const close = vi.spyOn(SessionStorage.prototype, 'close');
-		session.dispose();
-		// dispose closes storage only once AutoSave.whenIdle resolves.
-		await vi.waitFor(() => expect(close).toHaveBeenCalled());
+		await disposeAndWaitForStorageClose(session);
 	}
 });
+
+async function disposeAndWaitForStorageClose(session: SessionHandle) {
+	const close = vi.spyOn(SessionStorage.prototype, 'close');
+	session.dispose();
+	await vi.waitFor(() => expect(close).toHaveBeenCalled());
+}
