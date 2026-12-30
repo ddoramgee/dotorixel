@@ -56,16 +56,15 @@ First usage check: copy a standalone counter into a village project, draw a shop
 
 ## Canvas memory and size limits
 
-Web 1.3 · [SHARED-003](../issues/SHARED-003-document-validation.md). [WEB-013 findings and open decisions](../docs/research/web-013.md) are ready for review. Keep the 256 px per-axis limit. Coordinate shared Rust changes with Apple before implementation.
+Web 1.3 · [SHARED-003](../issues/SHARED-003-document-validation.md). [WEB-013 findings and open decisions](../docs/research/web-013.md) are ready for review. Supporting larger canvases is a follow-up development goal with no target size or schedule yet. Keep 256 px per axis in the current product and [separate reader limits from format versioning](../docs/notes/document-validation-draft.en.md#canvas-dimensions-and-reader-support). Coordinate shared Rust changes with Apple before implementation.
 
 - [x] [Compare cel copy-on-write with full snapshots](../docs/research/web-013.md#editing) at 256×256 and 320×180. The studies covered 4 layers × 24 frames, 130 strokes and 100 undo/redo steps, single-cel and whole-document edits, duplicate isolation, branching, failed saves and pixel equality after reopening.
 - [ ] Review cel sharing and [immutable reference sharing](../docs/research/web-013.md#history-and-saves) for adoption. Verify native memory and ownership separately.
-- [ ] Define separate limits for each axis, area, decoded document bytes and peak working memory. Check arithmetic before allocation. Distinguish warnings from rejected operations and preserve existing artwork when exchange limits are exceeded.
+- [ ] Define limits for each axis, decoded document bytes and peak working memory. Before expansion, review measurements to decide whether to cap canvas area separately. Check arithmetic before allocation. Distinguish warnings from rejected operations and preserve existing artwork when exchange limits are exceeded.
 - [ ] Choose whether to add a byte budget alongside the 100-step limit after reviewing the [64 and 128 MiB experiments](../docs/research/web-013.md#history-and-saves). Count shared allocations once, check undo and redo, and decide how to handle [one oversized edit](../docs/research/web-013.md#policy-review) and aggregate memory pressure.
 - [ ] Profile remaining WASM-to-JS copies for timeline occupancy and autosave after cell sharing. Review workspace admission, partial saves, retries and real exits before selecting batch or sequential writes. Optimize only remaining bottlenecks and verify atomic recovery after a failed save.
 - [ ] Profile composition separately. If it limits interaction, compare partial redraw with full composition, including old and new bounds, cancellation and undo.
-
-Before raising the product limit, verify mixed-size session recovery across versions. Preserve unsupported tabs and their order while editing supported ones. Apply both dimensions in one undoable resize without saving intermediate sizes. Check fit and pointer alignment in narrow landscape and portrait views.
+- [ ] Before raising the product limit, complete the [expansion checks](../docs/notes/document-validation-draft.en.md#before-expanding-canvas-support). Verify mixed-size session recovery across versions. Preserve unsupported tabs and their order while editing supported ones. Apply both dimensions in one undoable resize without saving intermediate sizes. Check fit and pointer alignment in narrow landscape and portrait views.
 
 Deferred ideas: revisit region-based undo and trimming transparent cell margins if individual cells still dominate memory. Consider user-visible linked cells only when artists need edits to propagate across frames.
 

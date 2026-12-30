@@ -10,14 +10,17 @@ only Miss rows may be grouped, with an explicit (×N) count.
 
 | Reviewer | Total | Accept | Reject | Miss | Accept % | Recall |
 |----------|-------|--------|--------|------|----------|--------|
-| greptile-apps[bot] | 235 | 179 | 56 | 340 | 76% | 34% |
-| cubic-dev-ai[bot] | 396 | 312 | 84 | 226 | 79% | 58% |
-| coderabbitai[bot] | 345 | 248 | 97 | 280 | 72% | 47% |
+| greptile-apps[bot] | 235 | 179 | 56 | 341 | 76% | 34% |
+| cubic-dev-ai[bot] | 397 | 313 | 84 | 226 | 79% | 58% |
+| coderabbitai[bot] | 345 | 248 | 97 | 281 | 72% | 47% |
 
 ## Log
 
 | PR | Reviewer | Verdict | Summary |
 |----|----------|---------|---------|
+| #410 | cubic-dev-ai[bot] | Accept | Clarify that the current axes imply 65,536 pixels and leave a [separate canvas area cap](https://github.com/ddoramgee/dotorixel/pull/410#discussion_r5097996683) open for review. |
+| #410 | greptile-apps[bot] | Miss | [Reviewed the PR](https://github.com/ddoramgee/dotorixel/pull/410#issuecomment-8220863870) without flagging the undefined canvas area cap. |
+| #410 | coderabbitai[bot] | Miss | [Posted a skip notice](https://github.com/ddoramgee/dotorixel/pull/410#issuecomment-8220822657) without flagging the undefined canvas area cap. |
 | #408 | cubic-dev-ai[bot] | Accept | Wait for the [undo write](https://github.com/ddoramgee/dotorixel/pull/408#discussion_r5087745808) before arming the one-shot import failure. |
 | #408 | cubic-dev-ai[bot] | Accept | Restore the [temporary Alt tool](https://github.com/ddoramgee/dotorixel/pull/408#discussion_r5087745822) when switching or closing tabs ends a stroke before pointer release. |
 | #408 | cubic-dev-ai[bot] | Reject | WEB-014 began with Problem and Acceptance. No original [What to build](https://github.com/ddoramgee/dotorixel/pull/408#discussion_r5087745834) section exists to restore. |

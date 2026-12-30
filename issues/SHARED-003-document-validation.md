@@ -13,6 +13,8 @@ Web reserves SHARED-003 as the sole allocator for this Web-led contract affectin
 
 See the [validation design draft](../docs/notes/document-validation-draft.en.md). Review the proposed file identity and layout, forward compatibility, Cel mapping, image profile, count and memory budgets, naming counter exhaustion and error guidance. These are proposals, including the numbers. W005 remains experimental.
 
+Larger canvases are a follow-up development goal. Review [dimension representation and reader support](../docs/notes/document-validation-draft.en.md#canvas-dimensions-and-reader-support) separately from format versioning. Keep 256 px per axis as the current product ceiling. Use [WEB-013](../docs/research/web-013.md) to check that older readers distinguish unsupported sizes from corruption and preserve originals, other tabs and pending saves. The [expansion checks](../docs/notes/document-validation-draft.en.md#before-expanding-canvas-support) leave the next size and timing open.
+
 Use [WEB-002](WEB-002-artwork-preservation.md) for 씨앗 and 깜박임, and check that Earth fits while invalid opacity, missing Frame references or truncated streams fail without touching the current workspace or auto-save. Apple A09/A10 will need agreed validation rules and versioned examples. No Apple implementation or verification is claimed.
 
 ## Status

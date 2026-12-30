@@ -8,7 +8,7 @@ None.
 
 ## Paused or blocked
 
-1.3 — [SHARED-003](../issues/SHARED-003-document-validation.md). Once policy review is authorized, use WEB-006, WEB-007 and [WEB-013](../docs/research/web-013.md) to establish size and resource criteria during that review. Implementation requires separate approval and has not started.
+1.3 — [SHARED-003](../issues/SHARED-003-document-validation.md). Once policy review is authorized, use WEB-006, WEB-007 and [WEB-013](../docs/research/web-013.md) to establish size and resource criteria during that review. [Larger canvases](todo.md#canvas-memory-and-size-limits) are a follow-up goal. Keep the current 256 px per-axis ceiling separate from the file format. Implementation requires separate approval and has not started.
 
 ## Last Completed
 
