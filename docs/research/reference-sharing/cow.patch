@@ -1,0 +1,74 @@
+--- a/crates/core/src/canvas.rs
++++ b/crates/core/src/canvas.rs
+@@ -204,3 +204,3 @@
+     height: u32,
+-    pixels: Vec<u8>,
++    pixels: std::sync::Arc<Vec<u8>>,
+ }
+@@ -234,3 +234,3 @@
+             height,
+-            pixels,
++            pixels: pixels.into(),
+         })
+@@ -253,3 +253,3 @@
+             height,
+-            pixels,
++            pixels: pixels.into(),
+         })
+@@ -270,3 +270,3 @@
+             height,
+-            pixels,
++            pixels: pixels.into(),
+         })
+@@ -287,3 +287,3 @@
+     pub fn pixels_mut(&mut self) -> &mut [u8] {
+-        &mut self.pixels
++        std::sync::Arc::make_mut(&mut self.pixels).as_mut_slice()
+     }
+@@ -329,6 +329,7 @@
+         let i = self.pixel_index(x, y);
+-        self.pixels[i] = color.r;
+-        self.pixels[i + 1] = color.g;
+-        self.pixels[i + 2] = color.b;
+-        self.pixels[i + 3] = color.a;
++        let buf = self.pixels_mut();
++        buf[i] = color.r;
++        buf[i + 1] = color.g;
++        buf[i + 2] = color.b;
++        buf[i + 3] = color.a;
+         Ok(())
+@@ -347,3 +348,3 @@
+         }
+-        self.pixels.copy_from_slice(data);
++        self.pixels_mut().copy_from_slice(data);
+         Ok(())
+@@ -353,3 +354,3 @@
+     pub fn clear(&mut self) {
+-        self.pixels.fill(0);
++        self.pixels_mut().fill(0);
+     }
+@@ -358,3 +359,3 @@
+     pub fn flip_horizontal(&mut self) {
+-        self.pixels = flip_buffer_horizontal(&self.pixels, self.width, self.height);
++        self.pixels = flip_buffer_horizontal(&self.pixels, self.width, self.height).into();
+     }
+@@ -363,3 +364,3 @@
+     pub fn flip_vertical(&mut self) {
+-        self.pixels = flip_buffer_vertical(&self.pixels, self.width, self.height);
++        self.pixels = flip_buffer_vertical(&self.pixels, self.width, self.height).into();
+     }
+@@ -372,3 +373,3 @@
+             height: self.width,
+-            pixels: rotate_buffer_cw(&self.pixels, self.width, self.height),
++            pixels: rotate_buffer_cw(&self.pixels, self.width, self.height).into(),
+         }
+@@ -383,3 +384,3 @@
+             height: self.width,
+-            pixels: rotate_buffer_ccw(&self.pixels, self.width, self.height),
++            pixels: rotate_buffer_ccw(&self.pixels, self.width, self.height).into(),
+         }
+@@ -517,3 +518,3 @@
+             let dest_offset = (dest_y as u32 * new_width + dest_x_start) as usize * 4;
+-            dest.pixels[dest_offset..dest_offset + copy_len]
++            dest.pixels_mut()[dest_offset..dest_offset + copy_len]
+                 .copy_from_slice(&self.pixels[src_offset..src_offset + copy_len]);

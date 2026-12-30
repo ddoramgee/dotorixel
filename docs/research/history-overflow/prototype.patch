@@ -1,0 +1,315 @@
+--- a/crates/core/src/history.rs
++++ b/crates/core/src/history.rs
+@@ -255,0 +256 @@
++    pub budget: usize,
+@@ -258,0 +260,137 @@
++    pub fn stats(&self, current: &Document) -> Vec<usize> {
++        let [extra, union, minimum] = Self::measure(
++            std::iter::once(current)
++                .chain(&self.inner.undo)
++                .chain(&self.inner.redo),
++        );
++        vec![
++            self.inner.undo.len(),
++            self.inner.redo.len(),
++            extra,
++            union,
++            minimum,
++        ]
++    }
++
++    pub fn addresses(&self, current: &Document) -> Vec<u32> {
++        use crate::layer::LayerKind;
++        let mut out = vec![];
++        for doc in std::iter::once(current)
++            .chain(&self.inner.undo)
++            .chain(&self.inner.redo)
++        {
++            for layer in doc.layers() {
++                match &layer.kind {
++                    LayerKind::Pixel(cels) => {
++                        for cel in cels.canvases() {
++                            out.push(cel.pixels().as_ptr() as u32);
++                        }
++                    }
++                    LayerKind::Reference(r) => out.push(r.source_rgba().as_ptr() as u32),
++                }
++            }
++        }
++        out
++    }
++
++    fn measure<'a>(docs: impl IntoIterator<Item = &'a Document>) -> [usize; 3] {
++        use crate::layer::LayerKind;
++        use std::collections::HashSet;
++        use std::mem::{size_of, size_of_val};
++        let mut seen = HashSet::new();
++        let mut union = 0usize;
++        let mut minimum = usize::MAX;
++        for doc in docs {
++            let mut local = HashSet::new();
++            let mut solo = 0;
++            let mut meta = size_of_val(doc) + size_of_val(doc.layers()) + size_of_val(doc.frames());
++            for layer in doc.layers() {
++                meta += layer.name.len();
++                let mut count = |data: &[u8], overhead: usize| {
++                    if local.insert(data.as_ptr()) {
++                        solo += data.len() + overhead;
++                    }
++                    if seen.insert(data.as_ptr()) {
++                        union += data.len() + overhead;
++                    }
++                };
++                match &layer.kind {
++                    LayerKind::Pixel(cels) => {
++                        for cel in cels.canvases() {
++                            meta += size_of::<uuid::Uuid>() + size_of_val(cel);
++                            count(cel.pixels(), size_of::<Vec<u8>>() + 2 * size_of::<usize>());
++                        }
++                    }
++                    LayerKind::Reference(r) => count(
++                        r.source_rgba(),
++                        size_of::<Vec<u8>>() + 2 * size_of::<usize>(),
++                    ),
++                }
++            }
++            union += meta;
++            minimum = minimum.min(solo + meta);
++        }
++        [union - minimum, union, minimum]
++    }
++
++    pub fn needs_consent(&self, before: &Document, after: &Document) -> bool {
++        before != after && Self::measure([before, after])[0] > self.budget
++    }
++
++    // Compute the retained suffix before touching either stack.
++    fn prepare(
++        &mut self,
++        before: &Document,
++        after: &Document,
++        consent: bool,
++        fail: bool,
++    ) -> Option<usize> {
++        if before == after {
++            return None;
++        }
++        let len = self.inner.undo.len();
++        let mut drop_count = (len + 1).saturating_sub(self.inner.max);
++        if self.needs_consent(before, after) {
++            if !consent {
++                return None;
++            }
++            drop_count = len;
++        } else {
++            while drop_count < len
++                && Self::measure(
++                    self.inner
++                        .undo
++                        .iter()
++                        .skip(drop_count)
++                        .chain([before, after]),
++                )[0] > self.budget
++            {
++                drop_count += 1;
++            }
++        }
++        self.inner
++            .undo
++            .try_reserve(if fail { usize::MAX } else { 1 })
++            .ok()?;
++        Some(drop_count)
++    }
++
++    fn commit(&mut self, before: Document, drop_count: usize) {
++        self.inner.undo.drain(..drop_count);
++        self.inner.push(before);
++    }
++
++    pub fn publish(
++        &mut self,
++        current: &mut Document,
++        candidate: Document,
++        consent: bool,
++        fail: bool,
++    ) -> bool {
++        let Some(n) = self.prepare(current, &candidate, consent, fail) else {
++            return false;
++        };
++        self.commit(std::mem::replace(current, candidate), n);
++        true
++    }
++
+@@ -267,0 +406 @@
++            budget: 64 * 1024 * 1024,
+@@ -293,2 +432,11 @@
+-    pub fn end_edit(&mut self, current: &Document) -> bool {
+-        self.inner.end_edit(|baseline| baseline == current)
++    pub fn end_edit(&mut self, current: &mut Document) -> bool {
++        let Some(before) = self.inner.pending.take() else {
++            return false;
++        };
++        if let Some(n) = self.prepare(&before, current, false, false) {
++            self.commit(before, n);
++            true
++        } else {
++            *current = before;
++            false
++        }
+--- a/crates/core/src/canvas.rs
++++ b/crates/core/src/canvas.rs
+@@ -205 +205 @@
+-    pixels: Vec<u8>,
++    pixels: std::sync::Arc<Vec<u8>>,
+@@ -235 +235 @@
+-            pixels,
++            pixels: pixels.into(),
+@@ -254 +254 @@
+-            pixels,
++            pixels: pixels.into(),
+@@ -271 +271 @@
+-            pixels,
++            pixels: pixels.into(),
+@@ -288 +288 @@
+-        &mut self.pixels
++        std::sync::Arc::make_mut(&mut self.pixels).as_mut_slice()
+@@ -330,4 +330,5 @@
+-        self.pixels[i] = color.r;
+-        self.pixels[i + 1] = color.g;
+-        self.pixels[i + 2] = color.b;
+-        self.pixels[i + 3] = color.a;
++        let buf = self.pixels_mut();
++        buf[i] = color.r;
++        buf[i + 1] = color.g;
++        buf[i + 2] = color.b;
++        buf[i + 3] = color.a;
+@@ -348 +349 @@
+-        self.pixels.copy_from_slice(data);
++        self.pixels_mut().copy_from_slice(data);
+@@ -354 +355 @@
+-        self.pixels.fill(0);
++        self.pixels_mut().fill(0);
+@@ -359 +360 @@
+-        self.pixels = flip_buffer_horizontal(&self.pixels, self.width, self.height);
++        self.pixels = flip_buffer_horizontal(&self.pixels, self.width, self.height).into();
+@@ -364 +365 @@
+-        self.pixels = flip_buffer_vertical(&self.pixels, self.width, self.height);
++        self.pixels = flip_buffer_vertical(&self.pixels, self.width, self.height).into();
+@@ -373 +374 @@
+-            pixels: rotate_buffer_cw(&self.pixels, self.width, self.height),
++            pixels: rotate_buffer_cw(&self.pixels, self.width, self.height).into(),
+@@ -384 +385 @@
+-            pixels: rotate_buffer_ccw(&self.pixels, self.width, self.height),
++            pixels: rotate_buffer_ccw(&self.pixels, self.width, self.height).into(),
+@@ -518 +519 @@
+-            dest.pixels[dest_offset..dest_offset + copy_len]
++            dest.pixels_mut()[dest_offset..dest_offset + copy_len]
+--- a/crates/core/src/layer.rs
++++ b/crates/core/src/layer.rs
+@@ -314 +314 @@
+-    source_rgba: Vec<u8>,
++    source_rgba: std::sync::Arc<Vec<u8>>,
+@@ -355 +355 @@
+-            source_rgba,
++            source_rgba: source_rgba.into(),
+--- a/wasm/src/lib.rs
++++ b/wasm/src/lib.rs
+@@ -11 +11 @@
+-use dotorixel_core::pixel_perfect::{Action, FilterResult, TailState, pixel_perfect_filter};
++use dotorixel_core::pixel_perfect::{pixel_perfect_filter, Action, FilterResult, TailState};
+@@ -14 +14 @@
+-use dotorixel_core::tool::{ToolType, ellipse_outline, interpolate_pixels, rectangle_outline};
++use dotorixel_core::tool::{ellipse_outline, interpolate_pixels, rectangle_outline, ToolType};
+@@ -1436,0 +1437,31 @@
++    pub fn addresses(&self, doc: &WasmDocument) -> Vec<u32> {
++        self.inner.addresses(&doc.inner)
++    }
++
++    pub fn stage_flip(&self, doc: &WasmDocument, space: bool) -> Option<WasmDocument> {
++        if !space { return None; }
++        let mut inner = doc.inner.clone();
++        inner.flip_canvas_vertical();
++        Some(WasmDocument { inner })
++    }
++
++    pub fn needs_consent(&self, doc: &WasmDocument, candidate: &WasmDocument) -> bool {
++        self.inner.needs_consent(&doc.inner, &candidate.inner)
++    }
++
++    pub fn publish(&mut self, doc: &mut WasmDocument, candidate: WasmDocument, consent: bool, fail: bool) -> bool {
++        self.inner.publish(&mut doc.inner, candidate.inner, consent, fail)
++    }
++
++    pub fn set_budget(&mut self, bytes: usize) {
++        self.inner.budget = bytes;
++    }
++
++    pub fn stats(&self, doc: &WasmDocument) -> Vec<u32> {
++        self.inner
++            .stats(&doc.inner)
++            .into_iter()
++            .map(|x| x as u32)
++            .collect()
++    }
++
+@@ -1478,2 +1509,2 @@
+-    pub fn end_edit(&mut self, current: &WasmDocument) -> bool {
+-        self.inner.end_edit(&current.inner)
++    pub fn end_edit(&mut self, current: &mut WasmDocument) -> bool {
++        self.inner.end_edit(&mut current.inner)
+@@ -2177 +2208 @@
+-        // Out-of-range layer index yields None without throwing.
++                                                               // Out-of-range layer index yields None without throwing.
+--- a/src/lib/canvas/editor-session/tab-state.svelte.ts
++++ b/src/lib/canvas/editor-session/tab-state.svelte.ts
+@@ -353 +353,4 @@
+-	get canUndo(): boolean {
++	probe() { return this.#documentChangeJournal.probe(); }
++	stats() { return this.#documentChangeJournal.stats(); }
++
++    get canUndo(): boolean {
+--- a/src/lib/canvas/editor-session/workspace.svelte.ts
++++ b/src/lib/canvas/editor-session/workspace.svelte.ts
+@@ -107 +107 @@
+-	constructor(deps: WorkspaceDeps) {
++	constructor(deps: WorkspaceDeps) { if(typeof window !== "undefined") window.ws=this;
+--- a/src/lib/canvas/editor-session/document-change-journal.svelte.ts
++++ b/src/lib/canvas/editor-session/document-change-journal.svelte.ts
+@@ -112,0 +113,7 @@
++        if (window.limit !== undefined) this.#history.set_budget(window.limit);
++    }
++
++    probe() { return this.#history; }
++
++    stats() {
++        return Array.from(this.#history.stats(this.#deps.getDocument()));
+@@ -187,0 +195,19 @@
++		if (intent.type === 'flip-canvas-vertical') {
++			const doc = this.#deps.getDocument();
++			const policy = window.policy ?? {};
++			const candidate = this.#history.stage_flip(doc, policy.space === 'enough');
++			if (!candidate) return { changed: false };
++			let consent = false;
++			try {
++				if (this.#history.needs_consent(doc, candidate)) {
++					consent = policy.confirm?.('이전 실행 취소 및 다시 실행 기록을 모두 삭제합니다. 이번 편집만 취소할 수 있습니다. 계속하시겠습니까?', 'cancel') === true;
++				}
++			} catch (error) {
++				candidate.free();
++				throw error;
++			}
++			if (!this.#history.publish(doc, candidate, consent, policy.fail === true)) return { changed: false };
++			this.#historyVersion++;
++			this.#afterUndoableDocumentChanged(intent);
++			return { changed: true };
++		}
+--- a/src/lib/session/auto-save.ts
++++ b/src/lib/session/auto-save.ts
+@@ -38,0 +39 @@
++		window.saver = this;
+@@ -42,0 +44,5 @@
++	}
++
++	probe() {
++		return [this.#dirty, [...this.#dirtyDocIds], this.#timer, this.#saveSequence,
++			[...this.#liveStrokes], !!this.#runningSave, !!this.#followUpSave, this.#problem];

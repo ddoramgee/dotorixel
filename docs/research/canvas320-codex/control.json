@@ -1,0 +1,269 @@
+{
+  "mode": "control",
+  "spec": [
+    256,
+    256,
+    false
+  ],
+  "cpu": "Apple M2",
+  "ram": 17179869184,
+  "os": "27.2.0",
+  "node": "v22.12.0",
+  "browser": "145.0.7632.6",
+  "samples": [
+    {
+      "at": 0,
+      "rssKiB": [
+        203680
+      ],
+      "pressure": "System-wide memory free percentage: 51%",
+      "wasm": 26738688,
+      "js": 72200000,
+      "saves": 0
+    }
+  ],
+  "checks": [
+    {
+      "n": 0,
+      "db": false,
+      "bytes": 25165824,
+      "undo": false,
+      "redo": false
+    },
+    {
+      "n": 0,
+      "db": false,
+      "bytes": 25165824,
+      "undo": false,
+      "redo": true
+    },
+    {
+      "n": 0,
+      "db": false,
+      "bytes": 25165824,
+      "undo": false,
+      "redo": true
+    },
+    {
+      "n": 0,
+      "db": false,
+      "bytes": 25165824,
+      "undo": false,
+      "redo": true
+    },
+    {
+      "n": 0,
+      "db": false,
+      "bytes": 25165824,
+      "undo": false,
+      "redo": true
+    },
+    {
+      "n": 0,
+      "db": false,
+      "bytes": 25165824,
+      "undo": false,
+      "redo": true
+    },
+    {
+      "n": 0,
+      "db": false,
+      "bytes": 25165824,
+      "undo": false,
+      "redo": true
+    }
+  ],
+  "errors": [],
+  "dots": [],
+  "layout": {
+    "vp": {
+      "pixelSize": 1,
+      "zoom": 1,
+      "panX": 256,
+      "panY": 104.5,
+      "showGrid": false,
+      "showOnionSkin": false,
+      "showCenterGuides": false
+    },
+    "size": {
+      "width": 768,
+      "height": 465
+    },
+    "tabs": [
+      [
+        "doc-3c672c6e-88f7-4145-97e0-dfe640c6dd0b",
+        16,
+        16
+      ],
+      [
+        "doc-c9ed3f95-3aaa-4175-9add-754f1d69c404",
+        16,
+        16
+      ],
+      [
+        "10000000-0000-4000-8000-000000000999",
+        256,
+        256
+      ]
+    ],
+    "canvas": [
+      [
+        "pixel-canvas svelte-1fru2td",
+        768,
+        465
+      ]
+    ]
+  },
+  "control": [
+    {
+      "width": 510,
+      "height": 800,
+      "k": 2,
+      "panY": -7.5,
+      "panX": -1,
+      "box": {
+        "x": 0,
+        "y": 89,
+        "width": 510,
+        "height": 497,
+        "top": 89,
+        "right": 510,
+        "bottom": 586,
+        "left": 0
+      },
+      "px": 256,
+      "py": 339,
+      "changed": [
+        [
+          128,
+          129
+        ]
+      ]
+    },
+    {
+      "width": 510,
+      "height": 801,
+      "k": 2,
+      "panY": -7,
+      "panX": -1,
+      "box": {
+        "x": 0,
+        "y": 89,
+        "width": 510,
+        "height": 498,
+        "top": 89,
+        "right": 510,
+        "bottom": 587,
+        "left": 0
+      },
+      "px": 256,
+      "py": 339,
+      "changed": [
+        [
+          128,
+          128
+        ]
+      ]
+    },
+    {
+      "width": 320,
+      "height": 568,
+      "k": 1,
+      "panY": 4.5,
+      "panX": 32,
+      "box": {
+        "x": 0,
+        "y": 89,
+        "width": 320,
+        "height": 265,
+        "top": 89,
+        "right": 320,
+        "bottom": 354,
+        "left": 0
+      },
+      "px": 160,
+      "py": 222,
+      "changed": [
+        [
+          128,
+          128
+        ]
+      ]
+    },
+    {
+      "width": 320,
+      "height": 560,
+      "k": 1,
+      "panY": 0.5,
+      "panX": 32,
+      "box": {
+        "x": 0,
+        "y": 89,
+        "width": 320,
+        "height": 257,
+        "top": 89,
+        "right": 320,
+        "bottom": 346,
+        "left": 0
+      },
+      "px": 160,
+      "py": 218,
+      "changed": [
+        [
+          128,
+          128
+        ]
+      ]
+    },
+    {
+      "width": 768,
+      "height": 768,
+      "k": 2,
+      "panY": -23.5,
+      "panX": 128,
+      "box": {
+        "x": 0,
+        "y": 93,
+        "width": 768,
+        "height": 465,
+        "top": 93,
+        "right": 768,
+        "bottom": 558,
+        "left": 0
+      },
+      "px": 385,
+      "py": 327,
+      "changed": [
+        [
+          128,
+          129
+        ]
+      ]
+    },
+    {
+      "width": 768,
+      "height": 769,
+      "k": 2,
+      "panY": -23,
+      "panX": 128,
+      "box": {
+        "x": 0,
+        "y": 93,
+        "width": 768,
+        "height": 466,
+        "top": 93,
+        "right": 768,
+        "bottom": 559,
+        "left": 0
+      },
+      "px": 385,
+      "py": 327,
+      "changed": [
+        [
+          128,
+          128
+        ]
+      ]
+    }
+  ]
+}

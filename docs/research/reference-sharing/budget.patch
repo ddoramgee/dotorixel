@@ -1,0 +1,118 @@
+--- a/crates/core/src/history.rs
++++ b/crates/core/src/history.rs
+@@ -255,0 +256 @@
++    pub budget: usize,
+@@ -258,0 +260,46 @@
++    pub fn stats(&self, current: &Document) -> Vec<usize> {
++        use crate::layer::LayerKind;
++        use std::collections::HashSet;
++        use std::mem::{size_of, size_of_val};
++        let mut seen = HashSet::new();
++        let mut union = 0;
++        let mut minimum = usize::MAX;
++        for doc in std::iter::once(current)
++            .chain(&self.inner.undo)
++            .chain(&self.inner.redo)
++        {
++            let mut local = HashSet::new();
++            let mut solo = 0;
++            let mut meta = size_of_val(doc) + size_of_val(doc.layers()) + size_of_val(doc.frames());
++            for layer in doc.layers() {
++                meta += layer.name.len();
++                let mut count = |data: &[u8], overhead: usize| {
++                    if local.insert(data.as_ptr()) {
++                        solo += data.len() + overhead;
++                    }
++                    if seen.insert(data.as_ptr()) {
++                        union += data.len() + overhead;
++                    }
++                };
++                match &layer.kind {
++                    LayerKind::Pixel(cels) => {
++                        for cel in cels.canvases() {
++                            meta += size_of::<uuid::Uuid>() + size_of_val(cel);
++                            count(cel.pixels(), size_of::<Vec<u8>>() + 2 * size_of::<usize>());
++                        }
++                    }
++                    LayerKind::Reference(r) => count(r.source_rgba(), 0),
++                }
++            }
++            union += meta;
++            minimum = minimum.min(solo + meta);
++        }
++        vec![
++            self.inner.undo.len(),
++            self.inner.redo.len(),
++            union - minimum,
++            union,
++            minimum,
++        ]
++    }
++
+@@ -267,0 +315 @@
++            budget: usize::MAX,
+@@ -293,2 +341,13 @@
+-    pub fn end_edit(&mut self, current: &Document) -> bool {
+-        self.inner.end_edit(|baseline| baseline == current)
++    pub fn end_edit(&mut self, current: &mut Document) -> bool {
++        if self.inner.pending.as_ref() == Some(current) {
++            *current = self.inner.pending.take().unwrap();
++            return false;
++        }
++        let changed = self.inner.end_edit(|_| false);
++        if changed {
++            while self.stats(current)[2] > self.budget {
++                assert!(self.inner.undo.len() > 1, "outside measured fixtures");
++                self.inner.undo.pop_front();
++            }
++        }
++        changed
+--- a/wasm/src/lib.rs
++++ b/wasm/src/lib.rs
+@@ -11 +11 @@
+-use dotorixel_core::pixel_perfect::{Action, FilterResult, TailState, pixel_perfect_filter};
++use dotorixel_core::pixel_perfect::{pixel_perfect_filter, Action, FilterResult, TailState};
+@@ -14 +14 @@
+-use dotorixel_core::tool::{ToolType, ellipse_outline, interpolate_pixels, rectangle_outline};
++use dotorixel_core::tool::{ellipse_outline, interpolate_pixels, rectangle_outline, ToolType};
+@@ -1436,0 +1437,12 @@
++    pub fn set_budget(&mut self, bytes: usize) {
++        self.inner.budget = bytes;
++    }
++
++    pub fn stats(&self, doc: &WasmDocument) -> Vec<u32> {
++        self.inner
++            .stats(&doc.inner)
++            .into_iter()
++            .map(|x| x as u32)
++            .collect()
++    }
++
+@@ -1478,2 +1490,2 @@
+-    pub fn end_edit(&mut self, current: &WasmDocument) -> bool {
+-        self.inner.end_edit(&current.inner)
++    pub fn end_edit(&mut self, current: &mut WasmDocument) -> bool {
++        self.inner.end_edit(&mut current.inner)
+@@ -2177 +2189 @@
+-        // Out-of-range layer index yields None without throwing.
++                                                               // Out-of-range layer index yields None without throwing.
+--- a/src/lib/canvas/editor-session/workspace.svelte.ts
++++ b/src/lib/canvas/editor-session/workspace.svelte.ts
+@@ -107 +107 @@
+-	constructor(deps: WorkspaceDeps) {
++	constructor(deps: WorkspaceDeps) { if(typeof window !== "undefined") window.ws=this;
+--- a/src/lib/canvas/editor-session/tab-state.svelte.ts
++++ b/src/lib/canvas/editor-session/tab-state.svelte.ts
+@@ -353 +353,3 @@
+-	get canUndo(): boolean {
++	stats() { return this.#documentChangeJournal.stats(); }
++
++    get canUndo(): boolean {
+--- a/src/lib/canvas/editor-session/document-change-journal.svelte.ts
++++ b/src/lib/canvas/editor-session/document-change-journal.svelte.ts
+@@ -112,0 +113,5 @@
++        this.#history.set_budget(window.limit);
++    }
++
++    stats() {
++        return Array.from(this.#history.stats(this.#deps.getDocument()));

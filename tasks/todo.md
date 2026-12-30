@@ -10,6 +10,7 @@ Preserve standalone drawing, saving and editing. Existing storage may be redesig
 
 - 1.3 — Reject invalid dimensions, opacity, frame references and unsupported versions before applying data. Follow the [SHARED-002](../issues/SHARED-002-document-exchange.md) validation boundary
   - [SHARED-003 — Validation draft awaiting policy review, implementation pending](../issues/SHARED-003-document-validation.md). Review [WEB-006 measurements](../docs/research/web-005-007.md#web-006), [WEB-007 rendering results](../docs/research/web-005-007.md#web-007), [WEB-009 partial composition](../issues/WEB-009-partial-composite.md), [WEB-010 editor study](../issues/WEB-010-editor-composite.md) and [WEB-011 stroke study](../issues/WEB-011-stroke-fidelity.md) before choosing resource limits.
+  - [Canvas memory and size limits](#canvas-memory-and-size-limits) — use the measurements to inform resource policy.
 - 1.4 — Export one editable artwork without changing auto-save state on failure or cancellation
 - 1.5 — Import as a new artwork, edit and resave without overwriting a namesake
 - 1.6 — After 1.5 and A10, verify web and Apple exchange in both directions using the same examples
@@ -52,6 +53,21 @@ First usage check: copy a standalone counter into a village project, draw a shop
 - 5.4 — Compare UI automation and CLI lookup of asset IDs, categories and guides
 - 5.5 — Import an external PNG as a reviewable draft and stop replacement on conflicts
 - 5.6 — Validate agent creation and reclassification and assess MCP based on client needs
+
+## Canvas memory and size limits
+
+Web 1.3 · [SHARED-003](../issues/SHARED-003-document-validation.md). [WEB-013 findings and open decisions](../docs/research/web-013.md) are ready for review. Keep the 256 px per-axis limit. Coordinate shared Rust changes with Apple before implementation.
+
+- [x] [Compare cel copy-on-write with full snapshots](../docs/research/history-cow/README.md) at 256×256 and 320×180. The studies covered 4 layers × 24 frames, 130 strokes and 100 undo/redo steps, single-cel and whole-document edits, duplicate isolation, branching, failed saves and pixel equality after reopening.
+- [ ] Review cel sharing and [immutable reference sharing](../docs/research/reference-sharing/README.md) for adoption. Verify native memory and ownership separately.
+- [ ] Define separate limits for each axis, area, decoded document bytes and peak working memory. Check arithmetic before allocation. Distinguish warnings from rejected operations and preserve existing artwork when exchange limits are exceeded.
+- [ ] Choose whether to add a byte budget alongside the 100-step limit after reviewing the [64 and 128 MiB experiments](../docs/research/history-budget/README.md). Count shared allocations once, check undo and redo, and decide how to handle [one oversized edit](../docs/research/history-overflow/README.md) and aggregate memory pressure.
+- [ ] Profile remaining WASM-to-JS copies for timeline occupancy and autosave after cell sharing. Review workspace admission, partial saves, retries and real exits before selecting batch or sequential writes. Optimize only remaining bottlenecks and verify atomic recovery after a failed save.
+- [ ] Profile composition separately. If it limits interaction, compare partial redraw with full composition, including old and new bounds, cancellation and undo.
+
+Before raising the product limit, verify mixed-size session recovery across versions. Preserve unsupported tabs and their order while editing supported ones. Apply both dimensions in one undoable resize without saving intermediate sizes. Check fit and pointer alignment in narrow landscape and portrait views.
+
+Deferred ideas: revisit region-based undo and trimming transparent cell margins if individual cells still dominate memory. Consider user-visible linked cells only when artists need edits to propagate across frames.
 
 ## Milestone 4: Animation-Capable Editor
 

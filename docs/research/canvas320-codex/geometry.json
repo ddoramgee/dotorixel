@@ -1,0 +1,716 @@
+{
+  "mode": "geometry",
+  "spec": [
+    256,
+    256,
+    false
+  ],
+  "cpu": "Apple M2",
+  "ram": 17179869184,
+  "os": "27.2.0",
+  "node": "v22.12.0",
+  "browser": "145.0.7632.6",
+  "samples": [
+    {
+      "at": 0,
+      "rssKiB": [
+        204080
+      ],
+      "pressure": "System-wide memory free percentage: 50%",
+      "wasm": 26738688,
+      "js": 72200000,
+      "saves": 0
+    },
+    {
+      "at": "geometry",
+      "rssKiB": [
+        741168
+      ],
+      "pressure": "System-wide memory free percentage: 50%",
+      "wasm": 177995776,
+      "js": 72200000,
+      "saves": 19
+    }
+  ],
+  "checks": [
+    {
+      "n": 0,
+      "db": false,
+      "bytes": 25165824,
+      "undo": false,
+      "redo": false
+    },
+    {
+      "n": 0,
+      "db": false,
+      "bytes": 25165824,
+      "undo": false,
+      "redo": true
+    },
+    {
+      "n": 0,
+      "db": false,
+      "bytes": 25165824,
+      "undo": false,
+      "redo": true
+    }
+  ],
+  "errors": [],
+  "dots": [],
+  "layout": {
+    "vp": {
+      "pixelSize": 1,
+      "zoom": 1,
+      "panX": 256,
+      "panY": 104.5,
+      "showGrid": false,
+      "showOnionSkin": false,
+      "showCenterGuides": false
+    },
+    "size": {
+      "width": 768,
+      "height": 465
+    },
+    "tabs": [
+      [
+        "doc-d42c07b0-c7ca-4528-87b7-da534f3c5084",
+        16,
+        16
+      ],
+      [
+        "doc-5439bf05-5107-4099-bc1d-52e9705ce654",
+        16,
+        16
+      ],
+      [
+        "10000000-0000-4000-8000-000000000999",
+        256,
+        256
+      ]
+    ],
+    "canvas": [
+      [
+        "pixel-canvas svelte-1fru2td",
+        768,
+        465
+      ]
+    ]
+  },
+  "steps": [
+    {
+      "action": "width320",
+      "w": 320,
+      "h": 256,
+      "undo": true,
+      "redo": false
+    },
+    {
+      "action": "height180",
+      "w": 320,
+      "h": 180,
+      "undo": true,
+      "redo": false
+    },
+    {
+      "action": "undo",
+      "w": 320,
+      "h": 256,
+      "undo": true,
+      "redo": true
+    },
+    {
+      "action": "undo",
+      "w": 256,
+      "h": 256,
+      "undo": false,
+      "redo": true
+    },
+    {
+      "action": "height180",
+      "w": 256,
+      "h": 180,
+      "undo": true,
+      "redo": false
+    },
+    {
+      "action": "width320",
+      "w": 320,
+      "h": 180,
+      "undo": true,
+      "redo": false
+    },
+    {
+      "action": "undo",
+      "w": 256,
+      "h": 180,
+      "undo": true,
+      "redo": true
+    },
+    {
+      "action": "undo",
+      "w": 256,
+      "h": 256,
+      "undo": false,
+      "redo": true
+    },
+    {
+      "action": "redo",
+      "w": 256,
+      "h": 180,
+      "undo": true,
+      "redo": true
+    },
+    {
+      "action": "redo",
+      "w": 320,
+      "h": 180,
+      "undo": true,
+      "redo": false
+    },
+    {
+      "action": "width321",
+      "w": 320,
+      "h": 180,
+      "undo": true,
+      "redo": false
+    },
+    {
+      "action": "width320",
+      "w": 320,
+      "h": 180,
+      "undo": true,
+      "redo": false
+    },
+    {
+      "action": "undo rotation",
+      "w": 320,
+      "h": 180,
+      "undo": true,
+      "redo": true
+    },
+    {
+      "action": "rejected active layer",
+      "w": 320,
+      "h": 180,
+      "undo": true,
+      "redo": true
+    }
+  ],
+  "intermediate": [
+    320,
+    256
+  ],
+  "invalid": "true",
+  "views": [
+    {
+      "width": 768,
+      "height": 768,
+      "w": 320,
+      "h": 180,
+      "k": 2,
+      "x": 64,
+      "y": 53,
+      "zoom": 2.4,
+      "box": {
+        "x": 0,
+        "y": 93,
+        "width": 768,
+        "height": 465,
+        "top": 93,
+        "right": 768,
+        "bottom": 558,
+        "left": 0
+      },
+      "fits": true,
+      "points": [
+        {
+          "cx": 0,
+          "cy": 0,
+          "px": 65,
+          "py": 147,
+          "hit": true,
+          "changes": [
+            0
+          ],
+          "match": true
+        },
+        {
+          "cx": 160,
+          "cy": 90,
+          "px": 385,
+          "py": 327,
+          "hit": true,
+          "changes": [
+            28960
+          ],
+          "match": true
+        },
+        {
+          "cx": 319,
+          "cy": 179,
+          "px": 703,
+          "py": 505,
+          "hit": true,
+          "changes": [
+            57599
+          ],
+          "match": true
+        }
+      ]
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "w": 320,
+      "h": 180,
+      "k": 1,
+      "x": 35,
+      "y": 181,
+      "zoom": 1.21875,
+      "box": {
+        "x": 0,
+        "y": 89,
+        "width": 390,
+        "height": 541,
+        "top": 89,
+        "right": 390,
+        "bottom": 630,
+        "left": 0
+      },
+      "fits": true,
+      "points": [
+        {
+          "cx": 0,
+          "cy": 0,
+          "px": 35,
+          "py": 270,
+          "hit": true,
+          "changes": [
+            0
+          ],
+          "match": true
+        },
+        {
+          "cx": 160,
+          "cy": 90,
+          "px": 195,
+          "py": 360,
+          "hit": true,
+          "changes": [
+            28960
+          ],
+          "match": true
+        },
+        {
+          "cx": 319,
+          "cy": 179,
+          "px": 354,
+          "py": 449,
+          "hit": true,
+          "changes": [
+            57599
+          ],
+          "match": true
+        }
+      ]
+    },
+    {
+      "width": 320,
+      "height": 568,
+      "w": 320,
+      "h": 180,
+      "k": 1,
+      "x": 0,
+      "y": 43,
+      "zoom": 1,
+      "box": {
+        "x": 0,
+        "y": 89,
+        "width": 320,
+        "height": 265,
+        "top": 89,
+        "right": 320,
+        "bottom": 354,
+        "left": 0
+      },
+      "fits": true,
+      "points": [
+        {
+          "cx": 0,
+          "cy": 0,
+          "px": 0,
+          "py": 132,
+          "hit": true,
+          "changes": [
+            0
+          ],
+          "match": true
+        },
+        {
+          "cx": 160,
+          "cy": 90,
+          "px": 160,
+          "py": 222,
+          "hit": true,
+          "changes": [
+            28960
+          ],
+          "match": true
+        },
+        {
+          "cx": 319,
+          "cy": 179,
+          "px": 319,
+          "py": 311,
+          "hit": true,
+          "changes": [
+            57599
+          ],
+          "match": true
+        }
+      ]
+    },
+    {
+      "width": 280,
+      "height": 600,
+      "w": 320,
+      "h": 180,
+      "k": 1,
+      "x": -20,
+      "y": 59,
+      "zoom": 0.875,
+      "box": {
+        "x": 0,
+        "y": 89,
+        "width": 280,
+        "height": 297,
+        "top": 89,
+        "right": 280,
+        "bottom": 386,
+        "left": 0
+      },
+      "fits": false,
+      "points": [
+        {
+          "cx": 0,
+          "cy": 0,
+          "px": -20,
+          "py": 148
+        },
+        {
+          "cx": 160,
+          "cy": 90,
+          "px": 140,
+          "py": 238,
+          "hit": true,
+          "changes": [
+            28960
+          ],
+          "match": true
+        },
+        {
+          "cx": 319,
+          "cy": 179,
+          "px": 299,
+          "py": 327
+        }
+      ]
+    },
+    {
+      "width": 568,
+      "height": 320,
+      "w": 320,
+      "h": 180,
+      "k": 0,
+      "x": 284,
+      "y": 9,
+      "zoom": 0.09444444444444444,
+      "box": {
+        "x": 0,
+        "y": 89,
+        "width": 568,
+        "height": 17,
+        "top": 89,
+        "right": 568,
+        "bottom": 106,
+        "left": 0
+      },
+      "fits": false,
+      "points": [
+        {
+          "cx": 0,
+          "cy": 0,
+          "px": 284,
+          "py": 98,
+          "hit": true
+        },
+        {
+          "cx": 160,
+          "cy": 90,
+          "px": 284,
+          "py": 98,
+          "hit": true
+        },
+        {
+          "cx": 319,
+          "cy": 179,
+          "px": 284,
+          "py": 98,
+          "hit": true
+        }
+      ]
+    },
+    {
+      "width": 768,
+      "height": 768,
+      "w": 180,
+      "h": 320,
+      "k": 1,
+      "x": 294,
+      "y": 73,
+      "zoom": 1.453125,
+      "box": {
+        "x": 0,
+        "y": 93,
+        "width": 768,
+        "height": 465,
+        "top": 93,
+        "right": 768,
+        "bottom": 558,
+        "left": 0
+      },
+      "fits": true,
+      "points": [
+        {
+          "cx": 0,
+          "cy": 0,
+          "px": 294,
+          "py": 166,
+          "hit": true,
+          "changes": [
+            0
+          ],
+          "match": true
+        },
+        {
+          "cx": 90,
+          "cy": 160,
+          "px": 384,
+          "py": 326,
+          "hit": true,
+          "changes": [
+            28890
+          ],
+          "match": true
+        },
+        {
+          "cx": 179,
+          "cy": 319,
+          "px": 473,
+          "py": 485,
+          "hit": true,
+          "changes": [
+            57599
+          ],
+          "match": true
+        }
+      ]
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "w": 180,
+      "h": 320,
+      "k": 2,
+      "x": 15,
+      "y": -49,
+      "zoom": 1.690625,
+      "box": {
+        "x": 0,
+        "y": 89,
+        "width": 390,
+        "height": 541,
+        "top": 89,
+        "right": 390,
+        "bottom": 630,
+        "left": 0
+      },
+      "fits": false,
+      "points": [
+        {
+          "cx": 0,
+          "cy": 0,
+          "px": 16,
+          "py": 41,
+          "hit": false
+        },
+        {
+          "cx": 90,
+          "cy": 160,
+          "px": 196,
+          "py": 361,
+          "hit": true,
+          "changes": [
+            29070
+          ],
+          "match": false
+        },
+        {
+          "cx": 179,
+          "cy": 319,
+          "px": 374,
+          "py": 679,
+          "hit": false
+        }
+      ]
+    },
+    {
+      "width": 320,
+      "height": 568,
+      "w": 180,
+      "h": 320,
+      "k": 1,
+      "x": 70,
+      "y": -27,
+      "zoom": 0.828125,
+      "box": {
+        "x": 0,
+        "y": 89,
+        "width": 320,
+        "height": 265,
+        "top": 89,
+        "right": 320,
+        "bottom": 354,
+        "left": 0
+      },
+      "fits": false,
+      "points": [
+        {
+          "cx": 0,
+          "cy": 0,
+          "px": 70,
+          "py": 62,
+          "hit": false
+        },
+        {
+          "cx": 90,
+          "cy": 160,
+          "px": 160,
+          "py": 222,
+          "hit": true,
+          "changes": [
+            29070
+          ],
+          "match": false
+        },
+        {
+          "cx": 179,
+          "cy": 319,
+          "px": 249,
+          "py": 381,
+          "hit": false
+        }
+      ]
+    },
+    {
+      "width": 280,
+      "height": 600,
+      "w": 180,
+      "h": 320,
+      "k": 1,
+      "x": 50,
+      "y": -11,
+      "zoom": 0.928125,
+      "box": {
+        "x": 0,
+        "y": 89,
+        "width": 280,
+        "height": 297,
+        "top": 89,
+        "right": 280,
+        "bottom": 386,
+        "left": 0
+      },
+      "fits": false,
+      "points": [
+        {
+          "cx": 0,
+          "cy": 0,
+          "px": 50,
+          "py": 78,
+          "hit": false
+        },
+        {
+          "cx": 90,
+          "cy": 160,
+          "px": 140,
+          "py": 238,
+          "hit": true,
+          "changes": [
+            29070
+          ],
+          "match": false
+        },
+        {
+          "cx": 179,
+          "cy": 319,
+          "px": 229,
+          "py": 397,
+          "hit": false
+        }
+      ]
+    },
+    {
+      "width": 568,
+      "height": 320,
+      "w": 180,
+      "h": 320,
+      "k": 0,
+      "x": 284,
+      "y": 9,
+      "zoom": 0.053125,
+      "box": {
+        "x": 0,
+        "y": 89,
+        "width": 568,
+        "height": 17,
+        "top": 89,
+        "right": 568,
+        "bottom": 106,
+        "left": 0
+      },
+      "fits": false,
+      "points": [
+        {
+          "cx": 0,
+          "cy": 0,
+          "px": 284,
+          "py": 98,
+          "hit": true
+        },
+        {
+          "cx": 90,
+          "cy": 160,
+          "px": 284,
+          "py": 98,
+          "hit": true
+        },
+        {
+          "cx": 179,
+          "cy": 319,
+          "px": 284,
+          "py": 98,
+          "hit": true
+        }
+      ]
+    }
+  ],
+  "rejection": {
+    "error": "Error: Active layer id d908b505-a21c-45c6-9d53-87e4d6cd9a06 is not present in the supplied layer stack.",
+    "same": true,
+    "count": 3,
+    "playing": false,
+    "undo": true,
+    "redo": true
+  }
+}

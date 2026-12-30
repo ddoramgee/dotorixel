@@ -1,0 +1,132 @@
+{
+  "mode": "legacy256",
+  "spec": [
+    256,
+    256,
+    false
+  ],
+  "cpu": "Apple M2",
+  "ram": 17179869184,
+  "os": "27.2.0",
+  "node": "v22.12.0",
+  "browser": "145.0.7632.6",
+  "samples": [
+    {
+      "at": 0,
+      "rssKiB": [
+        204752
+      ],
+      "pressure": "System-wide memory free percentage: 51%",
+      "wasm": 26738688,
+      "js": 72200000,
+      "saves": 0
+    }
+  ],
+  "checks": [
+    {
+      "n": 0,
+      "db": false,
+      "bytes": 25165824,
+      "undo": false,
+      "redo": false
+    },
+    {
+      "n": 1,
+      "db": false,
+      "bytes": 25165824,
+      "undo": true,
+      "redo": false
+    },
+    {
+      "n": 1,
+      "db": true,
+      "bytes": 25165824,
+      "undo": true,
+      "redo": false
+    },
+    {
+      "n": 1,
+      "db": false,
+      "bytes": 25165824,
+      "undo": false,
+      "redo": false
+    },
+    {
+      "n": 1,
+      "db": true,
+      "bytes": 25165824,
+      "undo": false,
+      "redo": false
+    },
+    {
+      "n": 1,
+      "db": false,
+      "bytes": 25165824,
+      "undo": false,
+      "redo": false
+    }
+  ],
+  "errors": [],
+  "dots": [
+    {
+      "i": 0,
+      "start": 453.5,
+      "end": 481.1999999284744,
+      "write": {
+        "id": "10000000-0000-4000-8000-000000000999",
+        "start": 468.1999999284744,
+        "event": "complete",
+        "end": 484.10000002384186
+      }
+    }
+  ],
+  "layout": {
+    "vp": {
+      "pixelSize": 1,
+      "zoom": 1,
+      "panX": 256,
+      "panY": 104.5,
+      "showGrid": false,
+      "showOnionSkin": false,
+      "showCenterGuides": false
+    },
+    "size": {
+      "width": 768,
+      "height": 465
+    },
+    "tabs": [
+      [
+        "doc-744855ad-6077-47e7-bf62-01c65f53a31f",
+        16,
+        16
+      ],
+      [
+        "doc-7128ef1a-9398-424b-afd8-907c3f13be97",
+        16,
+        16
+      ],
+      [
+        "10000000-0000-4000-8000-000000000999",
+        256,
+        256
+      ]
+    ],
+    "canvas": [
+      [
+        "pixel-canvas svelte-1fru2td",
+        768,
+        465
+      ]
+    ]
+  },
+  "legacy": {
+    "state": "restored",
+    "recovery": [],
+    "writes": 0
+  },
+  "tabIds": [
+    "doc-744855ad-6077-47e7-bf62-01c65f53a31f",
+    "doc-7128ef1a-9398-424b-afd8-907c3f13be97",
+    "10000000-0000-4000-8000-000000000999"
+  ]
+}

@@ -1,0 +1,8 @@
+{ cost: 1000, delta: -1, expected: 1 }
+{ cost: 1000, delta: 0, expected: 2 }
+{ cost: 1000, delta: 1, expected: 2 }
+{
+  sameValueBefore: [ 0, 1, 614, 1114, 500 ],
+  sameValueAfter: [ 0, 1, 614, 1114, 500 ]
+}
+{ narrow: [ 2, 0, 664, 1164, 500 ], wide: [ 2, 0, 1464, 1964, 500 ] }

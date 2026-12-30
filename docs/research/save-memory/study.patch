@@ -1,0 +1,48 @@
+--- a/src/lib/session/auto-save.ts
++++ b/src/lib/session/auto-save.ts
+@@ -39,0 +40,3 @@
++		window.queue = this;
++		window.storageStudy = persistence;
++		window.pending = () => [...this.#dirtyDocIds];
+@@ -138 +141 @@
+-		if (reason === 'exit') this.#submitPendingEditsOnExit();
++		if (!window.serial && reason === 'exit') this.#submitPendingEditsOnExit();
+--- a/src/lib/session/session-persistence.ts
++++ b/src/lib/session/session-persistence.ts
+@@ -182,0 +183,2 @@
++	#committed?: WorkspaceRecord;
++
+@@ -184 +186,13 @@
+-		await this.#write(source, (documentId) => dirtyDocIds.has(documentId));
++		if (!window.serial) return this.#write(source, id => dirtyDocIds.has(id));
++		const oldOrder = this.#committed?.tabOrder ?? [];
++		const additions = source.tabs.filter(t => !oldOrder.includes(t.id));
++		if (additions.length > 1 || additions.some(t => !dirtyDocIds.has(t.id))) {
++			throw Error('Defer dependent workspace changes');
++		}
++		const ids = oldOrder.filter(id => dirtyDocIds.has(id) && source.tabs.some(t => t.id === id));
++		if (additions.length) ids.push(additions[0].id);
++		if (!ids.length) return this.#write(source, () => false);
++		for (const [index,id] of ids.entries()) {
++			await this.#write(source, key => key === id, undefined, index < ids.length - 1);
++			if (window.pauseAfter === id) await new Promise(resolve => window.resumeStudy = resolve);
++		}
+@@ -198 +212 @@
+-		discardId?: string
++		discardId?: string, intermediate = false
+@@ -215,0 +230 @@
++				window.captureStart(id);
+@@ -216,0 +232 @@
++				window.captured();
+@@ -232,0 +249 @@
++				window.serialized();
+@@ -272 +289,3 @@
+-		await this.#storage.writeSession(workspace, documents, new Date(), cleanupCandidates);
++		const published = intermediate ? this.#committed! : workspace;
++		await this.#storage.writeSession(published, documents, new Date(), cleanupCandidates);
++		if (window.serial) this.#committed = published;
+@@ -274 +293 @@
+-			this.#lastKnownOpenTabIds = new Set(tabOrder);
++			this.#lastKnownOpenTabIds = new Set(published.tabOrder);
+@@ -314,0 +334 @@
++		if (window.serial) this.#committed = ws;

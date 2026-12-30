@@ -1,0 +1,13 @@
+--- a/crates/core/src/layer.rs
++++ b/crates/core/src/layer.rs
+@@ -314 +314 @@
+-    source_rgba: Vec<u8>,
++    source_rgba: std::sync::Arc<Vec<u8>>,
+@@ -355 +355 @@
+-            source_rgba,
++            source_rgba: source_rgba.into(),
+--- a/crates/core/src/history.rs
++++ b/crates/core/src/history.rs
+@@ -291 +291 @@
+-                    LayerKind::Reference(r) => count(r.source_rgba(), 0),
++                    LayerKind::Reference(r) => count(r.source_rgba(), size_of::<Vec<u8>>() + 2 * size_of::<usize>()),
