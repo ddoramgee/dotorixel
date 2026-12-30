@@ -24,6 +24,7 @@ import type { FrameScheduler } from './playback-controller.svelte';
 
 export interface WorkspaceDeps {
 	readonly notifier: DirtyNotifier;
+	readonly onStrokeEnded?: (documentId: string) => void;
 	readonly keyboard: { readonly getShiftHeld: () => boolean };
 	readonly gridColor?: string;
 	readonly restored?: WorkspaceSnapshot;
@@ -96,6 +97,7 @@ export class Workspace {
 	activeIndex = $state(0);
 
 	#notifier: DirtyNotifier;
+	readonly #onStrokeEnded: WorkspaceDeps['onStrokeEnded'];
 	#keyboard: { readonly getShiftHeld: () => boolean };
 	#gridColor?: string;
 	#frameScheduler?: FrameScheduler;
@@ -106,6 +108,7 @@ export class Workspace {
 
 	constructor(deps: WorkspaceDeps) {
 		this.#notifier = deps.notifier;
+		this.#onStrokeEnded = deps.onStrokeEnded;
 		this.#keyboard = deps.keyboard;
 		this.#gridColor = deps.gridColor;
 		this.#frameScheduler = deps.frameScheduler;
@@ -236,7 +239,10 @@ export class Workspace {
 	}
 
 	#finishTabInteraction(tab: TabState): void {
-		if (tab.isDrawing) tab.drawEnd();
+		if (tab.isDrawing) {
+			tab.drawEnd();
+			this.#onStrokeEnded?.(tab.documentId);
+		}
 		tab.stopPlayback();
 	}
 

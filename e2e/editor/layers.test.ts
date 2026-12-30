@@ -111,6 +111,7 @@ test.describe('Layer panel — Reference Layer import', () => {
 		const drawn = await canvas.readPixelAtCenter();
 		await expect.poll(storedPixels).toHaveLength(1);
 		await history.undo();
+		await expect.poll(storedPixels).toHaveLength(0);
 		await page.evaluate(() => {
 			const commit = IDBTransaction.prototype.commit;
 			IDBTransaction.prototype.commit = function () {

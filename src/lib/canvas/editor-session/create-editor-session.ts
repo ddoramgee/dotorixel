@@ -50,6 +50,7 @@ export function createEditorSession(options: CreateEditorSessionOptions): {
 
 	const workspace = new Workspace({
 		notifier: options.notifier,
+		onStrokeEnded: (documentId) => input.releaseStroke(documentId),
 		// The held-modifier state every constrainable tool reads is the OR of
 		// keyboard Shift and the touch Constrain latch — either source alone
 		// constrains, so a hybrid device can use whichever is convenient.
@@ -60,5 +61,6 @@ export function createEditorSession(options: CreateEditorSessionOptions): {
 	});
 	workspaceRef = workspace;
 
-	return { workspace, input: new InputPipeline(workspace, keyboard, constrainLatch) };
+	const input = new InputPipeline(workspace, keyboard, constrainLatch);
+	return { workspace, input };
 }

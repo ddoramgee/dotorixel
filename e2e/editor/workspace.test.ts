@@ -246,3 +246,23 @@ test.describe('Workspace (Tabs)', () => {
 		await expect(page.getByRole('tab')).toHaveCount(2);
 	});
 });
+
+for (const action of ['switch', 'close']) {
+	test(`Alt release before tab ${action} restores the pencil before pointer up`, async ({ editorPage }) => {
+		const { page, canvas } = editorPage;
+		await page.getByRole('button', { name: 'New tab' }).click();
+		const first = page.getByRole('tab').first();
+		await canvas.canvasLocator.hover();
+		await page.keyboard.down('Alt');
+		await page.mouse.down();
+		await page.keyboard.up('Alt');
+		await expect(page.locator('.status-tool')).toHaveText('Eyedropper');
+		if (action === 'switch') await first.press('Enter');
+		else await page.getByRole('button', { name: 'Close Untitled 2' }).press('Enter');
+		await expect(first).toHaveAttribute('aria-selected', 'true');
+		await expect(page.locator('.status-tool')).toHaveText('Pencil');
+		await page.mouse.up();
+		await canvas.clickCanvas();
+		await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled();
+	});
+}

@@ -42,15 +42,13 @@ export class InputPipeline {
 	handleDrawEnd = (): void => {
 		const tab = this.#workspace.activeTab;
 		if (tab.documentId === this.#strokeOwner && tab.isDrawing) tab.drawEnd();
-		this.#strokeOwner = undefined;
-		this.#restoreTemporaryTool();
+		this.releaseStroke(tab.documentId);
 	};
 
 	handleDrawCancel = (): void => {
 		const tab = this.#workspace.activeTab;
 		if (tab.documentId === this.#strokeOwner && tab.isDrawing) tab.drawCancel();
-		this.#strokeOwner = undefined;
-		this.#restoreTemporaryTool();
+		this.releaseStroke(tab.documentId);
 	};
 
 	/**
@@ -59,7 +57,9 @@ export class InputPipeline {
 	 * doesn't change tools under the pointer. Stroke end/cancel is the point
 	 * where that deferred restore lands.
 	 */
-	#restoreTemporaryTool(): void {
+	releaseStroke(documentId: string): void {
+		if (this.#strokeOwner !== documentId) return;
+		this.#strokeOwner = undefined;
 		const restored = this.#keyboard.consumePendingToolRestore();
 		if (restored !== null) {
 			this.#workspace.setActiveTool(restored);

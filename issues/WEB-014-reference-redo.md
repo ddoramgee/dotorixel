@@ -7,7 +7,7 @@ track: web
 
 ## Problem
 
-Web 1.3 follow-up to SHARED-003 and WEB-013. Investigation f668850 showed that undoing a failed import replaces the existing redo branch with the rejected PNG.
+Web 1.3 follow-up to [SHARED-003](SHARED-003-document-validation.md). Undoing a failed reference import replaces the existing redo branch with the rejected PNG.
 
 ## Acceptance
 
@@ -24,7 +24,7 @@ Exercise the editor file input, undo and redo, and IndexedDB persistence across 
 
 ### Verification
 
-On 891ed0e the redo produced two layers instead of one. The regression now passes. In Chromium 145, 18 isolated runs based on f668850 compared actual history steps and separate reloads against corrected expectations. New and replacement imports preserved C and D after aborts. Successful imports replaced that branch with one reversible step.
+On 891ed0e the redo produced two layers instead of one. The regression now passes. In Chromium 145, 18 isolated runs from a local investigation (`f668850`, unpublished) compared actual history steps and separate reloads against corrected expectations. New and replacement imports preserved C and D after aborts. Successful imports replaced that branch with one reversible step.
 
 Another 16 runs covered the 100-entry limit, delayed success and abort notifications, live and completed strokes, switching tabs, exit writes, pending changes and scheduled retries after two aborts. The storage fault was an explicit IndexedDB abort. No memory policy, shared contract or Apple behavior changed.
 
