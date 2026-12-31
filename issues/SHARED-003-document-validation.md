@@ -11,12 +11,14 @@ Web reserves SHARED-003 as the sole allocator for this Web-led contract affectin
 
 ## Review requested
 
-See the [validation design draft](../docs/notes/document-validation-draft.en.md). Review the proposed file identity and layout, forward compatibility, Cel mapping, image profile, count and memory budgets, naming counter exhaustion and error guidance. These are proposals, including the numbers. W005 remains experimental.
+The [local comparisons](../docs/notes/document-validation-draft.en.md#why-try-b2-first) motivate testing B2 first under the [proposed ADR amendment](../docs/decisions/single-document-exchange.en.md#status). Retain B1 as a control and alternative. Review the [header and JSON checksum](../docs/notes/document-validation-draft.en.md#candidate-framing-and-integrity), [canonical mapping](../docs/notes/document-validation-draft.en.md#b2-cel-mapping), PNG handling, naming counter exhaustion and error categories. Resolve [65,535 ms Frames and Reference-only Documents](../docs/notes/document-validation-draft.en.md#unresolved-compatibility) without silent repair.
+
+Evaluate [encoded file, inflated buffer, logical grid and peak memory limits](../docs/notes/document-validation-draft.en.md#proposed-limits-for-review) separately. The 32 and 64 MiB comparisons and 320 MiB estimate remain provisional.
 
 Larger canvases are a follow-up development goal. Review [dimension representation and reader support](../docs/notes/document-validation-draft.en.md#canvas-dimensions-and-reader-support) separately from format versioning. Keep 256 px per axis as the current product ceiling. Use [WEB-013](../docs/research/web-013.md) to check that older readers distinguish unsupported sizes from corruption and preserve originals, other tabs and pending saves. The [expansion checks](../docs/notes/document-validation-draft.en.md#before-expanding-canvas-support) leave the next size and timing open.
 
-Use [WEB-002](WEB-002-artwork-preservation.md) for 씨앗 and 깜박임, and check that Earth fits while invalid opacity, missing Frame references or truncated streams fail without touching the current workspace or auto-save. Apple A09/A10 will need agreed validation rules and versioned examples. No Apple implementation or verification is claimed.
+Use the [acceptance cases](../docs/notes/document-validation-draft.en.md#acceptance-cases-for-later-implementation) with [WEB-002](WEB-002-artwork-preservation.md) and check the Earth reference against proposed limits. Verify independent edits after sharing and reject corrupted mappings without touching the source, workspace or pending auto-save. Share agreed rules and versioned examples with Apple before A09/A10. Bidirectional exchange remains Web 1.6 after 1.5 and A10.
 
 ## Status
 
-Design review pending. No product schema, implementation, tests or versioned fixtures have been delivered. Resume on a new Web branch from current main after policy review and authorization for implementation. Keep 1.3 open until validation and failure isolation have been implemented and verified.
+Design review pending. No product schema, implementation, tests or versioned fixtures have been delivered. Review the [conditions for adoption](../docs/notes/document-validation-draft.en.md#before-adopting-b2) when authorized. Implementation requires separate approval. Keep 1.3 open until validation and failure isolation have been implemented and verified.

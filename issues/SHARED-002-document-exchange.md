@@ -34,3 +34,7 @@ Retrospective summary of the Web 1.2 plan and decision evidence.
 | [Single-Document exchange ADR](../docs/decisions/single-document-exchange.en.md) | Accepted JSON metadata, one gzip stream for all Cel RGBA bytes and a separate optional PNG inside one file. Rust owns Document validation and faithful reconstruction. Shells own file access, UI, sessions and auto-save. |
 
 This closes the Web 1.2 decision only. WEB-005 exercised restore, edit and resave in the Web prototype. Bidirectional Web and Apple file exchange for both examples remains unverified and is deferred to Web 1.6 after Web 1.5 and Apple A10. No schema version, extension, compression implementation owner or local storage change was selected.
+
+## Notes
+
+2026-12-31 · The [proposed ADR amendment](../docs/decisions/single-document-exchange.en.md#status) keeps the three parts and ownership intact. [SHARED-003](SHARED-003-document-validation.md) will evaluate B2 first, mapping each Cel by ID to `null` or an index into the distinct buffers in one gzip stream. B1 remains the dense control and alternative. The [adoption checks](../docs/notes/document-validation-draft.en.md#before-adopting-b2) remain open.
