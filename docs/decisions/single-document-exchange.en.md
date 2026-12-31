@@ -6,6 +6,10 @@ Accepted (2026-12-27) · Web 1.2 · [SHARED-002](../../issues/SHARED-002-documen
 
 This decision establishes the file composition and division of responsibility. A versioned byte-level specification and production readers and writers are still pending.
 
+**Proposed amendment (2026-12-31) · Web 1.3 · [SHARED-003](../../issues/SHARED-003-document-validation.md).** Validate [B2 first](../notes/document-validation-draft.en.md#why-try-b2-first) within the accepted three parts. Map each Cel by Layer and Frame ID in JSON to `null` for all-zero bytes or to a buffer index. The single gzip stream stores each distinct nonzero RGBA8 buffer once. This reduces inflation for repeated Cels but makes the mapping critical to pixel integrity. Keep B1, which streams every Cel in order, as the control and alternative if the extra checks and search cost outweigh the gains.
+
+Adoption depends on [integrity, canonical mapping, independent edits and resource checks](../notes/document-validation-draft.en.md#before-adopting-b2). The decision and evidence below remain the Web 1.2 record. Neither packing has an approved product version.
+
 ## Context
 
 A user needs to resume editing one still or animation on another device, including hidden pixels, empty Cels and a tracing underlay. [WEB-002](../../issues/WEB-002-artwork-preservation.md) defines what must survive. [WEB-005](../../issues/WEB-005-json-roundtrip.md) measured file size, opening and saving. The two shells have different file APIs and local storage, but both edit the same [Document model](../../CONTEXT.md).

@@ -8,7 +8,7 @@ None.
 
 ## Paused or blocked
 
-1.3 — [SHARED-003](../issues/SHARED-003-document-validation.md). Once policy review is authorized, use WEB-006, WEB-007 and [WEB-013](../docs/research/web-013.md) to establish size and resource criteria during that review. [Larger canvases](todo.md#canvas-memory-and-size-limits) are a follow-up goal. Keep the current 256 px per-axis ceiling separate from the file format. Implementation requires separate approval and has not started.
+1.3 — [SHARED-003](../issues/SHARED-003-document-validation.md). The [B2 proposal](../docs/notes/document-validation-draft.en.md#why-try-b2-first) on `ddoramgee/web/b2-exchange-design` awaits policy review. Retain B1 as the control and alternative. Use WEB-006, WEB-007 and [WEB-013](../docs/research/web-013.md) to establish resource criteria. [Larger canvases](todo.md#canvas-memory-and-size-limits) remain a follow-up goal. Keep the current 256 px per-axis ceiling separate from the file format. Implementation requires separate approval and has not started.
 
 ## Last Completed
 
@@ -24,4 +24,4 @@ The [WEB-009 through WEB-011 studies](../docs/research/web-009-011.md) informed 
 
 ## Next Up
 
-- Use a new Web branch from current main after policy review is authorized. Review SHARED-003 compatibility, limits and failure behavior before authorizing implementation. Keep 1.3 open.
+- Once authorized, use a new Web branch from current main to review [SHARED-003 adoption conditions](../docs/notes/document-validation-draft.en.md#before-adopting-b2), including integrity, independent edits, compatibility, separate limits and failure isolation. Keep 1.3 open.
