@@ -366,8 +366,14 @@ export function writeLayout(
 
 // A tab may remain suspended for hours. Timeouts would let another writer
 // collect its base. Browser-owned locks disappear on document destruction.
+const untrackedWriter = 'untracked/';
+
+export function writerId() {
+	return typeof globalThis.navigator?.locks?.request === 'function' ? uuid() : untrackedWriter + uuid();
+}
+
 export async function holdWriter(writer: string) {
-	if (!globalThis.navigator?.locks?.request) return () => {};
+	if (writer.startsWith(untrackedWriter)) return () => {};
 	const acquired = Promise.withResolvers<void>(),
 		release = Promise.withResolvers<void>();
 	void navigator.locks
@@ -379,12 +385,16 @@ export async function holdWriter(writer: string) {
 	await acquired.promise;
 	return release.resolve;
 }
-export async function expiredPins(db: IDBPDatabase) {
+export async function expiredPins(db: IDBPDatabase, currentWriter: string) {
 	const keys = (await db.getAllKeys('pins')) as [string, string][];
 	if (!keys.length || !globalThis.navigator?.locks?.query) return [];
-	const locks = await navigator.locks.query();
-	const held = new Set(locks.held?.map((l) => l.name));
-	return keys.filter(([, writer]) => !held.has('dotorixel-studio/' + writer));
+	const locks = await navigator.locks.query().catch(() => undefined);
+	if (!locks?.held) return [];
+	const held = new Set(locks.held.map((l) => l.name));
+	if (!held.has('dotorixel-studio/' + currentWriter)) return [];
+	return keys.filter(([, writer]) =>
+		!writer.startsWith(untrackedWriter) && !held.has('dotorixel-studio/' + writer)
+	);
 }
 
 // Fold only committed receipts. A crash before or during collection leaves
@@ -429,6 +439,7 @@ export async function compact(
 				}
 				if (
 					v.closedBlank.has(row.token) &&
+					v.heads.get(row.life)?.token === row.token &&
 					!v.strip.some((o) => o.life === row.life) &&
 					!(await tx.objectStore('keep').getKey(row.life))
 				) {
@@ -466,9 +477,10 @@ export async function compact(
 				if (v.closedBlank.has(head.token))
 					enqueue(tx.objectStore('actions').add({ closedBlank: head.token }));
 		}
-		const open = new Set(v.strip.map((o) => o.life));
+		// A peer can still rely on its cached gallery IDs after a shared close.
+		const inUse = new Set([...v.strip, ...pins].map((entry) => entry.life));
 		for (const key of await tx.objectStore('workspace').getAllKeys()) {
-			if (Array.isArray(key) && !open.has(String(key.length === 1 ? key[0] : key[1])))
+			if (Array.isArray(key) && !inUse.has(String(key.length === 1 ? key[0] : key[1])))
 				enqueue(tx.objectStore('workspace').delete(key));
 		}
 		for (const life of v.retired) {

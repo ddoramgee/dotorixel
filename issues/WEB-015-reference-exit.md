@@ -13,6 +13,13 @@ Web 1.3 follow-up to [WEB-014](WEB-014-reference-redo.md). A replacement can com
 
 The owner withdrew the V7 compatibility requirement. Start the web editor like a new installation with its own IndexedDB database. Leave prior databases untouched. Keep the current canvas limits, Apple storage and portable file decisions unchanged.
 
+## Acceptance
+
+- Reopen a committed import or replacement with its exact PNG, placement and subsequent edits, including an unfinished stroke or Redo submitted before the page closes. Preserve the live drawing and history on failure.
+- Keep unrelated tabs, selection and saved names intact across overlapping writes. A competing edit must remain available for review, including the first stroke on a blank closed elsewhere.
+- Require the observed version before deletion or collection. Retain a recovery source until a specific destination version has been read back, hydrated and confirmed. Allow another copy after an interrupted destination changes or disappears.
+- Fail normal restore on damaged data. Let the user explicitly open readable drawings and preserve damaged work for retry. Leave V7 data and the 256 px ceiling unchanged.
+
 ## Results
 
 - [Session storage](../src/lib/session/session-storage.ts) submits changed Cels, references, version receipts and tab changes together. A pending replacement follows its committed receipt even if the editor never receives completion.
@@ -21,7 +28,7 @@ The owner withdrew the V7 compatibility requirement. Start the web editor like a
 - [Persistent Chromium profile check](../e2e/editor/storage-restart.test.ts) compares stored data across a full browser restart after an identical retry.
 - [Storage contract and verification](../docs/notes/web-storage.en.md) record the replacement coverage, first failures, final checks and remaining resource questions.
 
-Implementation and verification are local to `ddoramgee/web/storage-next`. Integration and release remain separate.
+See the [PR review checks](../docs/notes/web-storage.en.md#pr-412-review) on `ddoramgee/web/storage-next`. Integration and release remain separate.
 
 ### Release review
 

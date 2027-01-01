@@ -1,6 +1,7 @@
 import { checksum } from '$lib/checksum';
 
 const sourceChecksums = new WeakMap<Blob, number>();
+const sourceDimensions = new WeakMap<Blob, Promise<number[]>>();
 
 export function sourceChecksum(blob: Blob) {
 	return sourceChecksums.get(blob);
@@ -50,12 +51,25 @@ function dimensions(v: DataView) {
 	throw Error('Unsupported reference image header');
 }
 
-export async function openReferenceBitmap(blob: Blob) {
+async function inspectSource(blob: Blob) {
 	if (blob.size > 10 * 1024 * 1024) throw Error('Reference file exceeds 10 MiB');
 	const bytes = await blob.arrayBuffer();
 	const [width, height] = dimensions(new DataView(bytes));
 	checkImageBounds(width, height);
 	sourceChecksums.set(blob, checksum(new Uint8Array(bytes)));
+	return [width, height];
+}
+
+export async function openReferenceBitmap(blob: Blob) {
+	let bounds = sourceDimensions.get(blob);
+	if (!bounds) {
+		bounds = inspectSource(blob).catch((error) => {
+			sourceDimensions.delete(blob);
+			throw error;
+		});
+		sourceDimensions.set(blob, bounds);
+	}
+	const [width, height] = await bounds;
 	const bitmap = await createImageBitmap(blob);
 	// EXIF orientation can swap the axes. Persist and compare the oriented size.
 	if (

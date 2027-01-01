@@ -41,9 +41,10 @@ export async function readCel(
 	size: number
 ) {
 	const { frameId, key, parts = [] } = link;
-	if (!key || !Array.isArray(parts) || parts.length > Math.ceil(size / PART_BYTES) - 1)
+	if (!Array.isArray(parts) || parts.length > Math.ceil(size / PART_BYTES) - 1)
 		throw Error('Invalid Cel parts');
 	const keys = [key, ...parts];
+	if (keys.some((part) => typeof part !== 'string' || !part.length)) throw Error('Invalid Cel parts');
 	const rows = await Promise.all(keys.map((k) => tx.objectStore('cels').get([life, k])));
 	const pixels = new Uint8Array(size);
 	let start = 0;

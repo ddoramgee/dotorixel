@@ -12,6 +12,7 @@ import {
 	enqueue,
 	expiredPins,
 	holdWriter,
+	writerId,
 	openDatabase,
 	pin,
 	stores,
@@ -33,6 +34,7 @@ import {
 	isBlank,
 	readDrawing,
 	sameDrawing,
+	matchesImportDraft,
 	type Baseline,
 	type PendingReference
 } from './drawing-records';
@@ -66,7 +68,7 @@ interface Submission extends Version {
 export class SessionStorage {
 	onChange?: () => void;
 	onInvalid?: (reason: 'upgrade' | 'terminated') => void;
-	#writer = uuid();
+	#writer = writerId();
 	#bindings = new Map<string, Binding>();
 	#open: Opening[] = [];
 	#active?: string;
@@ -78,7 +80,6 @@ export class SessionStorage {
 	#pendingRows = new Map<number, Submission[]>();
 	#closing = new Set<string>();
 	#listed = new Map<string, Version>();
-	#deleted = new Set<string>();
 	#select = false;
 	#closed = false;
 	#collector?: Tx;
@@ -107,7 +108,7 @@ export class SessionStorage {
 		try {
 			storage.#release = await holdWriter(storage.#writer);
 			storage.assertOpen();
-			storage.#expired = await expiredPins(db);
+			storage.#expired = await expiredPins(db, storage.#writer);
 			storage.assertOpen();
 			return storage;
 		} catch (e) {
@@ -243,6 +244,7 @@ export class SessionStorage {
 				if (candidate && !candidate.choice && baseline) this.#beforeImport.set(candidate, baseline);
 				// A zoom or tab switch during publication leaves the imported drawing intact.
 				const original = candidate && this.#beforeImport.get(candidate);
+				const submitted = latest?.snapshot ?? baseline;
 				if (
 					candidate?.choice &&
 					candidate.eligible() &&
@@ -250,7 +252,10 @@ export class SessionStorage {
 					(baseline?.manifest.conditional
 						? baseline.manifest.conditional.key === candidate.choice.key &&
 							sameDrawing(baseline.content, d)
-						: original && sameDrawing(original.content, d))
+						: original &&
+							submitted?.manifest.key === candidate.choice.key &&
+							sameDrawing(original.content, d) &&
+							matchesImportDraft(submitted.content, d))
 				)
 					continue;
 				if (
@@ -470,20 +475,20 @@ export class SessionStorage {
 		if (this.#closing.has(id) || w?.tabOrder.includes(id)) throw Error('Invalid discard target');
 		const binding = this.#bindings.get(id);
 		const listed = this.#listed.get(id);
-		if (!binding && (w || (!listed && this.#deleted.has(id)))) throw Error('Absent drawing');
+		if (!binding && (w || !listed)) throw Error('Absent drawing');
 		if (binding && this.#pending(binding.life, 0).length) throw Error('Save still pending');
 		const seq = ++this.#sequence;
 		const tx = this.#db.transaction(stores, 'readwrite');
 		this.#closing.add(id);
 		try {
 			const v = await catalog(tx);
-			const target = w ? binding : (listed ?? binding ?? v.byId.get(id));
+			const target = w ? binding : (listed ?? binding);
 			if (!target || binding !== this.#bindings.get(id)) throw Error('Absent drawing');
 			const life = target.life;
 			const head = v.heads.get(life);
 			const kept = await tx.objectStore('keep').get(life);
 			if (w && kept) throw Error('Drawing was kept before discard');
-			const expected = target === binding ? binding.last : (listed?.token ?? head?.token);
+			const expected = target === binding ? binding.last : listed?.token;
 			const localOnly =
 				target === binding &&
 				!expected &&
@@ -511,7 +516,6 @@ export class SessionStorage {
 			}
 			if (this.#bindings.get(id) === binding) this.#bindings.delete(id);
 			this.#listed.delete(id);
-			this.#deleted.add(id);
 			this.#selections.delete(life);
 		} catch (e) {
 			abort(tx);
@@ -648,22 +652,17 @@ export class SessionStorage {
 		try {
 			const v = await catalog(tx);
 			const done = await tx.objectStore('decisions').get(item.token);
-			let version: Version, snapshot: Baseline, open: Opening;
-			if (done?.destination) {
-				const dest = v.heads.get(done.destination);
-				if (!dest) throw Error('Changed');
+			const [current] = await this.#items(tx, v, item.token);
+			if (!current || current.damaged || item.peer !== current.peer || item.reason !== current.reason)
+				throw Error('Changed');
+			let version: Version, open: Opening;
+			// Only the original, unmodified copy can finish an interrupted decision.
+			// Older receipts without a token also need a fresh checked destination.
+			const dest = done?.destination && v.heads.get(done.destination);
+			if (dest && dest.token === done.destinationToken) {
 				version = dest;
-				snapshot = await readDrawing(tx, dest);
 				open = v.strip.find((o) => o.life === dest.life) ?? { life: dest.life, opening: uuid() };
 			} else {
-				const current = (await this.#items(tx, v, item.token)).find((x) => x.token === item.token);
-				if (
-					!current ||
-					current.damaged ||
-					item.peer !== current.peer ||
-					item.reason !== current.reason
-				)
-					throw Error('Changed');
 				const life = uuid(),
 					id = 'doc-' + uuid(),
 					now = new Date();
@@ -676,13 +675,18 @@ export class SessionStorage {
 					updatedAt: now,
 					saved: true
 				};
-				snapshot = capture(tx, doc, life, now);
+				const snapshot = capture(tx, doc, life, now);
 				version = { life, id, token: snapshot.manifest.token };
 				open = { life, opening: uuid() };
 				enqueue(tx.objectStore('versions').add(version));
 				enqueue(tx.objectStore('keep').add({ life, name, createdAt: now }));
 				enqueue(
-					tx.objectStore('decisions').put({ token: item.token, destination: life, verified: false })
+					tx.objectStore('decisions').put({
+						token: item.token,
+						destination: life,
+						destinationToken: version.token,
+						verified: false
+					})
 				);
 			}
 			this.#pinnedLives.add(version.life);
@@ -690,19 +694,19 @@ export class SessionStorage {
 			enqueue(tx.objectStore('actions').add({ open, select: open.opening }));
 			tx.commit();
 			await tx.done;
-			const copy = await readDrawing(this.#db.transaction(stores, 'readonly'), version);
-			await verify?.(copy.content);
+			const snapshot = await readDrawing(this.#db.transaction(stores, 'readonly'), version);
+			await verify?.(snapshot.content);
 			const confirm = this.#db.transaction(stores, 'readwrite');
 			const decision = await confirm.objectStore('decisions').get(item.token);
 			if (
 				decision?.destination !== version.life ||
+				decision.destinationToken !== version.token ||
 				(await catalog(confirm)).heads.get(version.life)?.token !== version.token
 			)
 				throw Error('Changed');
 			await confirm.objectStore('decisions').put({ ...decision, verified: true });
 			await confirm.done;
 			this.#verified.add(version.token);
-			snapshot = copy;
 			if (!this.#open.some((o) => o.life === open.life)) this.#open.push(open);
 			this.#active = open.opening;
 			this.#adopt(version, snapshot);

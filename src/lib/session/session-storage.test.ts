@@ -600,6 +600,40 @@ describe('SessionStorage', () => {
 			}
 		);
 
+		it.each(['null part', 'empty part', 'invalid key'])(
+			'isolates a damaged Cel with %s and reopens its sibling',
+			async (fault) => {
+				const damaged = makeDrawing({ id: 'bad', width: 128, height: 128 });
+				expectPixelLayer(damaged.layers[0]).cels[0].pixels = new Uint8Array(128 * 128 * 4);
+				const healthy = makeDrawing({ id: 'good' });
+				await storage.writeSession(workspaceWithTabs(['bad', 'good']), [damaged, healthy], NOW);
+				const disk = await openDB('dotorixel-studio');
+				try {
+					const row = (await disk.getAll('documents')).find((v) => v.id === 'bad');
+					const cel = row.layers[0].cels[0];
+					expect(cel.parts).toHaveLength(1);
+					if (fault === 'invalid key') cel.key = {};
+					else cel.parts[0] = fault === 'null part' ? null : '';
+					await disk.put('documents', row);
+					storage.close();
+					storage = await SessionStorage.open();
+					await expect(storage.restore()).rejects.toThrow();
+					const restored = await storage.restore(true);
+					expect([...restored.docs.keys()]).toEqual(['good']);
+					expect(restored.docs.get('good')!.layers).toEqual(healthy.layers);
+					await expect(storage.getDocument('bad')).rejects.toThrow('Invalid Cel parts');
+					expect((await storage.inventory()).unavailable).toEqual([{ token: row.token, name: row.name }]);
+					await storage.writeSession(workspaceWithTabs(['good']), [], NOW);
+					expect(await disk.get('documents', row.token)).toEqual(row);
+					storage.close();
+					storage = await SessionStorage.open();
+					expect((await storage.restore(true)).docs.get('good')!.layers).toEqual(healthy.layers);
+				} finally {
+					disk.close();
+				}
+			}
+		);
+
 		it('round-trips a 256px Cel in bounded records and detects a missing middle part', async () => {
 			const doc = makeDrawing({ width: 256, height: 256 });
 			const pixels = Uint8Array.from(
@@ -622,6 +656,79 @@ describe('SessionStorage', () => {
 				expect(await disk.count('cels')).toBe(5);
 			} finally {
 				disk.close();
+			}
+		});
+
+		it('keeps an untracked writer base when a later window can query locks', async () => {
+			vi.stubGlobal('navigator', {});
+			const original = await SessionStorage.open();
+			const doc = makeDrawing();
+			const ws = workspaceWithTabs([doc.id]);
+			const disk = await openDB('dotorixel-studio');
+			try {
+				await original.writeSession(ws, [doc], NOW);
+				const [first] = await disk.getAll('versions');
+				let held: string;
+				vi.stubGlobal('navigator', { locks: {
+					request(name: string, run: () => Promise<void>) {
+						held = name;
+						return run();
+					},
+					async query() { return { held: [{ name: held }] }; }
+				} });
+				storage.close();
+				storage = await SessionStorage.open();
+				const live = (await storage.restore()).docs.get(doc.id)!;
+				activeCelPixels(live, 0)[0] = 11;
+				await storage.writeSession(ws, [live], NOW);
+				expect(await disk.get('documents', first.token)).toBeDefined();
+				original.close();
+				await storage.writeSession(ws, [], NOW);
+				expect(await disk.get('documents', first.token)).toBeUndefined();
+			} finally {
+				original.close();
+				disk.close();
+			}
+		});
+
+		it('keeps gallery bytes while a peer still uses a closed opening', async () => {
+			const doc = makeDrawing();
+			const ws = workspaceWithTabs([doc.id]);
+			ws.references = { [doc.id]: [{
+				id: 'photo', filename: 'photo.png', blob: new Blob(['photo']),
+				thumbnail: new Blob(['thumb']), byteSize: 5, mimeType: 'image/png',
+				naturalWidth: 1, naturalHeight: 1, addedAt: NOW
+			}] };
+			await storage.writeSession(ws, [doc], NOW);
+			const peer = await SessionStorage.open();
+			try {
+				const { workspace, docs } = await peer.restore();
+				await storage.writeSession(workspaceWithTabs([]), [], NOW);
+				storage.close();
+				const live = docs.get(doc.id)!;
+				activeCelPixels(live, 0)[0] = 77;
+				await peer.writeSession(workspace!, [live], NOW);
+				const disk = await openDB('dotorixel-studio');
+				try {
+					const [version] = await disk.getAll('versions');
+					const gallery = await disk.get('workspace', ['gallery', version.life]);
+					expect(gallery?.ids).toEqual(['photo']);
+					const image = await disk.get('workspace', ['image', version.life, 'photo']);
+					expect(await image.value.blob.text()).toBe('photo');
+				} finally {
+					disk.close();
+				}
+				await peer.writeSession(workspaceWithTabs([]), [], NOW);
+				await peer.writeSession(workspace!, [live], NOW);
+				peer.close();
+				storage = await SessionStorage.open();
+				const restored = await storage.restore();
+				expect(activeCelPixels(restored.docs.get(doc.id)!, 0)[0]).toBe(77);
+				const gallery = restored.workspace!.references![doc.id];
+				expect(gallery?.map((img) => img.id)).toEqual(['photo']);
+				expect(await gallery[0].blob.text()).toBe('photo');
+			} finally {
+				peer.close();
 			}
 		});
 
@@ -776,6 +883,78 @@ describe('SessionStorage', () => {
 				disk.close();
 			}
 		});
+
+		it.each(['edit', 'delete'])(
+			'retries an interrupted copy after a destination %s without consuming the source',
+			async (change) => {
+				const doc = makeDrawing();
+				const ws = workspaceWithTabs([doc.id]);
+				await storage.writeSession(ws, [doc], NOW);
+				const peer = await SessionStorage.open();
+				const disk = await openDB('dotorixel-studio');
+				try {
+					const stale = (await peer.restore()).docs.get(doc.id)!;
+					activeCelPixels(doc, 0)[0] = 11;
+					await storage.writeSession(ws, [doc], NOW);
+					activeCelPixels(stale, 0)[0] = 22;
+					await peer.writeSession(ws, [stale], NOW);
+					const [item] = await peer.review();
+					let firstId = '';
+					await expect(peer.recover(item, 'First', async (copy) => {
+						if (copy.id === doc.id) return;
+						firstId = copy.id;
+						expect(activeCelPixels(copy, 0)[0]).toBe(22);
+						peer.close();
+						throw Error('Interrupted before confirmation');
+					})).rejects.toThrow('Interrupted before confirmation');
+					const original = await disk.get('decisions', item.token);
+					expect(original.verified).toBe(false);
+					const destination = (await disk.getAll('versions')).find((v) => v.id === firstId);
+					expect(destination.life).toBe(original.destination);
+					storage.close();
+					storage = await SessionStorage.open();
+					const { workspace, docs } = await storage.restore();
+					const first = docs.get(firstId)!;
+					expect(activeCelPixels(first, 0)[0]).toBe(22);
+					if (change === 'edit') {
+						activeCelPixels(first, 0)[0] = 33;
+						await storage.writeSession(workspace!, [first], NOW);
+					} else {
+						await storage.writeSession(ws, [], NOW);
+						await storage.deleteDocument(firstId);
+					}
+					await storage.writeSession((await storage.getWorkspace())!, [], NOW);
+					const [remaining] = await storage.review();
+					expect(remaining.token).toBe(item.token);
+					const copy = await storage.recover(remaining, 'Fresh', async (version) => {
+						if (version.id !== doc.id) {
+							expect(await disk.get('documents', item.token)).toBeDefined();
+							expect((await disk.get('decisions', item.token)).verified).toBe(false);
+						}
+					});
+					expect(copy.id).not.toBe(firstId);
+					expect(activeCelPixels(copy, 0)[0]).toBe(22);
+					const confirmed = await disk.get('decisions', item.token);
+					expect(confirmed.verified).toBe(true);
+					expect(confirmed.destinationToken).not.toBe(destination.token);
+					expect(original.destinationToken).toBe(destination.token);
+					expect((await disk.get('documents', confirmed.destinationToken)).id).toBe(copy.id);
+					storage.close();
+					storage = await SessionStorage.open();
+					await storage.restore();
+					await storage.writeSession((await storage.getWorkspace())!, [], NOW);
+					expect(await storage.review()).toEqual([]);
+					expect(activeCelPixels((await storage.getDocument(copy.id))!, 0)[0]).toBe(22);
+					const prior = await storage.getDocument(firstId);
+					if (change === 'edit') expect(activeCelPixels(prior!, 0)[0]).toBe(33);
+					else expect(prior).toBeUndefined();
+					expect(activeCelPixels((await storage.getDocument(doc.id))!, 0)[0]).toBe(11);
+				} finally {
+					peer.close();
+					disk.close();
+				}
+			}
+		);
 
 		it('refuses an unknown required storage feature without changing the workspace', async () => {
 			await seedDrawing(storage, makeDrawing());
@@ -1359,6 +1538,44 @@ describe('SessionStorage', () => {
 			}
 		);
 
+		it('keeps the first stroke after collecting a closed blank and releasing both writers', async () => {
+			const blank = makeDrawing({ id: 'blank', untitledNumber: 1, width: 16, height: 16 });
+			const doc = {
+				...blank,
+				automaticLayerNames: { [blank.activeLayerId]: { kind: 'pixel', number: 1 } as const }
+			};
+			expectPixelLayer(doc.layers[0]).cels[0].pixels = new Uint8Array(16 * 16 * 4);
+			const kept = makeDrawing({ id: 'kept' });
+			const both = workspaceWithTabs(['blank', 'kept']);
+			const one = workspaceWithTabs(['kept']);
+			await storage.writeSession(both, [doc, kept], NOW);
+			const peer = await SessionStorage.open();
+			const disk = await openDB('dotorixel-studio');
+			try {
+				const live = (await peer.restore()).docs.get(doc.id)!;
+				const initial = (await disk.getAll('versions')).find((v) => v.id === doc.id);
+				await storage.writeSession(one, [], NOW);
+				expect(await disk.getAll('actions')).toContainEqual({ closedBlank: initial.token });
+				storage.close();
+				expect((await disk.getAll('pins')).filter((p) => p.life === initial.life)).toHaveLength(1);
+				activeCelPixels(live, 0).set([42, 0, 0, 255]);
+				await peer.writeSession(both, [live], NOW);
+				expect(await disk.get('documents', initial.token)).toBeUndefined();
+				peer.close();
+				storage = await SessionStorage.open();
+				await storage.restore();
+				await storage.writeSession(one, [], NOW);
+				expect(await disk.count('pins')).toBe(1);
+				const [item] = await storage.review();
+				expect(item?.reason).toBe('Unlisted drawing');
+				expect(activeCelPixels(item.other, 0)).toEqual(activeCelPixels(live, 0));
+				expect((await storage.getWorkspace())!.tabOrder).toEqual(['kept']);
+			} finally {
+				peer.close();
+				disk.close();
+			}
+		});
+
 		it('collects the closed blank and its bytes only after the last reader releases it', async () => {
 			const initial = makeDrawing({ id: 'blank', untitledNumber: 1, width: 16, height: 16 });
 			expectPixelLayer(initial.layers[0]).cels[0].pixels = new Uint8Array(16 * 16 * 4);
@@ -1539,6 +1756,7 @@ describe('SessionStorage', () => {
 			const reader = await SessionStorage.open();
 			try {
 				await expect(reader.deleteDocument(doc.id, workspaceWithTabs([]))).rejects.toThrow();
+				await expect(reader.deleteDocument(doc.id)).rejects.toThrow('Absent drawing');
 				expect(await storage.getAllSavedDocuments()).toMatchObject([{ id: 'foreign' }]);
 			} finally {
 				reader.close();

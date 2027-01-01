@@ -86,6 +86,7 @@
 			}
 			ctx.drawImage(pixels(d), 0, 0);
 		})().catch(() => {
+			if (stopped) return;
 			message = m.recovery_unreadable();
 			stale = true;
 		});
@@ -140,7 +141,7 @@
 		{/key}
 		{#if !pin.damaged}
 			<button aria-pressed={show} onclick={() => show = !show}>
-				{show ? m.recovery_pixels() : m.recovery_reference()}
+				{m.recovery_reference()}
 			</button>
 			<label>{m.recovery_name()} <input bind:value={name} disabled={busy} /></label>
 			<p>{m.recovery_description()}</p>

@@ -336,3 +336,40 @@ it('submits the live stroke without either PNG after the replacement commits', a
 		session.dispose();
 	}
 });
+
+it.each(['move', 'undo', 'redo'])('a placement %s supersedes a pending replacement', async (change) => {
+	const { workspace, session } = await openSession({});
+	const storage = await SessionStorage.open();
+	const tab = workspace.activeTab;
+	await session.importReferenceLayer(tab, image('red.png'));
+	const id = tab.layerProjection.referenceLayer!.id;
+	const moved = { x: 2, y: 3, scale: 1, rotation: 0 as const };
+	if (change !== 'move') tab.setReferencePlacement(id, moved);
+	if (change === 'redo') tab.undo();
+	await session.flush();
+	const gate = delayNextWrite();
+	try {
+		const importing = session.importReferenceLayer(tab, image('blue.png'));
+		await gate.stored;
+		if (change === 'move') tab.setReferencePlacement(id, moved);
+		else if (change === 'undo') tab.undo();
+		else tab.redo();
+		const expected = tab.toSnapshot().layers[0];
+		expect(expected.kind).toBe('reference');
+		const exit = session.flush('exit');
+		const immediate = await storage.getDocument(tab.documentId);
+		gate.release();
+		await expect(importing).rejects.toThrow('Reference target changed');
+		await exit;
+		await session.flush();
+		for (const doc of [immediate, await storage.getDocument(tab.documentId)]) {
+			expect(doc!.layers[0]).toMatchObject({
+				id, name: 'red.png', placement: expected.kind === 'reference' && expected.placement
+			});
+		}
+	} finally {
+		gate.release();
+		storage.close();
+		await disposeAndWaitForStorageClose(session);
+	}
+});

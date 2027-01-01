@@ -96,6 +96,24 @@ export function sameDrawing(a: DocumentContentRecord, b: DocumentContentRecord) 
 		);
 	});
 }
+// A draft replaces the reference, its automatic name and possibly the layer
+// counter. Compare the rest of the submitted drawing with the live exit.
+export function matchesImportDraft(draft: DocumentContentRecord, live: DocumentContentRecord) {
+	const previous = live.layers.find((layer) => layer.kind === 'reference');
+	const next = draft.layers.find((layer) => layer.kind === 'reference');
+	if (!next) return false;
+	const names = { ...live.automaticLayerNames };
+	if (previous) delete names[previous.id];
+	const automatic = draft.automaticLayerNames?.[next.id];
+	if (automatic) names[next.id] = automatic;
+	return sameDrawing(draft, {
+		...live,
+		layers: [next, ...live.layers.filter((layer) => layer.kind === 'pixel')],
+		automaticLayerNames: draft.automaticLayerNames || Object.keys(names).length ? names : undefined,
+		nextLayerNumber: previous ? live.nextLayerNumber : draft.nextLayerNumber
+	});
+}
+
 export { isInitialDrawing as isBlank } from '$lib/canvas/blank-detection';
 
 export function capture(

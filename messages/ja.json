@@ -139,7 +139,7 @@
 	"recovery_missing": "参照レイヤーがありません",
 	"recovery_deleted": "元の絵は削除されました",
 	"recovery_different": "別のバージョン",
-	"recovery_unlisted": "閉じた絵",
+	"recovery_unlisted": "一覧にない絵",
 	"recovery_suffix": "{name} (復元済み)",
 	"recovery_unreadable": "絵を読み込めません。もう一度開いてください。",
 	"recovery_changed": "絵が変更されました。もう一度確認してください。",

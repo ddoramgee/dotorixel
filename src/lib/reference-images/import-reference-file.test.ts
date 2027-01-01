@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import { openReferenceBitmap, sourceChecksum } from './image-bounds';
 import { pngHeader } from './image-header-fixture';
 import { importReferenceFile } from './import-reference-file';
 
@@ -71,6 +72,18 @@ function makeFile(name: string, type = 'image/png', size = 1): File {
 describe('importReferenceFile', () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
+	});
+
+	it('shares the header and checksum across decodes of the same immutable file', async () => {
+		installFakeImageDecoding(Array.from({ length: 3 }, () => ({ width: 120, height: 80 })));
+		const file = makeFile('source.png');
+		const bytes = vi.spyOn(file, 'arrayBuffer');
+		const pair = await Promise.all([openReferenceBitmap(file), openReferenceBitmap(file)]);
+		const next = await openReferenceBitmap(file);
+		for (const bitmap of [...pair, next]) bitmap.close();
+		expect(sourceChecksum(file)).toBeTypeOf('number');
+		expect(bytes).toHaveBeenCalledOnce();
+		expect(createImageBitmap).toHaveBeenCalledTimes(3);
 	});
 
 	it('decodes a valid file into a ReferenceImage carrying the source blob and decoded dimensions', async () => {

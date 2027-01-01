@@ -1,3 +1,4 @@
+import { readDatabase } from './read-database';
 import { expect, holdCompletion, readArtGeometry, test, waitForSessionRestored } from './fixtures';
 import type { Page } from '@playwright/test';
 
@@ -20,10 +21,11 @@ async function targetPixel(page: Page) {
 	return { x: artLeft + offset, y: artTop + offset };
 }
 
-async function expectStroke(page: Page) {
+async function expectStroke(page: Page, offset = 0) {
 	await expect
 		.poll(async () => {
 			const pixel = await targetPixel(page);
+			if (offset) pixel.x += (await page.evaluate(readArtGeometry)).pixelSize * offset;
 			return page.evaluate(({ x, y }) => {
 				const canvas = document.querySelector<HTMLCanvasElement>('canvas.pixel-canvas')!;
 				return Array.from(canvas.getContext('2d')!.getImageData(x, y, 1, 1).data);
@@ -143,6 +145,7 @@ test('a view change cannot fork a drawing, a competing stroke can be saved as an
 	await expect(page.getByRole('tab')).toHaveCount(2);
 	await expect(page.getByRole('tab', { selected: true })).toContainText('Independent');
 	await expect(page.getByRole('button', { name: /My Works · Recovery/ })).toHaveCount(0);
+	await expectStroke(page, 3);
 	await page.getByRole('tab').first().click();
 	await expectStroke(page);
 });
@@ -178,4 +181,40 @@ test('a late stroke on a deleted work is recoverable without reviving its saved 
 	await waitForSessionRestored(other);
 	await expect(other.getByRole('tab')).toHaveCount(2);
 	await expect(other.getByRole('tab', { name: /Retired/ })).toHaveCount(0);
+});
+
+test('the action log alone selects the restored tab over a stale layout index', async ({ editorPage }) => {
+	const { page, canvas } = editorPage;
+	await canvas.clickCanvas();
+	await page.getByRole('button', { name: 'New tab' }).click();
+	await canvas.clickCanvas();
+	await flush(page);
+	const before = (await page.evaluate(readDatabase))!;
+	expect(before.workspace.activeTabIndex).toBe(1);
+	await page.goto('/robots.txt');
+	await page.evaluate(async (life) => {
+		const open = indexedDB.open('dotorixel-studio');
+		await new Promise<void>((resolve, reject) => {
+			open.onerror = () => reject(open.error);
+			open.onsuccess = () => {
+				const tx = open.result.transaction('actions', 'readwrite');
+				const store = tx.objectStore('actions');
+				const actions = store.getAll();
+				actions.onsuccess = () => {
+					const first = actions.result.findLast((a) => a.open?.life === life);
+					store.add({ select: first.open.opening });
+				};
+				tx.oncomplete = () => resolve();
+				tx.onabort = () => reject(tx.error);
+				open.result.close();
+			};
+		});
+	}, before.workspace.lives[0]);
+	const selected = (await page.evaluate(readDatabase))!;
+	await page.goto('/editor');
+	await waitForSessionRestored(page);
+	await expect(page.getByRole('tab', { selected: true })).toContainText('Untitled 1');
+	expect(selected.workspace.activeTabIndex).toBe(0);
+	expect(selected.docs).toEqual(before.docs);
+	expect(selected.workspace.tabOrder).toEqual(before.workspace.tabOrder);
 });

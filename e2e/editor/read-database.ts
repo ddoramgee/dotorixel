@@ -13,6 +13,7 @@ type Row = DocumentRecord & {
 	key?: string;
 	sourceLife?: string;
 	conditional?: Choice;
+	imported?: boolean;
 };
 type Layout = WorkspaceRecord & { writer: string; token: string; lives: string[] };
 type Original = { key: string; life: string; layerId: string; size: number; sourceBlob: Blob };
@@ -72,9 +73,11 @@ export async function readDatabase() {
 	const clipboard = layouts.result.find((item) => item.id === 'clipboard');
 	if (clipboard) workspace.sharedState.selectionClipboard = clipboard.value;
 	const openings = new Map<string, string>();
+	let selected: string | undefined;
 	for (const action of actions.result) {
 		if (action.open) openings.set(action.open.opening, action.open.life);
 		if (action.close) openings.delete(action.close);
+		if (action.select) selected = action.select;
 	}
 	const heads = new Map<string, Row>();
 	const rows: Row[] = versions.result
@@ -82,6 +85,8 @@ export async function readDatabase() {
 		.map((v) => {
 			const doc = documents.result.find((d) => d.token === v.token);
 			if (!doc || doc.life !== v.life || doc.id !== v.id) throw Error('Wrong version');
+			if (v.conditionalKey !== undefined && v.conditionalKey !== doc.conditional?.key)
+				throw Error('Wrong import key');
 			for (const layer of doc.layers)
 				if (layer.kind === 'pixel')
 					for (const cel of layer.cels) {
@@ -96,6 +101,11 @@ export async function readDatabase() {
 							offset += cell.pixels.length;
 						}
 						if (offset !== pixels.length) throw Error('Short Cel');
+						if (cel.checksum !== undefined) {
+							let hash = 2166136261;
+							for (const byte of pixels) hash = Math.imul(hash ^ byte, 16777619);
+							if ((hash >>> 0) !== cel.checksum) throw Error('Damaged Cel');
+						}
 						cel.pixels = pixels;
 						delete cel.parts;
 						delete cel.checksum;
@@ -111,8 +121,16 @@ export async function readDatabase() {
 	}
 	for (const life of retired.result) heads.delete(String(life));
 	// A failed close can leave two opening IDs for one life. Restore uses the last.
-	const lives = [...openings.values()].filter((life) => heads.has(life));
-	const order = lives.filter((life, index) => lives.lastIndexOf(life) === index);
+	const all = [...openings];
+	const live = all.filter(([, life]) => heads.has(life));
+	const strip = live.filter(([, life], i) => !live.slice(i + 1).some(([, other]) => other === life));
+	const order = strip.map(([, life]) => life);
+	const selectedIndex = strip.findIndex(([id]) => id === selected);
+	const position = all.findIndex(([id]) => id === selected);
+	const preceding = all.slice(0, Math.max(position, 0)).filter(([, life]) => heads.has(life));
+	workspace.activeTabIndex = selectedIndex >= 0
+		? selectedIndex
+		: Math.max(0, Math.min(preceding.length, strip.length - 1));
 	const openLives = workspace.lives.filter((life) => heads.has(life));
 	if (JSON.stringify(order) !== JSON.stringify(openLives)) throw Error('Tab order mismatch');
 	for (const [index, life] of workspace.lives.entries()) {
@@ -128,14 +146,26 @@ export async function readDatabase() {
 				doc.createdAt = keep.createdAt;
 				doc.name = keep.name ?? doc.name;
 			}
-			const choice =
-				conditional &&
-				imports.result.some(
-					(candidate) => candidate.key === conditional.key && candidate.life === life
-				)
-					? conditional
-					: undefined;
 			const previous = doc.layers.find((layer) => layer.kind === 'reference');
+			const importKey = conditional?.key ?? (doc.imported ? key : undefined);
+			if (
+				conditional &&
+				(conditional.sourceLife !== life ||
+					!conditional.key ||
+					conditional.layer.kind !== 'reference' ||
+					typeof conditional.automatic !== 'boolean')
+			)
+				throw Error('Invalid import choice');
+			const receipt = imports.result.find((entry) => entry.life === life && entry.key === importKey);
+			if (importKey) {
+				const proof = layouts.result.find((entry) => entry.id === 'import/' + life + '/' + importKey);
+				const original = originals.result.find((entry) => entry.life === life && entry.key === importKey);
+				const layerId = conditional?.layer.id ?? previous?.id;
+				if (!receipt && (proof || original || !conditional)) throw Error('Lost import receipt');
+				if (receipt && (!original || receipt.layerId !== layerId || (proof && proof.layerId !== layerId)))
+					throw Error('Mismatched import evidence');
+			}
+			const choice = receipt ? conditional : undefined;
 			if (choice) {
 				if (!previous) doc.nextLayerNumber++;
 				const names = { ...doc.automaticLayerNames };
@@ -147,7 +177,7 @@ export async function readDatabase() {
 			}
 			const ref = choice?.layer ?? previous;
 			const source: Original | undefined = originals.result.find(
-				(item) => item.key === (choice?.key ?? key)
+				(item) => item.life === life && item.key === (choice?.key ?? key)
 			);
 			if (
 				ref &&

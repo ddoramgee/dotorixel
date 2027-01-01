@@ -14,6 +14,7 @@
 	}
 
 	let { documents, onSelect, onDelete }: Props = $props();
+	let deleteRequest = 0;
 	let deleteFailed = $state(false);
 	let deleteTarget: { id: string; name: string } | null = $state(null);
 	let deleteDialogEl = $state<HTMLDivElement>();
@@ -48,6 +49,7 @@
 		event.stopPropagation();
 		const card = (event.currentTarget as HTMLElement).closest('.card');
 		returnFocusEl = card?.querySelector<HTMLElement>('.card-open') ?? null;
+		deleteRequest++;
 		deleteFailed = false;
 		deleteTarget = { id: doc.id, name: doc.name };
 		await tick();
@@ -56,12 +58,14 @@
 
 	async function confirmDelete() {
 		if (!deleteTarget) return;
+		const request = deleteRequest;
 		const id = deleteTarget.id;
 		deleteTarget = null;
 		returnFocusEl = null;
 		try {
 			await onDelete(id);
 		} catch (err) {
+			if (request !== deleteRequest) return;
 			deleteFailed = true;
 			console.error('Failed to delete document:', err);
 		}

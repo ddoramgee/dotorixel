@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { tick } from 'svelte';
 import { render, fireEvent, cleanup } from '@testing-library/svelte';
 import SavedWorkCardGrid from './SavedWorkCardGrid.svelte';
 import type { SavedDocumentSummary } from '$lib/session/session-storage-types';
@@ -82,4 +83,21 @@ describe('SavedWorkCardGrid', () => {
 		expect(container.querySelector('.empty-state')).not.toBeNull();
 		expect(container.querySelector('.card-grid')).toBeNull();
 	});
+});
+
+it('ignores a late failure after another deletion succeeded', async () => {
+	const first = Promise.withResolvers<void>();
+	const onDelete = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce(undefined);
+	const { container } = renderGrid({
+		documents: [createDoc({ id: 'a' }), createDoc({ id: 'b' })], onDelete
+	});
+	for (const button of container.querySelectorAll('.card-delete')) {
+		await fireEvent.click(button);
+		await fireEvent.click(document.querySelector('.btn-delete')!);
+	}
+	expect(onDelete.mock.calls).toEqual([['a'], ['b']]);
+	first.reject(new Error('prior delete'));
+	await first.promise.catch(() => {});
+	await tick();
+	expect(container.querySelector('[role="alert"]')).toBeNull();
 });

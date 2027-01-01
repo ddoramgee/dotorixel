@@ -741,6 +741,21 @@ export class TabState {
 
 	referenceRevision = 0;
 
+	#applyHistory(direction: 'undo' | 'redo') {
+		// A hidden reference has no rendered underlay. Read its placement from the document.
+		const target = () => this.document.layers_metadata().find((layer) => layer.kind === 'reference');
+		const before = target();
+		this.#documentChangeJournal[direction]();
+		const after = target();
+		if (
+			before?.id !== after?.id ||
+			before?.placement?.x !== after?.placement?.x ||
+			before?.placement?.y !== after?.placement?.y ||
+			before?.placement?.scale !== after?.placement?.scale ||
+			before?.placement?.rotation !== after?.placement?.rotation
+		) this.referenceRevision++;
+	}
+
 	undo = (): void => {
 		this.#playback.stop();
 		if (this.isDrawing) return;
@@ -748,18 +763,14 @@ export class TabState {
 			this.#stopPlaybackAndRecordPreviewIfChanged(this.#floatingSelection.cancel());
 			return;
 		}
-		const before = this.layerProjection.referenceLayer?.id;
-		this.#documentChangeJournal.undo();
-		if (this.layerProjection.referenceLayer?.id !== before) this.referenceRevision++;
+		this.#applyHistory('undo');
 	};
 
 	redo = (): void => {
 		this.#playback.stop();
 		if (this.isDrawing) return;
 		if (this.#floatingSelection.isActive) return;
-		const before = this.layerProjection.referenceLayer?.id;
-		this.#documentChangeJournal.redo();
-		if (this.layerProjection.referenceLayer?.id !== before) this.referenceRevision++;
+		this.#applyHistory('redo');
 	};
 
 	clear = (): void => {
@@ -998,7 +1009,8 @@ export class TabState {
 	 * tab dirty. Throws when `id` does not exist or is not a Reference Layer.
 	 */
 	setReferencePlacement = (id: string, placement: ReferencePlacement): void => {
-		this.#mutate({ type: 'set-reference-placement', id, placement });
+		if (this.#mutate({ type: 'set-reference-placement', id, placement }).changed)
+			this.referenceRevision++;
 	};
 
 	fitReferenceLayerToCanvas = (id: string): void => {
