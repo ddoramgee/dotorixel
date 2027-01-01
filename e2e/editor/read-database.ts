@@ -61,9 +61,16 @@ export async function readDatabase() {
 		if (!view) continue;
 		const id = workspace.tabOrder[index];
 		workspace.viewports[id] = view.viewport;
-		if (view.references) workspace.references![id] = view.references;
+		const images = layouts.result.filter((item) => item.id[0] === 'image' && item.id[1] === life);
+		if (images.length)
+			workspace.references![id] = images
+				.sort((a, b) => a.order - b.order)
+				.map((item) => item.value);
+		else if (view.references) workspace.references![id] = view.references;
 		if (view.displayStates) workspace.displayStates![id] = view.displayStates;
 	}
+	const clipboard = layouts.result.find((item) => item.id === 'clipboard');
+	if (clipboard) workspace.sharedState.selectionClipboard = clipboard.value;
 	const openings = new Map<string, string>();
 	for (const action of actions.result) {
 		if (action.open) openings.set(action.open.opening, action.open.life);
@@ -78,15 +85,20 @@ export async function readDatabase() {
 			for (const layer of doc.layers)
 				if (layer.kind === 'pixel')
 					for (const cel of layer.cels) {
-						const cell = cells.result.find((item) => item.life === v.life && item.key === cel.key);
-						if (
-							!cell ||
-							cell.layerId !== layer.id ||
-							cell.frameId !== cel.frameId ||
-							cell.pixels.length !== doc.width * doc.height * 4
-						)
-							throw Error('Wrong Cel');
-						cel.pixels = cell.pixels;
+						const parts = [cel.key, ...(cel.parts ?? [])];
+						const pixels = new Uint8Array(doc.width * doc.height * 4);
+						let offset = 0;
+						for (const key of parts) {
+							const cell = cells.result.find((item) => item.life === v.life && item.key === key);
+							if (!cell || cell.layerId !== layer.id || cell.frameId !== cel.frameId)
+								throw Error('Wrong Cel');
+							pixels.set(cell.pixels, offset);
+							offset += cell.pixels.length;
+						}
+						if (offset !== pixels.length) throw Error('Short Cel');
+						cel.pixels = pixels;
+						delete cel.parts;
+						delete cel.checksum;
 						delete cel.key;
 					}
 			const selection = layouts.result.find((item) => item.id[0] === v.life)?.selection;
@@ -118,7 +130,9 @@ export async function readDatabase() {
 			}
 			const choice =
 				conditional &&
-				imports.result.some((candidate) => candidate.key === conditional.key && candidate.life === life)
+				imports.result.some(
+					(candidate) => candidate.key === conditional.key && candidate.life === life
+				)
 					? conditional
 					: undefined;
 			const previous = doc.layers.find((layer) => layer.kind === 'reference');

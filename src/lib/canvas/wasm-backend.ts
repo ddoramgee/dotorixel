@@ -35,7 +35,7 @@ import type {
 	CelLayer,
 	ReferenceLayerRecord
 } from '$lib/session/session-storage-types';
-import { celPixelsForFrame } from '$lib/session/session-storage-types';
+import { celPixelsForFrame, isFrameDuration } from '$lib/session/session-storage-types';
 import { DEFAULT_CENTER_GUIDE_AXES } from './center-guides';
 import { effectivePixelSize, type ViewportData, type ViewportOps } from './viewport';
 import type { DrawingOps, DrawingToolType, MarqueeBounds } from './drawing-ops';
@@ -449,6 +449,8 @@ function hydrateRemainingFrames(
  * as thrown `Error`s.
  */
 export function documentFromLayerSource(source: DocumentLayerSource): Document {
+	if (source.frames?.some(f => !isFrameDuration(f.durationMs)))
+		throw Error('Unsupported frame duration');
 	const firstFrameId = source.frames?.[0]?.id;
 	const builder = firstFrameId === undefined
 		? new WasmDocumentBuilder(source.width, source.height)

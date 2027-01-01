@@ -110,7 +110,7 @@ Feature implementation status across Core (Rust), Web (SvelteKit + Canvas2D), an
 | Feature | Core | Web | Apple | Notes |
 |---------|------|-----|-------|-------|
 | Tab management (Workspace) | — | ✅ | ✅ | Add/switch/close tab strip on both shells; tool/colors shared across tabs, document/history/viewport per tab; close routes via the save dialog on both |
-| Session persistence | — | ✅ | ✅ | Web uses [independent versioned storage](notes/web-storage.en.md) with conflict copies, read-only export and retry on restore failure. Apple recovers readable pixels from partially corrupt sessions. |
+| Session persistence | — | ✅ | ✅ | Web uses a [new database](notes/web-storage.en.md). Older drawings stay separate. Recovery can open readable tabs and copy competing edits. Apple can recover readable pixels from damaged sessions. |
 | Save dialog on tab close | — | ✅ | ✅ | Both check every pixel cel, including hidden layers. Saved tabs close immediately. Apple keeps untouched titles automatic and treats typed names literally. |
 | Saved work browser (desktop) | — | ✅ | ✅ | Browse/open/delete; open tabs excluded; reopening resets the viewport (onion skin included). Cards use Pixel-only composite thumbnails of the active frame; multi-frame reopen on both shells |
 | Saved work browser (mobile) | — | ✅ | — | Bottom sheet; opens full Document snapshots while cards use composite thumbnails |

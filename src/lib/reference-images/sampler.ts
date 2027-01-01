@@ -1,3 +1,4 @@
+import { openReferenceBitmap } from './image-bounds';
 import type { Color } from '../canvas/color';
 
 /**
@@ -14,7 +15,7 @@ import type { Color } from '../canvas/color';
  * Throws if the Blob fails to decode (corrupt data or browser-side error).
  */
 export async function samplePixel(blob: Blob, x: number, y: number): Promise<Color> {
-	const bitmap = await createImageBitmap(blob);
+	const bitmap = await openReferenceBitmap(blob);
 	try {
 		const offscreen = new OffscreenCanvas(bitmap.width, bitmap.height);
 		const ctx = offscreen.getContext('2d');

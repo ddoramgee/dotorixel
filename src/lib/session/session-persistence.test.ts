@@ -683,6 +683,14 @@ describe('SessionPersistence', () => {
 		expect(restoredReference.naturalWidth).toBe(2);
 		expect(restoredReference.naturalHeight).toBe(1);
 		expect(restoredReference.placement).toEqual({ x: 3, y: 4, scale: 2 });
+		for (const decoded of [
+			{ width: 1, height: 2, data: sourceRgba },
+			{ width: 2, height: 1, data: sourceRgba.slice(0, 4) }
+		]) {
+			vi.mocked(decodeReferenceBlob).mockResolvedValueOnce(decoded);
+			await expect(persistence.restore()).rejects.toThrow('dimensions');
+		}
+		expect((await persistence.restore())?.tabs[0].activeLayerId).toBe(referenceId);
 	});
 
 	it('hydrates a Workspace with Reference Layers and can snapshot them back for persistence', async () => {
@@ -1297,6 +1305,27 @@ describe('SessionPersistence', () => {
 		await persistence.deleteDocument('doc-1');
 
 		expect(await storage.getDocument('doc-1')).toBeUndefined();
+	});
+
+	it('does not resubmit unchanged gallery images or clipboard bytes on a drawing save', async () => {
+		const source = makeSnapshot({ references: { 'doc-1': [makeRef('guide')] } });
+		const selectionClipboard = { pixels: new Uint8Array(256 * 256 * 4), width: 256, height: 256 };
+		const snapshot = { ...source, sharedState: { ...source.sharedState, selectionClipboard } };
+		await persistence.saveAll(snapshot);
+		const puts = vi.spyOn(IDBObjectStore.prototype, 'put');
+		try {
+			activeCelPixels(snapshot.tabs[0], 0)[3] = 255;
+			await persistence.saveAll(snapshot);
+			for (const [value] of puts.mock.calls) {
+				expect(value).not.toHaveProperty('sharedState.selectionClipboard');
+				expect(value).not.toHaveProperty('references');
+				expect(value.id).not.toBe('clipboard');
+				expect(value.id?.[0]).not.toBe('image');
+			}
+		} finally { puts.mockRestore(); }
+		const restored = await persistence.restore();
+		expect(restored?.references?.['doc-1'][0].blob.size).toBe(3);
+		expect(restored?.sharedState.selectionClipboard?.pixels.length).toBe(262144);
 	});
 
 	it('drops references for tabs no longer in the workspace on re-save', async () => {

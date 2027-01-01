@@ -13,11 +13,12 @@ import type { SavedDocumentSummary } from './session-storage-types';
 
 /** Handle for controlling session persistence (auto-save, flush, cleanup). */
 export interface SessionHandle {
-	review(): Promise<RecoveryItem[]>;
+	review(): ReturnType<SessionStorage['inventory']>;
 	defer(token: string): Promise<void>;
 	recover(item: RecoveryItem, name: string): Promise<TabSnapshot>;
 	isOwn(item: RecoveryItem): boolean;
 	hasOpen(): boolean;
+	generation(id: string): number;
 	selectTab(index: number): void;
 	/**
 	 * Mark a document as needing save. Under normal use the Workspace
@@ -60,9 +61,11 @@ export interface SessionHandle {
 }
 
 export interface OpenSessionOptions {
+	isolate?: boolean;
 	foregroundColor?: Color;
 	gridColor?: string;
 	debounceMs?: number;
+	onInvalid?: (result: 'saving' | 'reload' | 'unsaved') => void;
 	onUpgradeBlockedChange?: (blocked: boolean) => void;
 	onStorageChange?: () => void;
 	onSaveProblemChange?: (problem: SaveProblem | null) => void;
@@ -80,7 +83,8 @@ export async function openSession(
 	try {
 		storage.onChange = options.onStorageChange;
 		const persistence = new SessionPersistence(storage);
-		const restored = await persistence.restore();
+		const restored = await persistence.restore(options.isolate);
+		storage.assertOpen();
 
 		let workspaceRef: Workspace | null = null;
 		const autoSave = new AutoSave(
@@ -101,14 +105,32 @@ export async function openSession(
 			restored: restored ?? undefined
 		});
 		workspaceRef = workspace;
+		storage.onInvalid = reason => {
+			storage.onChange = undefined;
+			options.onInvalid?.('saving');
+			autoSave.dispose();
+			if (reason === 'terminated') {
+				options.onInvalid?.('unsaved');
+				return;
+			}
+			// Start this transaction inside versionchange, before the connection closes.
+			void autoSave.flush('exit').then(
+				() => options.onInvalid?.('reload'),
+				() => options.onInvalid?.('unsaved')
+			);
+		};
 
 		const session: SessionHandle = {
-			review: () => storage.review(),
+			review: () => storage.inventory(doc => recordToTabSnapshot(doc, DEFAULT_VIEWPORT)),
 			defer: (token) => storage.defer(token),
-			recover: async (item, name) =>
-				recordToTabSnapshot(await storage.recover(item, name), DEFAULT_VIEWPORT),
+			recover: async (item, name) => {
+				let tab: TabSnapshot | undefined;
+				await storage.recover(item, name, async doc => { tab = await recordToTabSnapshot(doc, DEFAULT_VIEWPORT); });
+				return tab!;
+			},
 			isOwn: (item) => storage.isOwn(item),
 			hasOpen: () => storage.hasOpen(),
+			generation: id => autoSave.generation(id),
 			selectTab: (index) => {
 				storage.select();
 				workspace.setActiveTab(index);
@@ -163,7 +185,7 @@ export async function openSession(
 	} catch (error) {
 		try {
 			const drawings = await recoverDrawings(storage);
-			if (drawings.length) throw new SessionRecoveryError(error, drawings);
+			if (drawings.length || (await storage.getWorkspace())?.tabOrder.length) throw new SessionRecoveryError(error, drawings);
 			throw error;
 		} finally {
 			storage.close();

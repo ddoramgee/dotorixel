@@ -4,7 +4,7 @@
 
 ## Rollout
 
-The web editor now uses IndexedDB `dotorixel-studio`, version 1. On first launch it starts exactly like a new installation, with an empty My Works library and a fresh workspace. It never opens, reads, migrates, upgrades or deletes the previous `dotorixel` database. Existing drawings in that database will be absent from this editor. Both databases may still count toward the same origin quota.
+The web editor now uses IndexedDB `dotorixel-studio`, version 2. On first launch without a preview database it starts exactly like a new installation, with an empty My Works library and a fresh workspace. It never opens, reads, migrates, upgrades or deletes the previous `dotorixel` database. Existing drawings in that database will be absent from this editor. Both databases may still count toward the same origin quota.
 
 The 256 px per-axis ceiling, Apple storage, history limits and [single-document exchange decision](../decisions/single-document-exchange.en.md) stay unchanged. A standalone drawing needs no project. Storage keys and revision tokens are private to this browser.
 
@@ -15,19 +15,19 @@ The 256 px per-axis ceiling, Apple storage, history limits and [single-document 
 | Store | Responsibility |
 | --- | --- |
 | versions, documents | Ordered small receipts identify the observed base and pending predecessors. Immutable manifests point to the frame and layer grid. |
-| cels | Immutable RGBA bytes keyed by lifetime and Cel key. Validate the layer, frame and byte count when loading. Reuse unchanged keys. |
+| cels | Immutable RGBA bytes keyed by lifetime and Cel key. Validate the slot, part lengths and checksum when loading new records. Reuse unchanged keys. |
 | originals, imports | Original Reference Layer blobs and separate commit receipts. Placement lives with the drawing. |
 | workspace, actions | Shared editor state, per-tab views and version-specific selections. Open and close actions refer to a particular opening so a stale strip cannot silently undo another close. |
 | keep, retired | Explicitly saved name and creation time, and deletion markers scoped to a lifetime. Recheck the observed version before destructive actions. |
 | decisions, pins | Deferred reviews, copy destinations and the versions that active editors may still use. |
 
-An exit cannot rely on another callback. While a reference import is pending, a new stroke can commit a manifest with both its current source and an eligible replacement descriptor. The import transaction creates its own receipt and original together. The [reader](../../src/lib/session/drawing-records.ts) uses the replacement only if that receipt exists. After an abort it uses the previous source. A committed receipt with missing required bytes fails restoration. Readable pixels remain available for export. A failed save stays pending until a successful retry of that work or an explicit discard.
+An exit cannot rely on another callback. While a reference import is pending, a new stroke can commit a manifest with both its current source and an eligible replacement descriptor. The import transaction creates its own receipt, original and independent workspace witness together. The [reader](../../src/lib/session/drawing-records.ts) uses the replacement only if that receipt exists. After an abort it uses the previous source. A missing receipt with a surviving witness or original also fails restoration, as does a committed receipt with missing required bytes. Readable pixels remain available for export. A failed save stays pending until a successful retry of that work or an explicit discard.
 
-The first successor of an observed head advances the drawing. A competing successor or late edit after deletion stays separate. Further edits on that branch advance the branch. The editor shows [Recovery](../../src/lib/ui-editor/ReviewWorks.svelte) at startup or after a local save and checks again when browsing My Works. Compare versions, export visible pixels, defer the decision or save and open a named copy. The copy transaction rechecks the two versions and records the destination atomically. A failed copy leaves the source available. There is no automatic pixel merge or live synchronization between windows.
+The first successor of an observed head advances the drawing. A competing successor or late edit after deletion stays separate. Further edits on that branch advance the branch. The editor shows [Recovery](../../src/lib/ui-editor/ReviewWorks.svelte) at startup or after a local save and checks again when browsing My Works. Compare versions, export visible pixels, defer the decision or save and open a named copy. The copy transaction rechecks the two versions and records the destination atomically. The editor reads back and hydrates the destination before confirming the decision in a second transaction. A failed copy leaves the source available. There is no automatic pixel merge or live synchronization between windows.
 
 ## Storage and resource bounds
 
-Restore reads small receipts plus the open drawings in one transaction. Browsing saved works composites the active frame of retained drawings without reading their originals. Recovery loads exceptional versions and their peers. The test inspector can read an entire synthetic database independently. Product code never bulk-loads all drawing bodies, Cels or originals.
+Restore reads small receipts plus the open drawings in one transaction. Browsing saved works composites the active frame of retained drawings without reading their originals. Recovery checks unverified heads individually, including closed saved drawings, then loads exceptional versions and their peers. The test inspector can read an entire synthetic database independently. Product code never bulk-loads all drawing bodies, Cels or originals.
 
 A second transaction folds tab actions and retains heads, unresolved branches and pinned bases. It removes superseded manifests and unreferenced bytes by lifetime. A failed collection can be retried after a later save. Web Locks protect suspended writers and allow a subsequent open to reclaim abandoned pins. Without Web Locks, an abnormal exit can leave pins behind. Long-lived editors can also retain bases until disposal. Repeated edits do not require an unbounded snapshot history.
 
@@ -58,7 +58,7 @@ The standard Svelte configuration excludes e2e. A supplemental strict TypeScript
 
 The first commit hook rejected an assignment to a readonly name map in the new collection test. The fixture now initializes the map when constructing the drawing.
 
-### Final checks on the work branch
+### Initial checks at `d09f93e`
 
 | Check | Result |
 | --- | --- |
@@ -71,3 +71,59 @@ The first commit hook rejected an assignment to a readonly name map in the new c
 | Markdown lint and Git whitespace checks | Passed |
 
 No skips or automatic test retries were added. The local, ignored `coverage/WEB-015/` directory contains run logs. Use `red.log` for the baseline, `all-browser1.log` for the first full run, `all-browser3.log` and `browser5.log` for final browser results, and `vitest5.log` for the final unit suite.
+
+## Release review
+
+Compared with `d09f93e` using disposable data. Failures below were observed in the named tests or probes unless identified as code inspection. The integration base for the whole branch is `origin/main` at `cda739e`.
+
+| Check | Before | Evidence after the change |
+| --- | --- | --- |
+| [Reference-only work](../../e2e/editor/storage-restart.test.ts) | Removing the last Pixel Layer left a valid drawing that stopped restoration at the first restart. | Native IndexedDB reads matched the PNG, active layer, tab order and painted sibling before and after opening the editor on two successive Chromium launches. Adding a Pixel Layer and painting persisted in both tabs. |
+| [Close and late edits](../../e2e/editor/close-tabs.test.ts) | A layer added to the target while completion was held disappeared on reopen. Two layers survived out of three. | Finish the target interaction and repeat the save if its edit generation advances. The reopened drawing has three layers. Existing delayed sibling, retry, discard and two-window cases remain covered. |
+| [Empty openings](../../src/lib/session/session-storage.test.ts) | Inspection found different close and collection predicates. The first duration, canvas dimensions and layer counter could be overlooked. | Both paths require an automatic, transparent, single-frame 16 × 16 opening with default timing, layer settings and counter. Timing-only, resized and counter changes survive collection. A true blank becomes collectible only after its last reader releases it. |
+| [Import evidence](../../src/lib/session/drawing-records.ts) | Removing the receipt alone or together with its original selected the fallback silently. Missing originals alone already failed. | All three faults reject full restore and retain readable pixels. Check the lifetime, layer, choice key and resolved structure. A surviving witness distinguishes a lost pair from a real abort. The existing abort and no-callback cases still pass. |
+| [Damage and retries](../../e2e/editor/session-recovery.test.ts) | A broken reference could keep all open drawings in read-only recovery indefinitely. Inspection found that an unreadable peer could also hide a valid version. | Keep read-only export and offer “Open readable drawings”. Editing the sibling, retrying and reopening preserved both the edit and the broken source bytes. A failed saved item remains listed in Recovery. A healthy competing version remains copyable beside a missing Cel. |
+| [Copy and cleanup](../../src/lib/session/session-storage.ts) | Inspection found collection at startup and a copy decision that preceded hydration. | No deletion at open. Denied source verification creates no decision. Interrupted destination verification preserves the source across collection and retry reuses one destination. Collection checks retained versions before deleting superseded data and rolls back on uncertainty. An active reader holds its base across peer edits. |
+| [Upgrade handoff](../../src/lib/session/version-store.ts) | Inspection found two different preview layouts at version 1 and no connection handoff. | Chromium showed a blocked upgrade, then rejected an incomplete preview with its version and sample intact. A real version change saved a debounced layer, released the connection and paused editing. A simulated close warned of unsaved work and retained PNG export. A newer layout or unknown required feature stops opening. |
+| [Document and image bounds](../../src/lib/reference-images/image-bounds.ts) | Invalid writes accepted 65,535 ms, an infinite dimension, duplicate IDs, an exhausted counter or short pixels. The binding silently shortened unsupported timing. | Require whole milliseconds from 1 through 60,000 before applying the setter. Reject malformed records and same-length Cel substitutions. Check image headers before decode and compare the oriented dimensions and exact RGBA length on restore, including equal-area transposition. |
+| [Exit contention](../../e2e/editor/stroke-autosave.test.ts) | The collector and a Recovery read queued behind it could delay the next edit until the page disappeared. | A save interrupts its collector. Acknowledgement follows commit and the Recovery refresh follows maintenance. The editor test compared all bytes after a second stroke or undo during held collection. Both passed three consecutive runs each and the full suite. |
+
+### Exit measurements
+
+A local Chromium probe submitted two rapid writes through `SessionStorage`, closed the page without awaiting the last write, closed the browser process and reopened the persistent synthetic profile. Random RGBA Cels began with bytes (0, 0). The first edit wrote (101, 0). The second wrote (101, 202) or undid the first. The probe read those bytes back through the storage reader. The separate editor restart tests use a native IndexedDB inspector. Each probe row is a single observation per build. These numbers cannot establish failure rates or a browser threshold.
+
+| Schedule | Initial bytes after restart | Revised bytes after restart |
+| --- | --- | --- |
+| 16², collection held for up to 250 ms | (101, 0) | (101, 202) |
+| 16², held, undo | (101, 0) | (0, 0) |
+| 16², unchanged gallery and clipboard | (0, 0) | (101, 202) |
+| 127², 64,516 bytes | (101, 202) | (101, 202) |
+| 129², 66,564 bytes | (0, 0) | (101, 202) |
+| 256², 262,144 bytes | (101, 0) | (101, 202) |
+| 256², held, unchanged media, undo | (101, 0) | (0, 0) |
+
+Initially each media case resubmitted 1,049,600 bytes of gallery Blobs and 262,144 clipboard bytes per edit. Revised submissions sent zero unchanged media bytes. Gallery order is stored separately to avoid reordering survivors on removal and addition. A changed 256² Cel still sends 262,144 pixel bytes in five 49,152-byte parts and one 16,384-byte part. The limit applies per value. Tests verify the backing buffer sizes, all assembled bytes and rejection of a missing middle part. Submitted payload counts exclude metadata and browser overhead. In held runs the log shows collection starting between submissions and its abort event after the second submission.
+
+### Rollout and limits
+
+- No preview release was evident in the fetched main history or remote branches containing `d09f93e`. Actual preview exposure is unknown. The complete eleven-store preview can advance to version 2. Earlier incompatible layouts require a compatible editor. Old preview tabs may need to close manually. V7 belongs to the separate, untouched database.
+- New writes record a layout, required features and writer identifier. Older unmarked records may lack checksums or a witness. Losing all independent evidence of a pending import can still resemble an abort. Checksums detect accidental substitutions and provide no authenticity guarantee.
+- The provisional reference budget is 10 MiB compressed, at most 8,192 pixels per axis and 16,777,216 pixels overall (64 MiB for one RGBA surface). This bounds individual surfaces. Decoder scratch space, animation, multiple images, first imports and changed clipboards can still cost more. The drawing limit stays at 256 px per axis.
+- Chromium coverage does not establish behavior in other engines, during process kills before commit, power loss, eviction, OS suspension or back-forward cache transitions. Unknown data may delay reclamation. Large-library cost, aggregate memory and unconfirmed writes remain rollout considerations.
+
+### Final release checks
+
+A bundled copy of the `d09f93e` storage code created a real version 1 database in a disposable Chromium context. The new reader upgraded it to version 2, saved and reopened it. All 262,144 Cel bytes, the gallery Blob and the four clipboard bytes matched. An initial probe could not import ignored files through the development server. Loading the local bundle in the synthetic page kept the server's access policy intact.
+
+| Sequential check | Result |
+| --- | --- |
+| `bun run check` | 0 errors and 0 warnings |
+| Supplemental strict TypeScript over all E2E files | Passed |
+| `bun run test` | 1,868 passed in 102 files |
+| `bun run build` | Static production site built |
+| `bun run test:e2e --workers=4 --retries=0` | 219 Chromium tests passed |
+| Preview upgrade and exit probes | Preview data matched and all seven final exit observations matched the intended edits |
+
+Earlier runs exposed a late completion gate in the concurrent close test, a stroke coordinate calculated from the checkerboard instead of the artwork, and a gallery ordering tie after deletion. The tests now install the gate before close and compute the actual pixel position. The interrupted-collection test still compares the entire stored buffer. No test exclusions or automatic retries were added.
+
+Local logs under ignored `coverage/release/` include `ref-red.log`, `close-red.log`, `proof-red.log`, `invalid-red.log`, `parts-red.log`, `collector3.log`, `exit-red.log`, `exit-last.log`, `preview2.log`, `check2.log`, `types2-e2e.log`, `vitest2.log`, `build2.log` and `chromium2.log`.

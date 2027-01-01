@@ -26,6 +26,11 @@ export class AutoSave {
 	#onProblemChange?: (problem: SaveProblem | null) => void;
 	#problem: SaveProblem | null = null;
 	#saveSequence = 0;
+	#edits = new Map<string, number>();
+
+	generation(id: string) {
+		return this.#edits.get(id) ?? 0;
+	}
 	#lastWorkspaceSave = 0;
 	#lastDocumentSave = new Map<string, number>();
 	#lastAttempt = new Map<string, number>();
@@ -58,6 +63,7 @@ export class AutoSave {
 
 	/** Schedule a save that rewrites the given document's record. */
 	markDirty(documentId: string): void {
+		this.#edits.set(documentId, this.generation(documentId) + 1);
 		this.#dirtyDocIds.add(documentId);
 		this.markWorkspaceDirty();
 	}
@@ -81,6 +87,7 @@ export class AutoSave {
 	 * settled by `commitStroke` or `discardStroke`.
 	 */
 	markStrokeInProgress(documentId: string): void {
+		this.#edits.set(documentId, this.generation(documentId) + 1);
 		if (!this.#liveStrokes.has(documentId)) {
 			this.#liveStrokes.set(documentId, { wasIncludedInSaveAttempt: false });
 		}
@@ -89,6 +96,7 @@ export class AutoSave {
 
 	/** A stroke ended having changed the document: save now, without the debounce. */
 	commitStroke(documentId: string): void {
+		this.#edits.set(documentId, this.generation(documentId) + 1);
 		this.#liveStrokes.delete(documentId);
 		this.#dirtyDocIds.add(documentId);
 		this.#dirty = true;
@@ -107,6 +115,7 @@ export class AutoSave {
 	}
 
 	notifyTabRemoved(documentId: string): void {
+		this.#edits.delete(documentId);
 		this.#dirtyDocIds.delete(documentId);
 		this.#liveStrokes.delete(documentId);
 		this.markWorkspaceDirty();

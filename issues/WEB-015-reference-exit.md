@@ -22,3 +22,15 @@ The owner withdrew the V7 compatibility requirement. Start the web editor like a
 - [Storage contract and verification](../docs/notes/web-storage.en.md) record the replacement coverage, first failures, final checks and remaining resource questions.
 
 Implementation and verification are local to `ddoramgee/web/storage-next`. Integration and release remain separate.
+
+### Release review
+
+| File | Result |
+| --- | --- |
+| [Drawing records](../src/lib/session/drawing-records.ts) and [Cel storage](../src/lib/session/cel-storage.ts) | Preserve reference-only drawings. Check resolved imports, slot identity, bytes and timing. Bound individual Cel values. |
+| [Session storage](../src/lib/session/session-storage.ts) and [version store](../src/lib/session/version-store.ts) | Isolate damaged openings, verify copies before releasing recovery sources, interrupt collection on saves and detach unchanged media. Guard the preview layout and coordinate upgrades. |
+| [Editor](../src/routes/editor/+page.svelte) and [blank detection](../src/lib/canvas/blank-detection.ts) | Finish the target interaction and save late changes before closing. Only a default automatic blank qualifies for silent removal. Keep export available after disconnection. |
+| [Reference bounds](../src/lib/reference-images/image-bounds.ts) | Preflight compressed input and validate decoded dimensions and RGBA cost. |
+| [Release checks](../docs/notes/web-storage.en.md#release-review) | Compare the initial failures, durable bytes after restart and remaining rollout limits. |
+
+The new web database leaves prior V7 drawings in place. They do not appear automatically. Explain this change before rollout. The release checks used disposable profiles only.

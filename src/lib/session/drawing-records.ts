@@ -1,3 +1,6 @@
+import { isFrameDuration } from './session-storage-types';
+import { checkImageBounds, sourceChecksum } from '$lib/reference-images/image-bounds';
+import { readCel, writeCel } from './cel-storage';
 import type {
 	DocumentContentRecord,
 	DocumentRecord,
@@ -28,7 +31,8 @@ export interface Baseline {
 }
 
 function strip({ sourceBlob, ...descriptor }: ReferenceLayerRecord) {
-	return descriptor;
+	const hash = sourceChecksum(sourceBlob);
+	return hash === undefined ? descriptor : { ...descriptor, sourceChecksum: hash };
 }
 function place(layer: Descriptor, { width, height }: DocumentContentRecord) {
 	const { naturalWidth: w, naturalHeight: h } = layer;
@@ -87,24 +91,12 @@ export function sameDrawing(a: DocumentContentRecord, b: DocumentContentRecord) 
 		if (layer.kind === 'reference')
 			return other.kind === 'reference' && other.sourceBlob === layer.sourceBlob;
 		return (
-			other.kind === 'pixel' && layer.cels.every((c, j) => samePixels(c.pixels, other.cels[j].pixels))
+			other.kind === 'pixel' &&
+			layer.cels.every((c, j) => samePixels(c.pixels, other.cels[j].pixels))
 		);
 	});
 }
-export function isBlank(d: DocumentContentRecord) {
-	const layer = d.layers[0];
-	return (
-		d.untitledNumber !== undefined &&
-		d.frames.length === 1 &&
-		d.layers.length === 1 &&
-		layer.kind === 'pixel' &&
-		layer.cels.length === 1 &&
-		layer.visible &&
-		layer.opacity === 1 &&
-		d.automaticLayerNames?.[layer.id]?.kind === 'pixel' &&
-		layer.cels[0].pixels.every((b) => b === 0)
-	);
-}
+export { isInitialDrawing as isBlank } from '$lib/canvas/blank-detection';
 
 export function capture(
 	tx: Tx,
@@ -114,7 +106,10 @@ export function capture(
 	previous?: Baseline,
 	pending?: PendingReference
 ): Baseline {
+	if (d.width > 256 || d.height > 256) throw Error('Invalid drawing size');
 	const ref = d.layers.find((l) => l.kind === 'reference');
+	if (ref && (!ref.sourceBlob || ref.sourceBlob.size > 10 * 1024 * 1024))
+		throw Error('Invalid reference source');
 	const old = previous?.content.layers.find((l) => l.kind === 'reference');
 	const manifest: Manifest = {
 		...d,
@@ -130,16 +125,16 @@ export function capture(
 			const data = new Map(
 				before?.kind === 'pixel' ? before.cels.map((c) => [c.frameId, c.pixels]) : []
 			);
-			const keys = new Map(stored?.kind === 'pixel' ? stored.cels.map((c) => [c.frameId, c.key]) : []);
+			const keys = new Map(stored?.kind === 'pixel' ? stored.cels.map((c) => [c.frameId, c]) : []);
 			return {
 				...layer,
 				cels: layer.cels.map(({ frameId, pixels }) => {
 					const prior = data.get(frameId),
 						key = keys.get(frameId);
-					if (prior && key && samePixels(pixels, prior)) return { frameId, key };
-					const next = uuid();
-					enqueue(tx.objectStore('cels').add({ life, key: next, layerId: layer.id, frameId, pixels }));
-					return { frameId, key: next };
+					if (!(pixels instanceof Uint8Array) || pixels.length !== d.width * d.height * 4)
+						throw Error('Invalid Cel size');
+					if (prior && key && samePixels(pixels, prior)) return key;
+					return writeCel(tx, life, layer.id, frameId, pixels);
 				})
 			};
 		})
@@ -153,18 +148,31 @@ export function capture(
 			previous?.manifest.key
 		) {
 			manifest.key = previous.manifest.key;
+			manifest.imported = previous.manifest.imported;
 		} else {
 			const key = importing ? pending!.importId : uuid();
 			manifest.key = key;
 			enqueue(
 				tx
 					.objectStore('originals')
-					.add({ life, key, layerId: ref.id, sourceBlob: ref.sourceBlob, size: ref.sourceBlob.size })
+					.add({
+						life,
+						key,
+						layerId: ref.id,
+						sourceBlob: ref.sourceBlob,
+						size: ref.sourceBlob.size
+					})
 			);
 		}
 	}
 	if (importing) {
+		manifest.imported = true;
 		enqueue(tx.objectStore('imports').add({ life, key: manifest.key, layerId: ref!.id }));
+		// A separate witness distinguishes a real abort from a missing receipt
+		// even if the original row has also been lost.
+		enqueue(
+			tx.objectStore('workspace').add({ id: proofId(life, manifest.key!), layerId: ref!.id })
+		);
 		pending!.choice = {
 			key: manifest.key!,
 			sourceLife: life,
@@ -179,6 +187,7 @@ export function capture(
 	) {
 		manifest.conditional = { ...pending.choice, layer: place(pending.choice.layer, d) };
 	}
+	validate(manifest, manifest);
 	enqueue(tx.objectStore('documents').add(manifest));
 	// Public callers can reuse buffers as soon as submission returns.
 	return { manifest, content: detach(d) };
@@ -204,28 +213,49 @@ function validate(row: Manifest, version: Version) {
 	if (row.schemaVersion !== 1) throw Error('Unsupported schemaVersion');
 	const frames = new Set(row.frames.map((f) => f.id));
 	if (
+		!row.id ||
+		typeof row.id !== 'string' ||
+		typeof row.name !== 'string' ||
 		!Number.isInteger(row.width) ||
 		!Number.isInteger(row.height) ||
 		row.width < 1 ||
 		row.height < 1 ||
 		row.width > 256 ||
 		row.height > 256 ||
-		row.frames.some(
-			(f) => !Number.isInteger(f.durationMs) || f.durationMs < 1 || f.durationMs > 0xffffffff
-		) ||
+		row.frames.some((f) => !isFrameDuration(f.durationMs) || !f.id || typeof f.id !== 'string') ||
+		!Number.isInteger(row.nextLayerNumber) ||
+		row.nextLayerNumber < 1 ||
+		row.nextLayerNumber >= 0xffffffff ||
 		!frames.size ||
 		frames.size !== row.frames.length ||
 		!frames.has(row.activeFrameId) ||
-		!row.layers.some((l) => l.kind === 'pixel') ||
+		!row.layers.length ||
 		!row.layers.some((l) => l.id === row.activeLayerId) ||
 		new Set(row.layers.map((l) => l.id)).size !== row.layers.length
 	)
 		throw Error('Invalid drawing structure');
 	for (const [i, layer] of row.layers.entries()) {
-		if (!Number.isFinite(layer.opacity) || layer.opacity < 0 || layer.opacity > 1)
+		if (
+			!layer.id ||
+			typeof layer.id !== 'string' ||
+			typeof layer.name !== 'string' ||
+			typeof layer.visible !== 'boolean' ||
+			!Number.isFinite(layer.opacity) ||
+			layer.opacity < 0 ||
+			layer.opacity > 1
+		)
 			throw Error('Invalid layer opacity');
 		if (layer.kind === 'reference') {
-			if (i !== 0 || !row.key) throw Error('Invalid reference');
+			checkImageBounds(layer.naturalWidth, layer.naturalHeight);
+			const { x, y, scale, rotation = 0 } = layer.placement;
+			if (
+				i !== 0 ||
+				!row.key ||
+				![x, y, scale].every((n) => Number.isFinite(Math.fround(n))) ||
+				Math.fround(scale) <= 0 ||
+				![0, 1, 2, 3].includes(rotation)
+			)
+				throw Error('Invalid reference');
 		} else if (
 			layer.kind !== 'pixel' ||
 			layer.cels.length !== frames.size ||
@@ -236,6 +266,10 @@ function validate(row: Manifest, version: Version) {
 	}
 }
 
+export function proofId(life: string, key: string) {
+	return 'import/' + life + '/' + key;
+}
+
 export async function readDrawing(
 	tx: Read,
 	version: Version,
@@ -243,7 +277,7 @@ export async function readDrawing(
 ): Promise<Baseline & { content: DocumentRecord }> {
 	const row: Manifest = await tx.objectStore('documents').get(version.token);
 	validate(row, version);
-	const { conditional, life, token, key, layers, ...doc } = row;
+	const { conditional, life, token, key, layers, imported, ...doc } = row;
 	const keep = await tx.objectStore('keep').get(life);
 	if (keep) {
 		doc.saved = true;
@@ -255,10 +289,35 @@ export async function readDrawing(
 	}
 	// A candidate's unique original and manifest commit together. A late exit
 	// can select it without waiting for the departing page to run a callback.
-	const receipt = conditional && (await tx.objectStore('imports').get([life, conditional.key]));
-	if (receipt && receipt.layerId !== conditional!.layer.id) throw Error('Mismatched import receipt');
-	const replacement = receipt ? conditional : undefined;
+	if (
+		mode === 'full' &&
+		version.conditionalKey !== undefined &&
+		version.conditionalKey !== conditional?.key
+	)
+		throw Error('Changed conditional reference binding');
 	const previous = layers.find((l) => l.kind === 'reference');
+	const choiceKey = conditional?.key ?? (imported ? key : undefined);
+	const receipt = choiceKey && (await tx.objectStore('imports').get([life, choiceKey]));
+	if (
+		mode === 'full' &&
+		conditional &&
+		(!choiceKey ||
+			conditional.layer.kind !== 'reference' ||
+			typeof conditional.automatic !== 'boolean' ||
+			conditional.sourceLife !== life)
+	)
+		throw Error('Invalid reference choice');
+	if (mode === 'full' && choiceKey) {
+		const proof = await tx.objectStore('workspace').get(proofId(life, choiceKey));
+		const source = await tx.objectStore('originals').getKey([life, choiceKey]);
+		const id = conditional?.layer.id ?? previous?.id;
+		if (
+			(!receipt && (proof || source || !conditional)) ||
+			(receipt && (!source || receipt.layerId !== id || (proof && proof.layerId !== id)))
+		)
+			throw Error('Missing or mismatched required original or import receipt');
+	}
+	const replacement = receipt ? conditional : undefined;
 	const ref = replacement?.layer ?? previous;
 	if (replacement) {
 		const names = { ...doc.automaticLayerNames };
@@ -271,10 +330,23 @@ export async function readDrawing(
 	const view = await tx.objectStore('workspace').get([life]);
 	if (view?.selection?.token === token) {
 		const { activeLayerId, activeFrameId, timelinePanelCollapsed } = view.selection;
-		if (layers.some((l) => l.id === activeLayerId)) doc.activeLayerId = activeLayerId;
+		if (
+			ref?.id === activeLayerId ||
+			layers.some((l) => l.kind === 'pixel' && l.id === activeLayerId)
+		)
+			doc.activeLayerId = activeLayerId;
 		if (doc.frames.some((f) => f.id === activeFrameId)) doc.activeFrameId = activeFrameId;
 		doc.timelinePanelCollapsed = timelinePanelCollapsed;
 	}
+	const resolved: Manifest = {
+		...row,
+		...doc,
+		conditional: undefined,
+		key: replacement?.key ?? key,
+		imported: !!replacement || imported,
+		layers: [...(ref ? [ref] : []), ...layers.filter((l) => l.kind === 'pixel')]
+	};
+	if (mode === 'full') validate(resolved, version);
 	const pixels = await Promise.all(
 		layers
 			.filter((l) => l.kind === 'pixel')
@@ -283,18 +355,7 @@ export async function readDrawing(
 				cels: await Promise.all(
 					layer.cels
 						.filter((c) => mode !== 'thumbnail' || c.frameId === doc.activeFrameId)
-						.map(async (c) => {
-							const cell = await tx.objectStore('cels').get([life, c.key]);
-							if (
-								!cell ||
-								cell.layerId !== layer.id ||
-								cell.frameId !== c.frameId ||
-								!(cell.pixels instanceof Uint8Array) ||
-								cell.pixels.length !== doc.width * doc.height * 4
-							)
-								throw Error('Missing or mismatched Cel');
-							return { frameId: c.frameId, pixels: cell.pixels as Uint8Array };
-						})
+						.map((c) => readCel(tx, life, layer.id, c, doc.width * doc.height * 4))
 				)
 			}))
 	);
@@ -306,16 +367,10 @@ export async function readDrawing(
 			ref.id !== original.layerId ||
 			!original.sourceBlob ||
 			original.size !== original.sourceBlob.size ||
-			!Number.isSafeInteger(ref.naturalWidth) ||
-			ref.naturalWidth < 1 ||
-			!Number.isSafeInteger(ref.naturalHeight) ||
-			ref.naturalHeight < 1 ||
-			![ref.placement.x, ref.placement.y, ref.placement.scale].every(Number.isFinite) ||
-			ref.placement.scale <= 0 ||
-			![0, 1, 2, 3].includes(ref.placement.rotation ?? 0)
+			original.size > 10 * 1024 * 1024
 		)
 			throw Error('Missing or mismatched required original');
 		content.layers.unshift({ ...ref, sourceBlob: original.sourceBlob });
 	}
-	return { manifest: { ...row, conditional: undefined, key: replacement?.key ?? key }, content };
+	return { manifest: resolved, content };
 }

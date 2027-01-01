@@ -257,3 +257,84 @@ test('a pending database open shows progress without asking the user to close ot
 	await waitForSessionRestored(page);
 	await expect(page.getByRole('application')).toBeVisible();
 });
+
+test('a damaged opening stays available while the healthy tab remains editable across retry', async ({ page }) => {
+	await seedDrawings(page, 'broken-reference');
+	await page.goto('/editor');
+	await page.getByRole('button', { name: 'Open readable drawings' }).click();
+	await waitForSessionRestored(page);
+	await expect(page.getByRole('tab')).toHaveText('healthy');
+	await page.locator('[data-add-layer]').click();
+	await page.getByRole('button', { name: 'Review', exact: true }).click();
+	await expect(page.getByRole('dialog')).toContainText('damaged');
+	await expect(page.getByRole('link', { name: 'Export pixels only' })).toBeVisible();
+	await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Retry opening' }).click()]);
+	await expect(page.getByRole('group', { name: 'damaged' })).toBeVisible();
+	await page.getByRole('button', { name: 'Open readable drawings' }).click();
+	await waitForSessionRestored(page);
+	await expect(page.locator('[data-layer-row]')).toHaveCount(2);
+	const stored = await page.evaluate(readRecords, 'dotorixel-studio');
+	expect(stored.records).toContain('source.png');
+	expect(stored.blobs).toContainEqual([...Buffer.from('broken image')]);
+});
+
+test('upgrade releases the connection after submitting a debounced layer and pauses edits', async ({ page, context }) => {
+	await page.goto('/editor');
+	await waitForSessionRestored(page);
+	await page.locator('[data-add-layer]').click();
+	const peer = await context.newPage();
+	await peer.goto('/robots.txt');
+	await peer.evaluate(() => new Promise<void>((resolve, reject) => {
+		const request = indexedDB.open('dotorixel-studio', 3);
+		request.onsuccess = () => { request.result.close(); resolve(); };
+		request.onerror = () => reject(request.error);
+	}));
+	await expect(page.getByRole('alert')).toContainText('Reload to continue editing');
+	await expect(page.getByRole('application')).toHaveCount(0);
+	expect((await peer.evaluate(readDatabase))!.docs[0].layers).toHaveLength(2);
+	await page.reload();
+	await expect(page.getByRole('alert')).toContainText('compatible editor');
+});
+
+test('unexpected storage closure preserves export access and warns before reload', async ({ page }) => {
+	await page.addInitScript(() => {
+		const open = indexedDB.open.bind(indexedDB);
+		indexedDB.open = (...args) => {
+			const request = open(...args);
+			request.addEventListener('success', () => {
+				window.addEventListener('disconnect-studio', () => {
+					request.result.close();
+					request.result.dispatchEvent(new Event('close'));
+				});
+			});
+			return request;
+		};
+	});
+	await page.goto('/editor');
+	await waitForSessionRestored(page);
+	await page.locator('[data-add-layer]').click();
+	await page.evaluate(() => window.dispatchEvent(new Event('disconnect-studio')));
+	await expect(page.getByRole('alert')).toContainText('Changes may be unsaved');
+	await expect(page.getByRole('application')).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Export PNG' })).toBeVisible();
+});
+
+test('blocked preview upgrade resumes and rejects incomplete stores without replacing data', async ({ page, context }) => {
+	const preview = await context.newPage();
+	await preview.goto('/robots.txt');
+	await preview.evaluate(() => new Promise<void>((resolve, reject) => {
+		const request = indexedDB.open('dotorixel-studio', 1);
+		request.onupgradeneeded = () => request.result.createObjectStore('documents').put('intact', 'sample');
+		request.onsuccess = () => {
+			window.addEventListener('release-preview', () => request.result.close());
+			resolve();
+		};
+		request.onerror = () => reject(request.error);
+	}));
+	await page.goto('/editor');
+	await expect(page.getByRole('status')).toContainText('Close other DOTORIXEL');
+	await preview.evaluate(() => window.dispatchEvent(new Event('release-preview')));
+	await expect(page.getByRole('alert')).toContainText('compatible editor');
+	expect((await preview.evaluate(readRecords, 'dotorixel-studio')).records).toContain('intact');
+	expect(await preview.evaluate(async () => (await indexedDB.databases()).find(db => db.name === 'dotorixel-studio')?.version)).toBe(1);
+});

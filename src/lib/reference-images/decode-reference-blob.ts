@@ -1,3 +1,4 @@
+import { openReferenceBitmap } from './image-bounds';
 import type { DecodedImage } from './sample-pixel';
 
 /**
@@ -12,13 +13,14 @@ import type { DecodedImage } from './sample-pixel';
  * treat a rejected promise as "no sampling possible" and silently no-op.
  */
 export async function decodeReferenceBlob(blob: Blob): Promise<DecodedImage> {
-	const bitmap = await createImageBitmap(blob);
+	const bitmap = await openReferenceBitmap(blob);
 	try {
 		const offscreen = new OffscreenCanvas(bitmap.width, bitmap.height);
 		const ctx = offscreen.getContext('2d');
 		if (!ctx) throw new Error('Failed to acquire 2D context for reference decode');
 		ctx.drawImage(bitmap, 0, 0);
 		const imageData = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+		if (imageData.data.byteLength !== bitmap.width * bitmap.height * 4) throw Error('Incomplete decoded image');
 		return {
 			width: bitmap.width,
 			height: bitmap.height,

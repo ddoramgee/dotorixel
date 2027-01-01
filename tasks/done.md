@@ -6,7 +6,7 @@ Use the owning track section for new entries. Put the full issue ID in `#`, incl
 
 | # | Task | Date |
 |---|------|------|
-| WEB-015 | [1.3 follow-up — Replace web storage and recover competing edits](../issues/WEB-015-reference-exit.md) · [Restart verification](../docs/notes/web-storage.en.md) | 2027-01-02 |
+| WEB-015 | [1.3 follow-up — Replace web storage and recover competing edits](../issues/WEB-015-reference-exit.md) · [Release checks for restart, isolation and exit saves](../docs/notes/web-storage.en.md#release-review) | 2027-01-02 |
 | WEB-014 | [1.3 follow-up — Preserve history on failed reference imports](../issues/WEB-014-reference-redo.md) · [Late writes and stroke ownership](../issues/WEB-014-reference-redo.md#late-writes-and-stroke-ownership) · [Delayed tab closes](../issues/WEB-014-reference-redo.md#delayed-tab-closes) · [Canvas removal](../issues/WEB-014-reference-redo.md#canvas-removal-during-a-stroke) | 2026-12-29 · 2026-12-30 |
 | WEB-013 | [Before 1.3 — Investigate canvas size, history, reference sharing and workspace saves](../issues/WEB-013-canvas320.md) · [Evidence and proposals](../docs/research/web-013.md) | 2026-12-28 · 2026-12-29 |
 | WEB-012 | [Input follow-up — Preserve fast pencil and eraser strokes and guard stroke endings](../issues/WEB-012-stroke-fidelity.md) | 2026-12-27 |

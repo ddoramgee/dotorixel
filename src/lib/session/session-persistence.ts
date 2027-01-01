@@ -1,3 +1,4 @@
+import { checkImageBounds, sourceChecksum } from '$lib/reference-images/image-bounds';
 import { documentName } from '$lib/canvas/automatic-names';
 import type {
 	WorkspaceSaveSource,
@@ -129,7 +130,13 @@ async function hydrateLayer(layer: LayerRecord): Promise<LayerSnapshot> {
 			opacity: layer.opacity
 		};
 	}
+	checkImageBounds(layer.naturalWidth, layer.naturalHeight);
 	const decoded = await decodeReferenceBlob(layer.sourceBlob);
+	if (layer.sourceChecksum !== undefined && sourceChecksum(layer.sourceBlob) !== layer.sourceChecksum)
+		throw Error('Reference source bytes changed');
+	if (decoded.width !== layer.naturalWidth || decoded.height !== layer.naturalHeight ||
+		decoded.data.byteLength !== decoded.width * decoded.height * 4)
+		throw Error('Decoded reference does not match saved dimensions');
 	return {
 		...layer,
 		placement: { ...layer.placement },
@@ -146,6 +153,11 @@ export async function recordToTabSnapshot(
 	doc: DocumentRecord,
 	viewport: TabSnapshot['viewport']
 ): Promise<TabSnapshot> {
+	// The WASM builder parses layer and frame IDs as UUIDs. Reject an
+	// incompatible tab while it can still be isolated from its siblings.
+	const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+	if (doc.layers.some(layer => !uuid.test(layer.id)) || doc.frames.some(frame => !uuid.test(frame.id)))
+		throw Error('Invalid layer or frame ID');
 	return {
 		id: doc.id,
 		name: doc.name,
@@ -260,7 +272,7 @@ export class SessionPersistence {
 				backgroundColor: { ...source.sharedState.backgroundColor },
 				recentColors: [...source.sharedState.recentColors],
 				pixelPerfect: source.sharedState.pixelPerfect,
-				selectionClipboard: copySelectionClipboard(source.sharedState.selectionClipboard),
+				selectionClipboard: source.sharedState.selectionClipboard,
 				centerGuideAppearance: source.sharedState.centerGuideAppearance && {
 					...source.sharedState.centerGuideAppearance
 				}
@@ -309,14 +321,14 @@ export class SessionPersistence {
 		await this.#storage.deleteDocument(id);
 	}
 
-	async restore(): Promise<WorkspaceSnapshot | null> {
-		const { workspace: ws, docs } = await this.#storage.restore();
+	async restore(isolate = false): Promise<WorkspaceSnapshot | null> {
+		const { workspace: ws, docs } = await this.#storage.restore(isolate);
 		if (!ws) return null;
 
-		return this.#restoreTabsSkippingOnlyMissingRecords(ws, docs);
+		return this.#restoreTabs(ws, docs, isolate);
 	}
 
-	async #restoreTabsSkippingOnlyMissingRecords(ws: WorkspaceRecord, docs: Map<string, DocumentRecord>): Promise<WorkspaceSnapshot | null> {
+	async #restoreTabs(ws: WorkspaceRecord, docs: Map<string, DocumentRecord>, isolate: boolean): Promise<WorkspaceSnapshot | null> {
 		const tabs: TabSnapshot[] = [];
 		const references: Record<string, ReferenceImage[]> = {};
 		const displayStates: Record<string, ReferenceWindowState[]> = {};
@@ -325,7 +337,15 @@ export class SessionPersistence {
 			const doc = docs.get(docId);
 			if (!doc) continue;
 			const viewport = hydrateViewport(ws.viewports[docId] ?? DEFAULT_VIEWPORT);
-			const tab = await recordToTabSnapshot(doc, viewport);
+			let tab: TabSnapshot;
+			try {
+				tab = await recordToTabSnapshot(doc, viewport);
+				this.#storage.verified(docId);
+			} catch (error) {
+				if (!isolate) throw error;
+				this.#storage.park(docId);
+				continue;
+			}
 			const refs = ws.references?.[docId]?.map((r) => ({ ...r }));
 			const states = ws.displayStates?.[docId]?.map((s) => ({ ...s }));
 			if (refs) references[docId] = refs;

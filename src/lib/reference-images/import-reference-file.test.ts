@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import { pngHeader } from './image-header-fixture';
 import { importReferenceFile } from './import-reference-file';
 
 type ImportedShape = { width: number; height: number };
@@ -64,7 +65,7 @@ function installMissingContext() {
 }
 
 function makeFile(name: string, type = 'image/png', size = 1): File {
-	return new File([new Uint8Array(size)], name, { type });
+	return new File([size === 1 ? pngHeader(120, 80) : new Uint8Array(size)], name, { type });
 }
 
 describe('importReferenceFile', () => {
@@ -102,9 +103,23 @@ describe('importReferenceFile', () => {
 
 	it('rejects a file over the size limit before touching the decoder', async () => {
 		installDecodeFailure();
-		const result = await importReferenceFile(makeFile('big.png', 'image/png', 10 * 1024 * 1024 + 1));
+		const result = await importReferenceFile(
+			makeFile('big.png', 'image/png', 10 * 1024 * 1024 + 1)
+		);
 
 		expect(result).toEqual({ ok: false, error: { kind: 'too-large' } });
+	});
+
+	it.each([
+		[0, 1],
+		[8193, 1],
+		[4097, 4096],
+		[0xffffffff, 0xffffffff]
+	])('rejects %i × %i before calling the decoder', async (width, height) => {
+		installDecodeFailure();
+		const file = new File([pngHeader(width, height)], 'large.png', { type: 'image/png' });
+		expect((await importReferenceFile(file)).ok).toBe(false);
+		expect(createImageBitmap).not.toHaveBeenCalled();
 	});
 
 	it('reports decode-failed when the decoder throws', async () => {
@@ -116,7 +131,9 @@ describe('importReferenceFile', () => {
 
 	it('reports decode-failed when the thumbnail 2D context is unavailable', async () => {
 		installMissingContext();
-		const result = await importReferenceFile(makeFile('a.png'));
+		const result = await importReferenceFile(
+			new File([pngHeader(10, 10)], 'a.png', { type: 'image/png' })
+		);
 
 		expect(result).toEqual({ ok: false, error: { kind: 'decode-failed' } });
 	});

@@ -86,3 +86,53 @@ test('an identical retry survives a Chromium process restart with its PNG, Cels 
 		await rm(profile, { recursive: true, force: true });
 	}
 });
+
+test('a reference-only drawing survives two restarts beside a painted tab and accepts a new Pixel Layer', async ({ baseURL }) => {
+	const profile = await mkdtemp(join(tmpdir(), 'dotorixel-underlay-'));
+	const launch = () => chromium.launchPersistentContext(profile, { baseURL, headless: true });
+	let context = await launch();
+	try {
+		let page = context.pages()[0];
+		await page.goto('/editor');
+		await waitForSessionRestored(page);
+		await createCanvasHelpers(page).clickCanvas();
+		await page.getByRole('button', { name: 'New tab' }).click();
+		const picker = page.waitForEvent('filechooser');
+		await page.locator('[data-add-reference-layer]').click();
+		const buffer = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+		await (await picker).setFiles({ name: 'guide.png', mimeType: 'image/png', buffer });
+		const rows = page.locator('[data-layer-row]');
+		await expect(rows.last()).toContainText('guide.png');
+		await rows.first().locator('[data-remove-layer]').click();
+		await expect(rows).toHaveCount(1);
+		await page.getByRole('button', { name: 'Saved Works' }).click();
+		await expect(page.getByRole('dialog')).toBeVisible();
+		await page.keyboard.press('Escape');
+		const saved = (await page.evaluate(readDatabase))!;
+		const guide = saved.docs.find(d => d.bytes)!;
+		expect(guide.layers).toHaveLength(1);
+		expect(guide.bytes).toEqual([...buffer]);
+		expect(guide.activeLayerId).toBe(guide.layers[0].id);
+		for (let restart = 0; restart < 2; restart++) {
+			await context.close();
+			context = await launch();
+			page = context.pages()[0];
+			await page.goto('/robots.txt');
+			expect(await page.evaluate(readDatabase)).toEqual(saved);
+			await page.goto('/editor');
+			await waitForSessionRestored(page);
+			await expect(page.getByRole('tab')).toHaveCount(2);
+			await expect(page.locator('[data-layer-row]')).toContainText('guide.png');
+			expect(await page.evaluate(readDatabase)).toEqual(saved);
+		}
+		await page.locator('[data-add-layer]').click();
+		await expect(page.locator('[data-layer-row]')).toHaveCount(2);
+		await createCanvasHelpers(page).clickCanvas();
+		await expect.poll(async () => (await page.evaluate(readDatabase))?.docs.map(d =>
+			d.layers.some(l => l.kind === 'pixel' && l.cels[0].pixels.includes(255))
+		)).toEqual([true, true]);
+	} finally {
+		await context.close();
+		await rm(profile, { recursive: true, force: true });
+	}
+});

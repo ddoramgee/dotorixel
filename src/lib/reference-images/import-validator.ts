@@ -9,7 +9,7 @@ export function validateFile(input: { type: string; size: number }): ValidationR
 	if (!ALLOWED_MIME_TYPES.has(input.type)) {
 		return { ok: false, reason: 'unsupported-format' };
 	}
-	if (input.size > MAX_FILE_SIZE_BYTES) {
+	if (!Number.isSafeInteger(input.size) || input.size <= 0 || input.size > MAX_FILE_SIZE_BYTES) {
 		return { ok: false, reason: 'too-large' };
 	}
 	return { ok: true };

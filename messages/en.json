@@ -124,6 +124,11 @@
 	"landing_roadmap_offline_title": "Offline App",
 	"landing_roadmap_offline_desc": "A native app that works without an internet connection.",
 
+	"session_continue": "Open readable drawings",
+	"session_saving": "Saving pending changes before updating storage…",
+	"session_disconnected": "Storage disconnected. Changes may be unsaved. Export your pixels before reloading. Layers and references are excluded.",
+	"session_reload": "Storage changed. Reload to continue editing.",
+	"session_update": "This storage layout requires a compatible editor. Update DOTORIXEL and reopen your drawings.",
 	"session_opening": "Opening your workspace…",
 	"session_upgrade_blocked": "Close other DOTORIXEL tabs and windows after saving your changes. This window will resume automatically.",
 	"recovery_title": "My Works · Recovery",

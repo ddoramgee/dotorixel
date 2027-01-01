@@ -104,3 +104,26 @@ for (const { action, second } of [
 		await expect.poll(() => canvas.readPixelAtCenter()).toEqual(painted);
 	});
 }
+
+test('a kept tab includes a layer added while its close waits for storage', async ({ editorPage }) => {
+	const { page, canvas } = editorPage;
+	const button = (name: string) => page.getByRole('button', { name, exact: true });
+	await canvas.clickCanvas();
+	await button('New tab').click();
+	await button('Close Untitled 1').click();
+	await page.locator('#save-dialog-name').fill('A');
+	await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+	await button('Saved Works').click();
+	await page.getByRole('button', { name: /^A\b/ }).click();
+	await holdCompletion(page);
+	await page.locator('[data-add-layer]').click();
+	await button('Close A').click();
+	await page.waitForFunction(() => document.documentElement.dataset.writeHeld === 'yes');
+	await page.locator('[data-add-layer]').click();
+	await expect(page.locator('[data-layer-row]')).toHaveCount(3);
+	await page.evaluate(() => window.dispatchEvent(new Event('release-write')));
+	await expect(button('Close A')).toHaveCount(0);
+	await button('Saved Works').click();
+	await page.getByRole('button', { name: /^A\b/ }).click();
+	await expect(page.locator('[data-layer-row]')).toHaveCount(3);
+});

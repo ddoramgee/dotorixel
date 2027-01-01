@@ -288,6 +288,17 @@ describe('documentFromLayerSource — multi-frame', () => {
 		expect(doc.frames_metadata().map((frame) => frame.duration_ms)).toEqual([250, 500]);
 	});
 
+	it('refuses an unsupported duration before the WASM setter can clamp it', () => {
+		const frameId = crypto.randomUUID();
+		const layerId = crypto.randomUUID();
+		expect(() => documentFromLayerSource({
+			width: 2, height: 2, frames: [{ id: frameId, durationMs: 65535 }], activeFrameId: frameId,
+			layers: [{ kind: 'pixel', id: layerId, name: 'Paint', visible: true, opacity: 1,
+				cels: [{ frameId, pixels: fill2x2(0, 255, 0) }] }],
+			activeLayerId: layerId, nextLayerNumber: 2, timelinePanelCollapsed: false
+		})).toThrow('duration');
+	});
+
 	it('applies the lone frame’s duration when the source has a single frame', () => {
 		const layerId = crypto.randomUUID();
 		const frameId = crypto.randomUUID();

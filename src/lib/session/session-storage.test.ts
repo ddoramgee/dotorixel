@@ -494,8 +494,8 @@ describe('SessionStorage', () => {
 			const unsaved = makeDrawing({
 				id: 'unsaved',
 				name: 'Untitled 1',
-				width: 4,
-				height: 4,
+				width: 1,
+				height: 1,
 				saved: false
 			});
 			await seedDrawing(storage, unsaved);
@@ -541,6 +541,11 @@ describe('SessionStorage', () => {
 			const summaries = await storage.getAllSavedDocuments();
 
 			expect(summaries.map((s) => s.id)).toEqual(['valid']);
+			const ws = (await storage.getWorkspace())!;
+			await writeLayout(storage, { ...ws, tabOrder: [valid.id] });
+			storage.close();
+			storage = await SessionStorage.open();
+			expect((await storage.inventory()).unavailable.map((item) => item.name)).toEqual(['Corrupt']);
 		});
 	});
 
@@ -570,7 +575,11 @@ describe('SessionStorage', () => {
 						db.createObjectStore('documents');
 					}
 				});
-				const old = { id: 'retained', schemaVersion: version, pixels: new Uint8Array([9, 8, 7, 6]) };
+				const old = {
+					id: 'retained',
+					schemaVersion: version,
+					pixels: new Uint8Array([9, 8, 7, 6])
+				};
 				try {
 					await legacy.put('documents', old, 'retained');
 					const fresh = await SessionStorage.open();
@@ -591,6 +600,65 @@ describe('SessionStorage', () => {
 			}
 		);
 
+		it('round-trips a 256px Cel in bounded records and detects a missing middle part', async () => {
+			const doc = makeDrawing({ width: 256, height: 256 });
+			const pixels = Uint8Array.from(
+				{ length: 256 * 256 * 4 },
+				(_, i) => (i * 13 + (i >> 10)) % 256
+			);
+			expectPixelLayer(doc.layers[0]).cels[0].pixels = pixels;
+			await seedDrawing(storage, doc);
+			const disk = await openDB('dotorixel-studio');
+			try {
+				const parts = await disk.getAll('cels');
+				expect(parts).toHaveLength(6);
+				expect(parts.every((part) => part.pixels.buffer.byteLength <= 48 * 1024)).toBe(true);
+				const saved = activeCelPixels((await storage.getDocument(doc.id))!, 0);
+				expect(saved.length).toBe(pixels.length);
+				expect(saved.every((value, i) => value === pixels[i])).toBe(true);
+				const [manifest] = await disk.getAll('documents');
+				await disk.delete('cels', [manifest.life, manifest.layers[0].cels[0].parts[2]]);
+				await expect(storage.restore()).rejects.toThrow('Cel');
+				expect(await disk.count('cels')).toBe(5);
+			} finally {
+				disk.close();
+			}
+		});
+
+		it('keeps gallery order after removal and addition without rewriting unchanged media', async () => {
+			const doc = makeDrawing();
+			const ws = workspaceWithTabs([doc.id]);
+			const image = (id: string) => ({
+				id,
+				filename: id,
+				blob: new Blob([id]),
+				thumbnail: new Blob([id]),
+				byteSize: 1,
+				mimeType: 'image/png',
+				naturalWidth: 1,
+				naturalHeight: 1,
+				addedAt: NOW
+			});
+			ws.references = { [doc.id]: [image('x'), image('z')] };
+			ws.sharedState.selectionClipboard = { width: 1, height: 1, pixels: new Uint8Array(4) };
+			await storage.writeSession(ws, [doc], NOW);
+			const put = vi.spyOn(IDBObjectStore.prototype, 'put');
+			try {
+				ws.references[doc.id] = [image('z'), image('a')];
+				await writeLayout(storage, ws);
+				await writeLayout(storage, ws);
+				const values = put.mock.calls.map(([value]) => value);
+				expect(values.filter((v) => v.id === 'clipboard')).toHaveLength(0);
+				expect(values.filter((v) => v.id?.[0] === 'image').map((v) => v.value.id)).toEqual(['a']);
+				expect((await storage.getWorkspace())?.references?.[doc.id].map((r) => r.id)).toEqual([
+					'z',
+					'a'
+				]);
+			} finally {
+				put.mockRestore();
+			}
+		});
+
 		it('writes only changed Cels and retains a stale peer base through collection', async () => {
 			const doc = makeDrawing();
 			const paint = expectPixelLayer(doc.layers[0]);
@@ -610,7 +678,9 @@ describe('SessionStorage', () => {
 						await storage.writeSession(ws, [doc], NOW);
 					}
 					expect(
-						add.mock.contexts.filter((store) => store instanceof IDBObjectStore && store.name === 'cels')
+						add.mock.contexts.filter(
+							(store) => store instanceof IDBObjectStore && store.name === 'cels'
+						)
 					).toHaveLength(20);
 				} finally {
 					add.mockRestore();
@@ -646,17 +716,78 @@ describe('SessionStorage', () => {
 			try {
 				expect([...(await storage.restore()).docs.keys()]).toEqual(['open']);
 				expect(
-					get.mock.contexts.filter((store) => store instanceof IDBObjectStore && store.name === 'cels')
+					get.mock.contexts.filter(
+						(store) => store instanceof IDBObjectStore && store.name === 'cels'
+					)
 				).toHaveLength(1);
 				expect(
 					all.mock.contexts.filter(
 						(store) =>
-							store instanceof IDBObjectStore && ['documents', 'cels', 'originals'].includes(store.name)
+							store instanceof IDBObjectStore &&
+							['documents', 'cels', 'originals'].includes(store.name)
 					)
 				).toHaveLength(0);
 			} finally {
 				get.mockRestore();
 				all.mockRestore();
+			}
+		});
+
+		it('lists a healthy branch even when the accepted Cel is missing and verifies a copy before cleanup', async () => {
+			const doc = makeDrawing();
+			const ws = workspaceWithTabs([doc.id]);
+			await storage.writeSession(ws, [doc], NOW);
+			const peer = await SessionStorage.open();
+			const disk = await openDB('dotorixel-studio');
+			try {
+				const stale = (await peer.restore()).docs.get(doc.id)!;
+				activeCelPixels(doc, 0)[0] = 11;
+				await storage.writeSession(ws, [doc], NOW);
+				activeCelPixels(stale, 0)[0] = 22;
+				await peer.writeSession(ws, [stale], NOW);
+				const [branch] = await peer.review();
+				const accepted = await disk.get('documents', branch.peer!);
+				await disk.delete('cels', [accepted.life, accepted.layers[0].cels[0].key]);
+				storage.close();
+				storage = await SessionStorage.open();
+				const inventory = await storage.inventory();
+				expect(inventory.unavailable.map((i) => i.token)).toEqual([branch.peer]);
+				expect(activeCelPixels(inventory.items[0].other, 0)[0]).toBe(22);
+				await expect(
+					storage.recover(branch, 'Denied', async () => {
+						throw Error('bad PNG');
+					})
+				).rejects.toThrow('bad PNG');
+				expect(await disk.count('decisions')).toBe(0);
+				await expect(
+					storage.recover(branch, 'Copy', async (copy) => {
+						if (copy.id !== doc.id) throw Error('interrupted');
+					})
+				).rejects.toThrow('interrupted');
+				peer.close();
+				await storage.writeSession(workspaceWithTabs([]), [], NOW);
+				expect((await storage.review())[0].token).toBe(branch.token);
+				expect(await disk.get('documents', branch.token)).toBeDefined();
+				const copy = await storage.recover(branch, 'Copy', async () => {});
+				expect(activeCelPixels(copy, 0)[0]).toBe(22);
+				expect(await disk.count('keep')).toBe(1);
+			} finally {
+				peer.close();
+				disk.close();
+			}
+		});
+
+		it('refuses an unknown required storage feature without changing the workspace', async () => {
+			await seedDrawing(storage, makeDrawing());
+			const disk = await openDB('dotorixel-studio');
+			try {
+				const current = await disk.get('workspace', 'current');
+				current.format.required.push('future');
+				await disk.put('workspace', current);
+				await expect(SessionStorage.open()).rejects.toThrow();
+				expect(await disk.get('workspace', 'current')).toEqual(current);
+			} finally {
+				disk.close();
 			}
 		});
 
@@ -733,51 +864,55 @@ describe('SessionStorage', () => {
 			}
 		});
 
-		it('does not silently substitute an older reference when committed bytes disappear', async () => {
-			const original = makeDrawing();
-			const ws = workspaceWithTabs([original.id]);
-			await storage.writeSession(ws, [original], NOW);
-			const pending = {
-				documentId: original.id,
-				layerId: 'blue',
-				eligible: () => true,
-				importId: crypto.randomUUID()
-			};
-			const candidate: DocumentRecord = {
-				...original,
-				activeLayerId: 'blue',
-				layers: [
-					{
-						kind: 'reference',
-						id: 'blue',
-						name: 'blue.png',
-						visible: true,
-						opacity: 1,
-						naturalWidth: 1,
-						naturalHeight: 1,
-						sourceBlob: new Blob(['blue']),
-						placement: { x: 0, y: 0, scale: 1 }
-					},
-					...original.layers
-				]
-			};
-			await storage.writeSession(ws, [candidate], NOW, pending);
-			activeCelPixels(original, 0)[0] = 99;
-			await storage.writeSession(ws, [original], NOW, pending);
-			const raw = await openDB('dotorixel-studio');
-			try {
-				const [source] = await raw.getAllKeys('originals');
-				await raw.delete('originals', source);
-				await expect(storage.restore()).rejects.toThrow('required original');
-				const recovered = await storage.readForRecovery(original.id);
-				expect(activeCelPixels(recovered!, 0)[0]).toBe(99);
-				expect(await raw.count('imports')).toBe(1);
-			} finally {
-				raw.close();
+		it.each(['source', 'receipt', 'both'])(
+			'does not silently substitute an older reference when committed %s disappears',
+			async (damage) => {
+				const original = makeDrawing();
+				const ws = workspaceWithTabs([original.id]);
+				await storage.writeSession(ws, [original], NOW);
+				const pending = {
+					documentId: original.id,
+					layerId: 'blue',
+					eligible: () => true,
+					importId: crypto.randomUUID()
+				};
+				const candidate: DocumentRecord = {
+					...original,
+					activeLayerId: 'blue',
+					layers: [
+						{
+							kind: 'reference',
+							id: 'blue',
+							name: 'blue.png',
+							visible: true,
+							opacity: 1,
+							naturalWidth: 1,
+							naturalHeight: 1,
+							sourceBlob: new Blob(['blue']),
+							placement: { x: 0, y: 0, scale: 1 }
+						},
+						...original.layers
+					]
+				};
+				await storage.writeSession(ws, [candidate], NOW, pending);
+				activeCelPixels(original, 0)[0] = 99;
+				await storage.writeSession(ws, [original], NOW, pending);
+				const raw = await openDB('dotorixel-studio');
+				try {
+					const [source] = await raw.getAllKeys('originals');
+					if (damage !== 'receipt') await raw.delete('originals', source);
+					if (damage !== 'source') await raw.delete('imports', source);
+					await expect(storage.restore()).rejects.toThrow('required original');
+					const recovered = await storage.readForRecovery(original.id);
+					expect(activeCelPixels(recovered!, 0)[0]).toBe(99);
+					expect(await raw.count('imports')).toBe(damage === 'source' ? 1 : 0);
+				} finally {
+					raw.close();
+				}
 			}
-		});
+		);
 
-		it.each(['missing', 'wrong frame', 'short'])(
+		it.each(['missing', 'wrong frame', 'short', 'substitution'])(
 			'rejects a %s Cel while preserving other recoverable drawings',
 			async (damage) => {
 				const x = makeDrawing({ id: 'x' }),
@@ -792,7 +927,11 @@ describe('SessionStorage', () => {
 					else
 						await raw.put(
 							'cels',
-							damage === 'short' ? { ...cell, pixels: new Uint8Array(3) } : { ...cell, frameId: 'other' }
+							damage === 'short'
+								? { ...cell, pixels: new Uint8Array(3) }
+								: damage === 'substitution'
+									? { ...cell, pixels: new Uint8Array(4) }
+									: { ...cell, frameId: 'other' }
 						);
 					await expect(storage.restore()).rejects.toThrow('Cel');
 					await expect(storage.readForRecovery('x')).rejects.toThrow('Cel');
@@ -839,13 +978,13 @@ describe('SessionStorage', () => {
 					[makeDrawing({ id: 'doc-1' })],
 					NOW
 				);
-				expect(puts.mock.contexts.map((store) => store instanceof IDBObjectStore && store.name)).toEqual(
-					['pins', 'workspace', 'workspace']
-				);
+				expect(
+					puts.mock.contexts.map((store) => store instanceof IDBObjectStore && store.name)
+				).toEqual(['pins', 'workspace', 'workspace']);
 				expect(puts.mock.calls[1][0]).toMatchObject({ id: 'current', tabOrder: ['doc-1'] });
-				expect(adds.mock.contexts.map((store) => store instanceof IDBObjectStore && store.name)).toEqual(
-					['cels', 'documents', 'versions', 'actions', 'actions']
-				);
+				expect(
+					adds.mock.contexts.map((store) => store instanceof IDBObjectStore && store.name)
+				).toEqual(['cels', 'documents', 'versions', 'actions', 'actions']);
 				const [cell, doc, version, opened, selected] = adds.mock.calls.map(([v]) => v);
 				expect(doc.id).toBe('doc-1');
 				expect(doc.layers[0].cels[0].key).toBe(cell.key);
@@ -898,11 +1037,11 @@ describe('SessionStorage', () => {
 					const linked = (await raw.getAll('documents')).find((row) => row.conditional);
 
 					expect(linked.conditional.key).toBe(pending.importId);
-					const abort = vi.spyOn(IDBTransaction.prototype, 'commit').mockImplementationOnce(function (
-						this: IDBTransaction
-					) {
-						this.abort();
-					});
+					const abort = vi
+						.spyOn(IDBTransaction.prototype, 'commit')
+						.mockImplementationOnce(function (this: IDBTransaction) {
+							this.abort();
+						});
 					try {
 						await expect(
 							storage.writeSession(ws, [candidate], NOW, {
@@ -915,10 +1054,17 @@ describe('SessionStorage', () => {
 						abort.mockRestore();
 					}
 					expect((await storage.getDocument('x'))?.activeLayerId).toBe('blue');
+					const absentKey = crypto.randomUUID();
 					await raw.put('documents', {
 						...linked,
-						conditional: { ...linked.conditional, key: crypto.randomUUID() }
+						conditional: { ...linked.conditional, key: absentKey }
 					});
+					await expect(storage.getDocument('x')).rejects.toThrow('binding');
+					// Model an aborted import consistently in both independent records.
+					const versions = await raw.getAll('versions');
+					const index = versions.findIndex((v) => v.token === linked.token);
+					const keys = await raw.getAllKeys('versions');
+					await raw.put('versions', { ...versions[index], conditionalKey: absentKey }, keys[index]);
 					expect((await storage.getDocument('x'))?.activeLayerId).toBe(live.activeLayerId);
 					const newer = { ...candidate, name: 'Newer', updatedAt: new Date(+NOW + delta) };
 					activeCelPixels(newer, 1)[0] = 125;
@@ -1047,9 +1193,9 @@ describe('SessionStorage', () => {
 				await storage.restore();
 				expect((await storage.getDocument('x'))?.saved).toBe(false);
 				await persistence.saveDocumentAs('x', 'Drawing');
-				await expect(new SessionPersistence(storage).saveDocumentAs('x', 'Stale name')).rejects.toThrow(
-					'already saved'
-				);
+				await expect(
+					new SessionPersistence(storage).saveDocumentAs('x', 'Stale name')
+				).rejects.toThrow('already saved');
 				expect((await storage.getDocument('x'))?.name).toBe('Drawing');
 
 				const edited = makeDrawing({ id: 'x', name: 'Drawing' });
@@ -1091,9 +1237,9 @@ describe('SessionStorage', () => {
 				return put.apply(this, args);
 			});
 			try {
-				await expect(new SessionPersistence(storage).saveDocumentAs('x', 'New name')).rejects.toThrow(
-					'metadata write failed'
-				);
+				await expect(
+					new SessionPersistence(storage).saveDocumentAs('x', 'New name')
+				).rejects.toThrow('metadata write failed');
 			} finally {
 				writes.mockRestore();
 			}
@@ -1146,7 +1292,10 @@ describe('SessionStorage', () => {
 				expect(restored?.tabs.map((tab) => tab.id)).toEqual(['y']);
 				const items = await other.review();
 				expect(items).toHaveLength(1);
-				expect(items[0]).toMatchObject({ reason: 'Unlisted drawing', other: { id: 'x', saved: false } });
+				expect(items[0]).toMatchObject({
+					reason: 'Unlisted drawing',
+					other: { id: 'x', saved: false }
+				});
 				expect(activeCelPixels(items[0].other, 0)).toEqual(new Uint8Array([0, 255, 0, 255]));
 				const copy = await other.recover(items[0], 'Recovered');
 				const tabs = (await new SessionPersistence(other).restore())!.tabs;
@@ -1163,8 +1312,56 @@ describe('SessionStorage', () => {
 			}
 		});
 
+		it.each(['timing', 'size', 'counter'])(
+			'retains an empty drawing after changing only its %s',
+			async (change) => {
+				const side = change === 'size' ? 32 : 16;
+				const initial = makeDrawing({
+					id: 'changed',
+					untitledNumber: 1,
+					width: side,
+					height: side
+				});
+				const doc: DocumentRecord = {
+					...initial,
+					automaticLayerNames: { [initial.activeLayerId]: { kind: 'pixel', number: 1 } }
+				};
+				expectPixelLayer(doc.layers[0]).cels[0].pixels = new Uint8Array(side * side * 4);
+				if (change === 'timing') doc.frames[0].durationMs = 250;
+				if (change === 'counter') doc.nextLayerNumber++;
+				await storage.writeSession(workspaceWithTabs([doc.id]), [doc], NOW);
+				await storage.writeSession(workspaceWithTabs([]), [], NOW);
+				storage.close();
+				storage = await SessionStorage.open();
+				await storage.writeSession(workspaceWithTabs([]), [], NOW);
+				expect((await storage.review())[0].other).toMatchObject({
+					width: side,
+					frames: doc.frames,
+					nextLayerNumber: doc.nextLayerNumber
+				});
+			}
+		);
+
+		it.each(['duration', 'counter', 'width', 'duplicate', 'bytes'])(
+			'rejects invalid %s before replacing a saved drawing',
+			async (field) => {
+				const doc = makeDrawing();
+				await seedDrawing(storage, doc);
+				if (field === 'duration') doc.frames[0].durationMs = 65535;
+				if (field === 'counter') doc.nextLayerNumber = 0xffffffff;
+				if (field === 'width') doc.width = Infinity;
+				if (field === 'duplicate') doc.layers.push(doc.layers[0]);
+				if (field === 'bytes') expectPixelLayer(doc.layers[0]).cels[0].pixels = new Uint8Array(3);
+				await expect(
+					storage.writeSession(workspaceWithTabs([doc.id]), [doc], NOW)
+				).rejects.toThrow();
+				expect((await storage.getDocument(doc.id))?.frames[0].durationMs).toBe(100);
+			}
+		);
+
 		it('collects the closed blank and its bytes only after the last reader releases it', async () => {
-			const initial = makeDrawing({ id: 'blank', untitledNumber: 1 });
+			const initial = makeDrawing({ id: 'blank', untitledNumber: 1, width: 16, height: 16 });
+			expectPixelLayer(initial.layers[0]).cels[0].pixels = new Uint8Array(16 * 16 * 4);
 			const blank: DocumentRecord = {
 				...initial,
 				automaticLayerNames: { [initial.activeLayerId]: { kind: 'pixel', number: 1 } }
@@ -1366,7 +1563,10 @@ describe('SessionStorage', () => {
 				await seedDrawing(peer, { ...doc, name: 'Peer', saved: true });
 				expect(await new SessionPersistence(storage).isDocumentSaved(doc.id)).toBe(false);
 				await storage.deleteDocument(doc.id, workspaceWithTabs([]));
-				expect((await peer.restore()).docs.get(doc.id)).toMatchObject({ name: 'Peer', saved: true });
+				expect((await peer.restore()).docs.get(doc.id)).toMatchObject({
+					name: 'Peer',
+					saved: true
+				});
 				expect(await peer.review()).toEqual([]);
 			} finally {
 				peer.close();

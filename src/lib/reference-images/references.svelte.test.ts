@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createFakeDirtyNotifier, type FakeDirtyNotifier } from '$lib/canvas/editor-session/fake-dirty-notifier';
+import { pngHeader } from './image-header-fixture';
 import { References } from './references.svelte';
 import type { ReferenceImage } from './reference-image-types';
 import type { ReferenceWindowState } from './reference-window-state-types';
@@ -364,7 +365,7 @@ describe('References', () => {
 
 	describe('importToGallery', () => {
 		function makeFile(name: string, type = 'image/png', size = 1): File {
-			return new File([new Uint8Array(size)], name, { type });
+			return new File([size === 1 ? pngHeader(100, 100) : new Uint8Array(size)], name, { type });
 		}
 
 		afterEach(() => {
@@ -379,7 +380,8 @@ describe('References', () => {
 			const store = new References({ notifier });
 
 			const result = await store.importToGallery(
-				[makeFile('a.png'), makeFile('b.png')],
+				[new File([pngHeader(100, 50)], 'a.png', { type: 'image/png' }),
+					new File([pngHeader(200, 80)], 'b.png', { type: 'image/png' })],
 				'doc-1'
 			);
 
@@ -441,7 +443,7 @@ describe('References', () => {
 
 	describe('importDroppedBatch', () => {
 		function makeFile(name: string, type = 'image/png'): File {
-			return new File([new Uint8Array([0])], name, { type });
+			return new File([pngHeader(100, 100)], name, { type });
 		}
 
 		const VIEWPORT = { width: 1000, height: 800 };

@@ -66,9 +66,10 @@ test('a concurrent close stands and the later edit reopens via Recovery', async 
 	await flush(page);
 	const other = await otherEditor(page);
 	await expect(other.getByRole('tab')).toHaveCount(2);
+	// Closing now submits the layout immediately. Hold that same write before it starts.
+	await holdCompletion(page);
 	await page.getByRole('button', { name: 'Close Untitled 2' }).click();
 	await expect(page.getByRole('tab')).toHaveCount(1);
-	await holdCompletion(page);
 	await page.getByRole('button', { name: 'Saved Works' }).click();
 	await page.waitForFunction(() => document.documentElement.dataset.writeHeld === 'yes');
 	const canvas = other.getByRole('application', { name: 'Pixel art canvas' });

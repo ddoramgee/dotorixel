@@ -198,3 +198,53 @@ test.describe('Stroke auto-save', () => {
 		expect(await readStoredActiveDocument(page)).toEqual(before);
 	});
 });
+
+for (const action of ['second stroke', 'undo']) {
+	test(`close during collection preserves the ${action} after the first stroke commits`, async ({ editorPage }) => {
+		const { page, canvas, history } = editorPage;
+		const context = page.context();
+		const art = await page.evaluate(readArtGeometry);
+		const box = (await canvas.canvasLocator.boundingBox())!;
+		const cellSize = (art.artRight - art.artLeft + 1) / 16;
+		const click = (column: number) => page.mouse.click(
+			box.x + (art.artLeft + (column + 0.5) * cellSize) * art.cssWidth / art.canvasWidth,
+			box.y + (art.artTop + 6.5 * cellSize) * art.cssHeight / art.canvasHeight
+		);
+		await page.evaluate(() => {
+			const getAll = IDBObjectStore.prototype.getAll;
+			IDBObjectStore.prototype.getAll = function (...args) {
+				const result = getAll.apply(this, args);
+				if (this.name !== 'versions' || this.transaction.mode !== 'readwrite') return result;
+				IDBObjectStore.prototype.getAll = getAll;
+				const deadline = performance.now() + 5000;
+				const hold = () => {
+					if (performance.now() < deadline) this.get(0).onsuccess = hold;
+				};
+				hold();
+				document.documentElement.dataset.collecting = 'yes';
+				return result;
+			};
+		});
+		await click(8);
+		await page.waitForFunction(() => document.documentElement.dataset.collecting === 'yes');
+		if (action === 'undo') await history.undo();
+		else await click(10);
+		const closed = page.waitForEvent('close');
+		await page.close({ runBeforeUnload: true });
+		await closed;
+		const reopened = await context.newPage();
+		await reopened.goto('/robots.txt');
+		const stored = (await reopened.evaluate(readDatabase))!;
+		const layer = stored.docs[0].layers[0];
+		if (layer.kind !== 'pixel') throw Error('Missing paint layer');
+		const expected = new Uint8Array(16 * 16 * 4);
+		if (action === 'second stroke') {
+			expected[(6 * 16 + 8) * 4 + 3] = 255;
+			expected[(6 * 16 + 10) * 4 + 3] = 255;
+		}
+		expect(layer.cels[0].pixels).toEqual(expected);
+		await reopened.goto('/editor');
+		await waitForSessionRestored(reopened);
+		expect(await reopened.evaluate(readDatabase)).toEqual(stored);
+	});
+}

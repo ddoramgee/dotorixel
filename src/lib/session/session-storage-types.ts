@@ -63,6 +63,7 @@ export interface ReferenceLayerRecord {
 	visible: boolean;
 	opacity: number;
 	sourceBlob: Blob;
+	sourceChecksum?: number;
 	naturalWidth: number;
 	naturalHeight: number;
 	placement: ReferencePlacementRecord;
@@ -76,6 +77,11 @@ export interface MarqueeRecord {
 }
 
 export const DEFAULT_FRAME_DURATION_MS = 100;
+
+/** Stored durations must round-trip through the web binding without clamping. */
+export function isFrameDuration(ms: number) {
+	return Number.isInteger(ms) && ms >= 1 && ms <= 60_000;
+}
 
 export interface FrameRecord {
 	id: string;

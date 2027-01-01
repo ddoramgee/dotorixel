@@ -1,12 +1,15 @@
 <script lang="ts">
+	import { openReferenceBitmap } from '$lib/reference-images/image-bounds';
 	import { recoveryLabel } from '$lib/ui-editor/recovery-label';
 	import * as m from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
-	import type { RecoveryItem } from '$lib/session/session-storage';
+	import type { RecoveryItem, Unavailable } from '$lib/session/session-storage';
 	import { compositeForExportSummary, type DocumentRecord } from '$lib/session/session-storage-types';
 	import { documentName } from '$lib/canvas/automatic-names';
 	let {
 		items,
+		unavailable,
+		onRetry,
 		initial,
 		onClose,
 		onSave,
@@ -15,6 +18,8 @@
 		onSaved
 	}: {
 		items: RecoveryItem[];
+		unavailable: Unavailable[];
+		onRetry: () => Promise<void>;
 		initial?: RecoveryItem;
 		onClose: () => void;
 		onSave: (item: RecoveryItem, name: string) => Promise<void>;
@@ -62,7 +67,7 @@
 		(async () => {
 			const ctx = c.getContext('2d')!;
 			if (ref && show && ref.visible) {
-				const b = await createImageBitmap(ref.sourceBlob);
+				const b = await openReferenceBitmap(ref.sourceBlob);
 				if (stopped) {
 					b.close();
 					return;
@@ -111,7 +116,7 @@
 </script>
 <dialog bind:this={dialog} aria-labelledby="review-title" oncancel={cancel}>
 	<header>
-		<h2 id="review-title">{m.recovery_title()} ({items.length})</h2>
+		<h2 id="review-title">{m.recovery_title()} ({items.length + unavailable.length})</h2>
 		<button disabled={busy} onclick={onClose}>{m.action_close()}</button>
 	</header>
 	{#if pin}
@@ -145,7 +150,7 @@
 			<button disabled={busy} onclick={() => select()}>{m.recovery_back()}</button>
 			<button disabled={busy} onclick={() => act(false)}>{m.recovery_later()}</button>
 			{#if stale || pin.damaged}
-				<button onclick={async () => { await onRefresh(); select(); }}>{m.session_restore_retry()}</button>
+				<button onclick={async () => { if (pin?.damaged) await onRetry(); else { await onRefresh(); select(); } }}>{m.session_restore_retry()}</button>
 			{:else}
 				<button class="primary" disabled={busy || !name.trim()} onclick={() => act(true)}>
 					{busy ? m.recovery_saving() : message ? m.autosave_retry() : m.recovery_save()}
@@ -153,6 +158,10 @@
 			{/if}
 		</footer>
 	{:else}
+		{#each unavailable as entry}
+			<p>{entry.name} · {m.recovery_unreadable()}</p>
+			<button onclick={onRetry}>{m.session_restore_retry()}</button>
+		{/each}
 		{#each items as item, i}
 			<button onclick={() => select(item)}>
 				{m.recovery_compare({ number: i + 1 })} · {documentName(item.other)} · {recoveryLabel(item.reason)}

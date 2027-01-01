@@ -12,7 +12,7 @@ None.
 
 ## Last Completed
 
-[WEB-015 — Independent web drawing storage](../issues/WEB-015-reference-exit.md) on `ddoramgee/web/storage-next` — Web 1.3 follow-up. [Storage and restart checks](../docs/notes/web-storage.en.md) cover overlapping exits and recoverable concurrent edits. Old databases remain untouched. Local only, pending integration.
+[WEB-015 — Independent web drawing storage](../issues/WEB-015-reference-exit.md) on `ddoramgee/web/storage-next` — Web 1.3 follow-up. [Release checks](../docs/notes/web-storage.en.md#release-review) cover reference-only restarts, isolated recovery, late edits, upgrades and overlapping exits. Existing V7 drawings stay in the old database and do not appear automatically. Local only, pending integration.
 
 1.3 — [WEB-013 research summary](../issues/WEB-013-canvas320.md) on `ddoramgee/web-canvas-research-integration`. The [measurements and independent proposals](../docs/research/web-013.md) inform the pending policy review. [Restore the full study](../docs/research/web-013.md#archive) from the remote tag `archive/web-013`. Keep 256 px per axis.
 

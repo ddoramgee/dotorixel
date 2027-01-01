@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { StorageUpdateRequired } from '$lib/session/version-store';
+	import type { Unavailable } from '$lib/session/session-storage';
+	import { isInitialDrawing } from '$lib/canvas/blank-detection';
 	import { recoveryLabel } from '$lib/ui-editor/recovery-label';
 	import { CircleAlert } from 'lucide-svelte';
 	import { onMount, untrack, tick } from 'svelte';
@@ -85,7 +88,10 @@
 	let canvasContainerEl: HTMLDivElement | undefined = $state();
 	const viewportLayout = new TabViewportLayout();
 	let session = $state.raw<SessionHandle>();
-	let startup = $state<'loading' | 'blocked' | 'failed'>('loading');
+	let invalid = $state<'saving' | 'reload' | 'unsaved'>();
+	let unavailable = $state.raw<Unavailable[]>([]);
+	let startup = $state<'loading' | 'blocked' | 'failed' | 'update'>('loading');
+	let canIsolate = $state(false);
 	let recoveryDrawings = $state.raw<readonly RecoveryDrawing[]>([]);
 	let items = $state.raw<RecoveryItem[]>([]);
 	let reviewing = $state(false),
@@ -95,7 +101,10 @@
 		if (!session) return;
 		const n = ++latest,
 			next = await session.review();
-		if (n === latest) items = next;
+		if (n === latest) {
+			items = next.items;
+			unavailable = next.unavailable;
+		}
 	}
 	function review(item?: RecoveryItem) {
 		reviewing = true;
@@ -196,7 +205,14 @@
 		}
 	}
 
-	function flushSession() {
+	function flushSession(event?: BeforeUnloadEvent) {
+		if (invalid) {
+			if (invalid !== 'reload' && event) {
+				event.preventDefault();
+				event.returnValue = true;
+			}
+			return;
+		}
 		void session?.flush('exit').catch((error) => console.error('Session flush failed:', error));
 	}
 
@@ -335,14 +351,24 @@
 
 		closingTabs.add(tab);
 		try {
-			const isSaved = await session?.isDocumentSaved(tab.documentId);
-			if (isSaved || tab.isDocumentBlank()) await session?.flush();
-			const needsSavePromptAfterWait = !isSaved && !tab.isDocumentBlank();
-			if (needsSavePromptAfterWait) {
-				if (!modal.isOpen) modal.openSave(tab.documentId);
+			if (!session) return;
+			const id = tab.documentId;
+			const isSaved = await session.isDocumentSaved(id);
+			while (workspace.tabs.includes(tab)) {
+				workspace.finishTabInteraction(tab);
+				if (!isSaved && !isInitialDrawing(tab.toSnapshot())) {
+					if (!modal.isOpen) modal.openSave(id);
+					return;
+				}
+				const generation = session.generation(id);
+				await session.flush();
+				if (tab.isDrawing || session.generation(id) !== generation) continue;
+				closeRequestedTab(tab);
+				await session.flush();
 				return;
 			}
-			closeRequestedTab(tab);
+		} catch (error) {
+			console.error('Could not finish closing the drawing', error);
 		} finally {
 			closingTabs.delete(tab);
 		}
@@ -351,10 +377,19 @@
 	async function handleSaveDialogSave(name?: string) {
 		const tab = saveTarget;
 		if (!tab) return;
-		await session?.flush();
-		await session?.saveDocumentAs(tab.documentId, name);
+		if (!session) return;
+		const generation = session.generation(tab.documentId);
+		await session.flush();
+		await session.saveDocumentAs(tab.documentId, name);
+		while (session.generation(tab.documentId) !== generation || tab.isDrawing) {
+			workspace.finishTabInteraction(tab);
+			const latest = session.generation(tab.documentId);
+			await session.flush();
+			if (!tab.isDrawing && latest === session.generation(tab.documentId)) break;
+		}
 		modal.close();
 		closeRequestedTab(tab);
+		await session.flush();
 	}
 
 	async function handleSaveDialogDelete() {
@@ -372,7 +407,7 @@
 	}
 	async function handleBrowseSavedWork() {
 		await refresh();
-		if (items.length) return review();
+		if (items.length || unavailable.length) return review();
 		return showSaved();
 	}
 	async function showSaved() {
@@ -587,13 +622,60 @@
 	}
 
 	function handleEditorKeyDown(event: KeyboardEvent) {
-		if (!session || modal.isOpen) return;
+		if (!session || invalid || modal.isOpen) return;
 		input.handleKeyDown(event);
 	}
 
 	function handleEditorKeyUp(event: KeyboardEvent) {
-		if (!session || modal.isOpen) return;
+		if (!session || invalid || modal.isOpen) return;
 		input.handleKeyUp(event);
+	}
+
+	function startSession(isolate = false) {
+		startup = 'loading';
+		openSession({
+			isolate,
+			onInvalid: result => {
+				invalid = result;
+				modal.close();
+				recoveryDrawings = workspace.tabs.map(tab => ({
+					name: tab.name, pixels: tab.document.composite_for_export(),
+					sources: { still: tab.exportableSnapshot, document: () => tab.document }
+				}));
+			},
+			onUpgradeBlockedChange: (blocked) => { startup = blocked ? 'blocked' : 'loading'; },
+			onStorageChange: () => void refresh().catch(error => console.warn('Could not refresh recovery list', error)),
+			onSaveProblemChange: (problem) => { saveProblem = problem; },
+			gridColor: '#ECE5D9',
+			foregroundColor: { r: 0, g: 0, b: 0, a: 255 }
+		}).then((result) => {
+			workspace = result.workspace;
+			input = result.input;
+			session = result.session;
+
+			void refresh().then(() => {
+				if ((items.length || unavailable.length) && !result.session.hasOpen()) review();
+			}).catch(error => console.warn('Could not read recovery list', error));
+			for (const tab of workspace.tabs) {
+				viewportLayout.skipFirstFit(tab);
+			}
+			document.documentElement.dataset.sessionState = 'restored';
+		}).catch((error) => {
+			canIsolate = error instanceof SessionRecoveryError;
+			if (error instanceof SessionRecoveryError) recoveryDrawings = error.drawings;
+			console.error('Could not restore workspace', error instanceof SessionRecoveryError ? error.cause : error);
+			startup = error instanceof StorageUpdateRequired ? 'update' : 'failed';
+			document.documentElement.dataset.sessionState = 'failed';
+		});
+	}
+
+	async function retryOpening() {
+		try {
+			await session?.flush();
+			window.location.reload();
+		} catch (error) {
+			console.error('Could not store the other drawings before retrying', error);
+		}
 	}
 
 	onMount(() => {
@@ -606,30 +688,7 @@
 		// on persisted state before the swap would race.
 		document.documentElement.dataset.sessionState = 'loading';
 
-		openSession({
-			onUpgradeBlockedChange: (blocked) => { startup = blocked ? 'blocked' : 'loading'; },
-			onStorageChange: () => void refresh().catch(error => console.warn('Could not refresh recovery list', error)),
-			onSaveProblemChange: (problem) => { saveProblem = problem; },
-			gridColor: '#ECE5D9',
-			foregroundColor: { r: 0, g: 0, b: 0, a: 255 }
-		}).then((result) => {
-			workspace = result.workspace;
-			input = result.input;
-			session = result.session;
-
-			void refresh().then(() => {
-				if (items.length && !result.session.hasOpen()) review();
-			}).catch(error => console.warn('Could not read recovery list', error));
-			for (const tab of workspace.tabs) {
-				viewportLayout.skipFirstFit(tab);
-			}
-			document.documentElement.dataset.sessionState = 'restored';
-		}).catch((error) => {
-			if (error instanceof SessionRecoveryError) recoveryDrawings = error.drawings;
-			console.error('Could not restore workspace', error instanceof SessionRecoveryError ? error.cause : error);
-			startup = 'failed';
-			document.documentElement.dataset.sessionState = 'failed';
-		});
+		startSession();
 
 		document.addEventListener('visibilitychange', handleVisibilityChange);
 
@@ -723,10 +782,10 @@
 {/snippet}
 
 {#snippet saveBanner()}
-	{#if items.length && !saveProblem}
+	{#if (items.length || unavailable.length) && !saveProblem}
 		{@const fresh = items.find(item => !item.deferred)}
 		<div class="save-banner recovery-banner">
-			<button onclick={() => review()}>{m.recovery_title()} ({items.length})</button>
+			<button onclick={() => review()}>{m.recovery_title()} ({items.length + unavailable.length})</button>
 			{#if fresh}
 				<span role="status">
 					{m.recovery_available()} {recoveryLabel(fresh.reason)}
@@ -753,8 +812,16 @@
 	{/if}
 {/snippet}
 
-{#if !session}
-	{#if startup === 'failed'}
+{#if invalid}
+	<div class="save-banner" role="alert">
+		<span>{invalid === 'saving' ? m.session_saving() : invalid === 'unsaved' ? m.session_disconnected() : m.session_reload()}</span>
+		<button disabled={invalid === 'saving'} onclick={() => window.location.reload()}>{m.session_restore_retry()}</button>
+	</div>
+	<RecoveryExports drawings={recoveryDrawings} />
+{:else if !session}
+	{#if startup === 'update'}
+		<div class="save-banner" role="alert">{m.session_update()}</div>
+	{:else if startup === 'failed'}
 		<div class="save-banner" role="alert">
 			<CircleAlert size={20} color="#924600" aria-hidden="true" />
 			<span>{recoveryDrawings.length ? m.session_recovery_available() : m.session_restore_failed()}</span>
@@ -762,7 +829,8 @@
 				{m.session_restore_retry()}
 			</button>
 		</div>
-		{#if recoveryDrawings.length}
+		{#if canIsolate}
+			<button class="retry-save" onclick={() => startSession(true)}>{m.session_continue()}</button>
 			<RecoveryExports drawings={recoveryDrawings} />
 		{/if}
 	{:else}
@@ -1226,6 +1294,8 @@
 		onSave={copy}
 		onLater={later}
 		onRefresh={refresh}
+		{unavailable}
+		onRetry={retryOpening}
 		onSaved={showSaved}
 	/>
 {:else if layout.isDocked && activeModal?.kind === 'savedWork'}

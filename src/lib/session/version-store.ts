@@ -1,9 +1,11 @@
+import type { CelLink } from './cel-storage';
 import { openDB, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import type {
 	DocumentRecord,
 	ReferenceLayerRecord,
 	CelLayer,
-	WorkspaceRecord
+	WorkspaceRecord,
+	SelectionClipboardRecord
 } from './session-storage-types';
 
 export type Descriptor = Omit<ReferenceLayerRecord, 'sourceBlob'>;
@@ -20,14 +22,16 @@ export interface Version {
 	base?: string;
 	prior?: string[];
 	blank?: boolean;
+	conditionalKey?: string;
 	role?: 'head' | 'branch' | 'pinned';
 }
 export interface Manifest extends Omit<DocumentRecord, 'layers'> {
 	life: string;
 	token: string;
-	layers: (Descriptor | (Omit<CelLayer, 'cels'> & { cels: { frameId: string; key: string }[] }))[];
+	layers: (Descriptor | (Omit<CelLayer, 'cels'> & { cels: CelLink[] }))[];
 	key?: string;
 	conditional?: Choice;
+	imported?: boolean;
 }
 export interface Opening {
 	life: string;
@@ -65,24 +69,109 @@ export type Tx = IDBPTransaction<unknown, typeof stores, 'readwrite'>;
 export type Read = Tx | IDBPTransaction<unknown, typeof stores, 'readonly'>;
 export const uuid = () => crypto.randomUUID();
 
-export function openDatabase(onBlocked?: (blocked: boolean) => void) {
-	return openDB('dotorixel-studio', 1, {
-		blocked: () => onBlocked?.(true),
-		upgrade(db) {
-			onBlocked?.(false);
-			db.createObjectStore('versions', { autoIncrement: true }).createIndex('life', 'life');
-			db.createObjectStore('documents', { keyPath: 'token' });
-			db.createObjectStore('cels', { keyPath: ['life', 'key'] });
-			db.createObjectStore('imports', { keyPath: ['life', 'key'] });
-			db.createObjectStore('originals', { keyPath: ['life', 'key'] });
-			db.createObjectStore('pins', { keyPath: ['life', 'writer'] });
-			db.createObjectStore('workspace', { keyPath: 'id' });
-			db.createObjectStore('actions', { autoIncrement: true });
-			db.createObjectStore('keep', { keyPath: 'life' });
-			db.createObjectStore('retired', { keyPath: 'life' });
-			db.createObjectStore('decisions', { keyPath: 'token' });
-		}
-	});
+const format = {
+	layout: 2,
+	build: 'web-storage-2',
+	required: ['cel-parts', 'import-proof', 'detached-media']
+};
+
+export class StorageUpdateRequired extends Error {}
+
+function checkLayout(tx: IDBPTransaction<unknown, string[], IDBTransactionMode>) {
+	const paths = {
+		versions: null,
+		actions: null,
+		documents: 'token',
+		decisions: 'token',
+		workspace: 'id',
+		originals: ['life', 'key'],
+		imports: ['life', 'key'],
+		cels: ['life', 'key'],
+		keep: 'life',
+		retired: 'life',
+		pins: ['life', 'writer']
+	};
+	if (tx.objectStoreNames.length !== stores.length) throw new StorageUpdateRequired();
+	for (const name of stores) {
+		const store = tx.objectStore(name);
+		if (
+			JSON.stringify(store.keyPath) !== JSON.stringify(paths[name]) ||
+			store.autoIncrement !== (paths[name] === null) ||
+			store.indexNames.length !== (name === 'versions' ? 1 : 0)
+		)
+			throw new StorageUpdateRequired();
+	}
+	const versions = tx.objectStore('versions');
+	if (
+		!versions.indexNames.contains('life') ||
+		versions.index('life').keyPath !== 'life' ||
+		versions.index('life').unique ||
+		versions.index('life').multiEntry
+	)
+		throw new StorageUpdateRequired();
+}
+
+export async function openDatabase(
+	onBlocked?: (blocked: boolean) => void,
+	onInvalid?: (reason: 'upgrade' | 'terminated') => void
+) {
+	let incompatible = false;
+	let db: IDBPDatabase | undefined;
+	try {
+		db = await openDB('dotorixel-studio', 2, {
+			blocked: () => onBlocked?.(true),
+			blocking: () => {
+				try {
+					onInvalid?.('upgrade');
+				} finally {
+					db?.close();
+				}
+			},
+			terminated: () => onInvalid?.('terminated'),
+			upgrade(db, old, _, tx) {
+				onBlocked?.(false);
+				if (old) {
+					// Only the complete eleven-store preview is readable. Abort the
+					// version change for earlier layouts without modifying their data.
+					try {
+						checkLayout(tx);
+					} catch {
+						incompatible = true;
+						tx.abort();
+					}
+					return;
+				}
+				db.createObjectStore('versions', { autoIncrement: true }).createIndex('life', 'life');
+				db.createObjectStore('documents', { keyPath: 'token' });
+				db.createObjectStore('cels', { keyPath: ['life', 'key'] });
+				db.createObjectStore('imports', { keyPath: ['life', 'key'] });
+				db.createObjectStore('originals', { keyPath: ['life', 'key'] });
+				db.createObjectStore('pins', { keyPath: ['life', 'writer'] });
+				db.createObjectStore('workspace', { keyPath: 'id' });
+				db.createObjectStore('actions', { autoIncrement: true });
+				db.createObjectStore('keep', { keyPath: 'life' });
+				db.createObjectStore('retired', { keyPath: 'life' });
+				db.createObjectStore('decisions', { keyPath: 'token' });
+			}
+		});
+		const tx = db.transaction([...db.objectStoreNames]);
+		checkLayout(tx);
+		const marker = (await tx.objectStore('workspace').get('current'))?.format;
+		if (
+			marker !== undefined &&
+			(marker?.layout !== format.layout ||
+				typeof marker.build !== 'string' ||
+				!Array.isArray(marker.required) ||
+				marker.required.some((feature: string) => !format.required.includes(feature)))
+		)
+			throw new StorageUpdateRequired();
+		return db;
+	} catch (error) {
+		db?.close();
+		if (incompatible || (error instanceof Error && error.name === 'VersionError'))
+			throw new StorageUpdateRequired();
+		throw error;
+	}
 }
 
 // Failed requests abort the transaction. Observe its single completion promise.
@@ -151,11 +240,27 @@ export async function catalog(tx: Read) {
 		? selections.at(-1)
 		: strip[Math.min(fallback, strip.length - 1)]?.opening;
 	const byId = new Map<string, Version>();
+	const ambiguous = new Set<string>();
 	for (const head of heads.values()) {
-		if (byId.has(head.id)) throw Error('Ambiguous drawing identity');
+		if (byId.has(head.id) || ambiguous.has(head.id)) {
+			ambiguous.add(head.id);
+			byId.delete(head.id);
+			continue;
+		}
 		byId.set(head.id, head);
 	}
-	return { versions, heads, branches, strip, selected, byId, closedBlank, retired, actions };
+	return {
+		versions,
+		heads,
+		branches,
+		strip,
+		selected,
+		byId,
+		ambiguous,
+		closedBlank,
+		retired,
+		actions
+	};
 }
 export type Catalog = Awaited<ReturnType<typeof catalog>>;
 
@@ -163,6 +268,8 @@ export async function workspace(tx: Read, v: Catalog) {
 	const layout: Layout | undefined = await tx.objectStore('workspace').get('current');
 	if (!layout) return;
 	const tabOrder = v.strip.map((o) => v.heads.get(o.life)!.id);
+	const clipboard = await tx.objectStore('workspace').get('clipboard');
+	if (clipboard) layout.sharedState.selectionClipboard = clipboard.value;
 	const result: WorkspaceRecord = {
 		...layout,
 		tabOrder,
@@ -178,34 +285,83 @@ export async function workspace(tx: Read, v: Catalog) {
 		const id = v.heads.get(life)!.id;
 		const view = await tx.objectStore('workspace').get([life]);
 		if (view?.viewport) result.viewports[id] = view.viewport;
-		if (view?.references) result.references![id] = view.references;
+		const images = await tx
+			.objectStore('workspace')
+			.getAll(IDBKeyRange.bound(['image', life], ['image', life, []]));
+		if (images.length) {
+			const ids: string[] = (await tx.objectStore('workspace').get(['gallery', life]))?.ids ?? [];
+			const rank = new Map(ids.map((key, i) => [key, i]));
+			const position = (key: string) => rank.get(key) ?? ids.length;
+			result.references![id] = images
+				.map((image) => image.value)
+				.sort((a, b) => position(a.id) - position(b.id));
+		} else if (view?.references) result.references![id] = view.references;
 		if (view?.displayStates) result.displayStates![id] = view.displayStates;
 	}
 	return result;
+}
+
+export interface Media {
+	galleries: Map<string, string[]>;
+	clipboard?: SelectionClipboardRecord | null;
+}
+
+export function mediaOf(w: WorkspaceRecord, lives: string[]): Media {
+	const clip = w.sharedState.selectionClipboard;
+	return {
+		galleries: new Map(
+			lives.map((life, i) => [life, w.references?.[w.tabOrder[i]]?.map((r) => r.id) ?? []])
+		),
+		clipboard: clip && { ...clip, pixels: clip.pixels.slice() }
+	};
+}
+
+function sameClipboard(a: Media['clipboard'], b: Media['clipboard']) {
+	if (!a || !b) return !a && !b;
+	return (
+		a.width === b.width &&
+		a.height === b.height &&
+		a.pixels.length === b.pixels.length &&
+		a.pixels.every((byte, i) => byte === b.pixels[i])
+	);
 }
 
 export function writeLayout(
 	tx: Tx,
 	w: WorkspaceRecord,
 	lives: string[],
-	selections: Map<string, unknown>
+	selections: Map<string, unknown>,
+	prior: Media[]
 ) {
-	const { viewports, references, displayStates, ...layout } = w;
-	enqueue(tx.objectStore('workspace').put({ ...layout, id: 'current', lives }));
+	const { viewports, references, displayStates, sharedState, ...layout } = w;
+	const { selectionClipboard, ...settings } = sharedState;
+	const media = mediaOf(w, lives);
+	const store = tx.objectStore('workspace');
+	if (prior.some((p) => !sameClipboard(p.clipboard, selectionClipboard)))
+		enqueue(store.put({ id: 'clipboard', value: selectionClipboard ?? null }));
+	enqueue(store.put({ ...layout, sharedState: settings, id: 'current', lives, format }));
 	lives.forEach((life, i) => {
 		const id = w.tabOrder[i];
+		const ids = media.galleries.get(life)!;
+		const previous = prior.map((p) => p.galleries.get(life) ?? []);
+		if (previous.some((old) => old.length !== ids.length || old.some((key, j) => key !== ids[j]))) {
+			enqueue(store.put({ id: ['gallery', life], ids }));
+			for (const image of references?.[id] ?? [])
+				if (previous.some((old) => !old.includes(image.id)))
+					enqueue(store.put({ id: ['image', life, image.id], value: image }));
+			for (const key of new Set(previous.flat()))
+				if (!ids.includes(key)) enqueue(store.delete(['image', life, key]));
+		}
 		enqueue(
-			tx
-				.objectStore('workspace')
-				.put({
-					id: [life],
-					selection: selections.get(life),
-					viewport: viewports[id],
-					references: references?.[id],
-					displayStates: displayStates?.[id]
-				})
+			store.put({
+				id: [life],
+				selection: selections.get(life),
+				viewport: viewports[id],
+				displayStates: displayStates?.[id]
+			})
 		);
 	});
+	return media;
 }
 
 // A tab may remain suspended for hours. Timeouts would let another writer
@@ -234,12 +390,13 @@ export async function expiredPins(db: IDBPDatabase) {
 // Fold only committed receipts. A crash before or during collection leaves
 // the same logical heads. Keep pending writer bases even after a peer delete.
 export async function compact(
-	db: IDBPDatabase,
+	tx: Tx,
 	expired: [string, string][],
 	writer: string,
-	acknowledged: Version[]
+	acknowledged: Version[],
+	checkRetained: (tx: Tx, version: Version, blank: boolean) => Promise<void>
 ) {
-	const tx = db.transaction(stores, 'readwrite');
+	enqueue(tx.done);
 	try {
 		for (const key of expired) enqueue(tx.objectStore('pins').delete(key));
 		const v = await catalog(tx);
@@ -255,10 +412,15 @@ export async function compact(
 			}
 		}
 		const retained = new Set(pins.flatMap((p) => p.tokens));
-		const changed = new Set(expired.map(([life]) => life));
+		const removing = new Set<string>();
 		const copied = new Set<string>();
 		for (const decision of await tx.objectStore('decisions').getAll())
-			if (decision.destination) copied.add(decision.token);
+			if (decision.destination && decision.verified) {
+				const destination = v.heads.get(decision.destination);
+				if (destination) await checkRetained(tx, destination, false);
+				else if (!v.retired.has(decision.destination)) continue;
+				copied.add(decision.token);
+			} else if (decision.destination) retained.add(decision.token);
 		for (const [index, row] of v.versions.entries()) {
 			if (!retained.has(row.token)) {
 				if (copied.has(row.token)) {
@@ -270,6 +432,7 @@ export async function compact(
 					!v.strip.some((o) => o.life === row.life) &&
 					!(await tx.objectStore('keep').getKey(row.life))
 				) {
+					await checkRetained(tx, row, true);
 					v.heads.delete(row.life);
 				}
 			}
@@ -282,10 +445,10 @@ export async function compact(
 							? 'pinned'
 							: undefined;
 			if (role && row.role === role) continue;
-			changed.add(row.life);
 			if (role) {
 				enqueue(tx.objectStore('versions').put({ ...row, role, prior: undefined }, keys[index]));
 			} else {
+				removing.add(row.life);
 				enqueue(tx.objectStore('versions').delete(keys[index]));
 				enqueue(tx.objectStore('documents').delete(row.token));
 				enqueue(tx.objectStore('decisions').delete(row.token));
@@ -305,7 +468,7 @@ export async function compact(
 		}
 		const open = new Set(v.strip.map((o) => o.life));
 		for (const key of await tx.objectStore('workspace').getAllKeys()) {
-			if (Array.isArray(key) && !open.has(String(key[0])))
+			if (Array.isArray(key) && !open.has(String(key.length === 1 ? key[0] : key[1])))
 				enqueue(tx.objectStore('workspace').delete(key));
 		}
 		for (const life of v.retired) {
@@ -315,15 +478,20 @@ export async function compact(
 			)
 				enqueue(tx.objectStore('retired').delete(life));
 		}
-		for (const life of changed) {
+		for (const life of removing) {
 			const versions: Version[] = await tx.objectStore('versions').index('life').getAll(life);
 			const cels = new Set<string>(),
 				sources = new Set<string>();
 			for (const version of versions) {
+				await checkRetained(tx, version, false);
 				const doc: Manifest = await tx.objectStore('documents').get(version.token);
 				if (doc.schemaVersion !== 1) throw Error('Cannot collect unknown schemaVersion');
 				for (const layer of doc.layers)
-					if (layer.kind === 'pixel') for (const cel of layer.cels) cels.add(cel.key);
+					if (layer.kind === 'pixel')
+						for (const cel of layer.cels) {
+							cels.add(cel.key);
+							for (const part of cel.parts ?? []) cels.add(part);
+						}
 				if (doc.key) sources.add(doc.key);
 				if (doc.conditional) sources.add(doc.conditional.key);
 			}
@@ -332,7 +500,11 @@ export async function compact(
 				const store = tx.objectStore(name);
 				const live = name === 'cels' ? cels : sources;
 				for (const key of await store.getAllKeys(range)) {
-					if (Array.isArray(key) && !live.has(String(key[1]))) enqueue(store.delete(key));
+					if (Array.isArray(key) && !live.has(String(key[1]))) {
+						enqueue(store.delete(key));
+						if (name === 'imports')
+							enqueue(tx.objectStore('workspace').delete('import/' + life + '/' + key[1]));
+					}
 				}
 			}
 		}

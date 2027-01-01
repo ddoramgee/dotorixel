@@ -25,7 +25,7 @@ import {
 	singleLayerDocument,
 	viewportOps
 } from '../wasm-backend';
-import { isBlankCanvas } from '../blank-detection';
+import { isBlankCanvas, DEFAULT_CANVAS_DIMENSION } from '../blank-detection';
 import type { ViewportData, ViewportSize } from '../viewport';
 import type { CenterGuideAxes } from '../center-guides';
 import type { NavigationBounds } from '../navigation-bounds';
@@ -140,7 +140,7 @@ export interface TabStateDeps extends AutomaticNames {
 	readonly frameScheduler?: FrameScheduler;
 }
 
-const DEFAULT_CANVAS_DIMENSION = 16;
+
 const DEFAULT_VIEWPORT_SIZE: ViewportSize = { width: 512, height: 512 };
 
 // Shared empty projection so the off/playback/no-neighbor branches return a
