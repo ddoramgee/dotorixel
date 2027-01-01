@@ -1,3 +1,4 @@
+import { readSavedUpdatedAt } from './read-database';
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { test, expect, readArtGeometry, waitForSessionRestored } from './fixtures';
@@ -41,31 +42,6 @@ function readCenterLines(page: Page) {
 			crossingY: canvas.getBoundingClientRect().top + centerY
 		};
 	});
-}
-
-/** Saved documents' modification times by name, read from storage. */
-function readSavedUpdatedAt(page: Page) {
-	return page.evaluate(
-		() =>
-			new Promise<Record<string, number>>((resolve, reject) => {
-				const req = indexedDB.open('dotorixel');
-				req.onerror = () => reject(req.error);
-				req.onsuccess = () => {
-					const db = req.result;
-					const getAll = db.transaction('documents', 'readonly').objectStore('documents').getAll();
-					getAll.onerror = () => reject(getAll.error);
-					getAll.onsuccess = () => {
-						db.close();
-						const docs = getAll.result as { name: string; saved: boolean; updatedAt: Date }[];
-						resolve(
-							Object.fromEntries(
-								docs.filter((doc) => doc.saved).map((doc) => [doc.name, doc.updatedAt.getTime()])
-							)
-						);
-					};
-				};
-			})
-	);
 }
 
 async function flushAutosaveByOpeningSavedWorks(page: Page) {

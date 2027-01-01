@@ -31,8 +31,8 @@ import type {
 	MarqueeRecord,
 	FrameRecord,
 	PixelLayerRecord,
-	PixelLayerRecordV3,
-	PixelLayerRecordV6,
+	FlatLayer,
+	CelLayer,
 	ReferenceLayerRecord
 } from '$lib/session/session-storage-types';
 import { celPixelsForFrame } from '$lib/session/session-storage-types';
@@ -378,7 +378,7 @@ export interface DocumentLayerSource {
 	readonly height: number;
 	readonly marquee?: MarqueeRecord | null;
 	/**
-	 * The frame axis in order. Omitted by legacy single-frame callers (e.g. a V3
+	 * The frame axis in order. Omitted by single-frame callers (e.g. a flat
 	 * schema), in which case the Document keeps its single synthesized frame.
 	 */
 	readonly frames?: readonly FrameRecord[];
@@ -393,9 +393,9 @@ export interface HydratedReferenceLayerRecord extends ReferenceLayerRecord {
 	readonly sourceRgba: Uint8Array;
 }
 
-// A Pixel Layer source either carries one buffer (legacy V3/V5 + the old
+// A Pixel Layer source either carries one buffer (flat layers + the
 // frame-less snapshot) or one Cel per frame (the multi-frame snapshot).
-type HydratablePixelLayerRecord = PixelLayerRecordV3 | PixelLayerRecord | PixelLayerRecordV6;
+type HydratablePixelLayerRecord = FlatLayer | PixelLayerRecord | CelLayer;
 type HydratableLayerRecord = HydratablePixelLayerRecord | HydratedReferenceLayerRecord;
 
 function isReferenceLayer(
@@ -443,7 +443,7 @@ function hydrateRemainingFrames(
 
 /**
  * Builds a [`Document`] from any value carrying the [`DocumentLayerSource`]
- * shape — e.g. a persisted V3 schema (one buffer per layer) or a multi-frame
+ * shape — e.g. a flat layer stack (one buffer per layer) or a multi-frame
  * `TabSnapshot` (one Cel per frame). Every buffer must already be in the source's
  * `width × height × 4` shape; validation errors from the WASM builder propagate
  * as thrown `Error`s.
@@ -504,7 +504,7 @@ export function documentFromLayerSource(source: DocumentLayerSource): Document {
 /**
  * Builds a single-layer [`Document`] containing the given pixel buffer as
  * "Layer 1". Used by the strangler migration to mirror a `PixelCanvas` into
- * a `Document` without going through V3 schema serialization.
+ * a `Document` without going through serialization.
  */
 export function singleLayerDocument(
 	width: number,

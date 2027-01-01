@@ -131,7 +131,7 @@ test.describe('Frame panel — operations', () => {
 			.poll(async () => canvas.pixelEquals(await canvas.readPixelAtCenter(), drawn))
 			.toBe(true);
 
-		await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({
+		await expect.poll(() => readStoredSession(page)).toMatchObject({
 			frames: [
 				{ isActive: false, paintedPixels: [] },
 				{ isActive: true, paintedPixels: [drawn] }
@@ -146,7 +146,7 @@ test.describe('Frame panel — operations', () => {
 		await page.getByRole('button', { name: '#FF8A65' }).click();
 		await canvas.clickCanvas();
 		const orange = { r: 255, g: 138, b: 101, a: 255 };
-		await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({
+		await expect.poll(() => readStoredSession(page)).toMatchObject({
 			frames: [
 				{ isActive: true, paintedPixels: [orange] },
 				{ isActive: false, paintedPixels: [drawn] }
@@ -173,7 +173,7 @@ test.describe('Frame panel — operations', () => {
 		await ruler.nth(0).click();
 		await expect(ruler.nth(0)).toHaveAttribute('aria-current', 'true');
 
-		await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({
+		await expect.poll(() => readStoredSession(page)).toMatchObject({
 			frames: [
 				{ isActive: true, paintedPixels: [] },
 				{ isActive: false, paintedPixels: [drawn] }
@@ -218,7 +218,7 @@ test.describe('Frame panel — operations', () => {
 		await history.redo();
 		await expect(durationInput).toHaveValue('500');
 
-		await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({
+		await expect.poll(() => readStoredSession(page)).toMatchObject({
 			frames: [{ isActive: true, durationMs: 500 }]
 		});
 

@@ -739,6 +739,8 @@ export class TabState {
 		this.#applyEffects(this.referenceSamplingSession.end());
 	};
 
+	referenceRevision = 0;
+
 	undo = (): void => {
 		this.#playback.stop();
 		if (this.isDrawing) return;
@@ -746,14 +748,18 @@ export class TabState {
 			this.#stopPlaybackAndRecordPreviewIfChanged(this.#floatingSelection.cancel());
 			return;
 		}
+		const before = this.layerProjection.referenceLayer?.id;
 		this.#documentChangeJournal.undo();
+		if (this.layerProjection.referenceLayer?.id !== before) this.referenceRevision++;
 	};
 
 	redo = (): void => {
 		this.#playback.stop();
 		if (this.isDrawing) return;
 		if (this.#floatingSelection.isActive) return;
+		const before = this.layerProjection.referenceLayer?.id;
 		this.#documentChangeJournal.redo();
+		if (this.layerProjection.referenceLayer?.id !== before) this.referenceRevision++;
 	};
 
 	clear = (): void => {
@@ -924,6 +930,7 @@ export class TabState {
 		if (!result.changed || !result.layerId) {
 			throw new Error('Reference Layer change did not produce a layer id');
 		}
+		this.referenceRevision++;
 		if (automatic) this.#automaticLayerNameHistory.set(result.layerId, automatic);
 		return result.layerId;
 	};
@@ -940,7 +947,8 @@ export class TabState {
 	removeLayer = (id: string): void => {
 		// Mid-stroke seal: never move or destroy the stroke's target while drawing.
 		if (this.isDrawing) return;
-		this.#mutate({ type: 'remove-layer', id });
+		const reference = this.layerProjection.referenceLayer?.id;
+		if (this.#mutate({ type: 'remove-layer', id }).changed && reference === id) this.referenceRevision++;
 	};
 
 	setActiveLayer = (id: string): void => {

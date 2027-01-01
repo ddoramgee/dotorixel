@@ -1,10 +1,13 @@
 import type { TabSnapshot, WorkspaceSaveSource } from '$lib/canvas/workspace-snapshot';
+import type { PendingReference } from './session-storage';
 import type { SessionPersistence } from './session-persistence';
 
 export type SaveProblem = 'quota' | 'unknown';
 
 interface SaveCandidate {
 	readonly snapshot: TabSnapshot;
+	readonly previousId?: string;
+	readonly eligible: () => boolean;
 	readonly commit: () => Promise<void>;
 }
 
@@ -23,6 +26,10 @@ export class AutoSave {
 	#onProblemChange?: (problem: SaveProblem | null) => void;
 	#problem: SaveProblem | null = null;
 	#saveSequence = 0;
+	#lastWorkspaceSave = 0;
+	#lastDocumentSave = new Map<string, number>();
+	#lastAttempt = new Map<string, number>();
+	#problemAt = 0;
 	#inFlightDocuments = new Set<Set<string>>();
 	#workspaceFailedAt: number | null = null;
 	#failedDocuments = new Map<string, number>();
@@ -30,10 +37,11 @@ export class AutoSave {
 	#dirtyDocIds = new Set<string>();
 	#liveStrokes = new Map<string, { wasIncludedInSaveAttempt: boolean }>();
 	#timer: ReturnType<typeof setTimeout> | null = null;
-	#candidateDocumentId?: string;
+	#pendingReference?: PendingReference;
 	#runningSave: Promise<void> | null = null;
 	#followUpSave: Promise<void> | null = null;
 	#exitWrites: Promise<void>[] = [];
+	#discarding?: string;
 	#pendingDiscards = new Set<Promise<void>>();
 
 	constructor(
@@ -117,6 +125,7 @@ export class AutoSave {
 				console.error('Failed to save the remaining tabs before discard:', error);
 			}).finally(() => this.#pendingDiscards.delete(write));
 		}
+		this.#discarding = documentId;
 		const deletion = this.#persistence.discardTab(this.#getSaveSource(), documentId);
 		this.#pendingDiscards.add(deletion);
 		try {
@@ -124,6 +133,7 @@ export class AutoSave {
 			this.notifyDocumentDeleted(documentId);
 			closeTab();
 		} finally {
+			this.#discarding = undefined;
 			this.#pendingDiscards.delete(deletion);
 		}
 	}
@@ -189,9 +199,9 @@ export class AutoSave {
 
 	#submitPendingEditsOnExit(): void {
 		const pendingSave = this.#runningSave ?? this.#followUpSave;
-		const hasPendingDocument = this.#dirtyDocIds.size > 0 || this.#liveStrokes.size > 0;
-		if (pendingSave && this.#dirty && hasPendingDocument) {
-			const write = this.#save().catch((error) => {
+		const discarding = this.#pendingDiscards.size > 0;
+		if ((pendingSave || discarding) && this.#dirty) {
+			const write = this.#save(this.#discarding, undefined, true).catch((error) => {
 				console.error('Exit save failed; retrying in the queued save:', error);
 			});
 			this.#exitWrites.push(write);
@@ -211,29 +221,41 @@ export class AutoSave {
 	}
 
 	#startSave(candidate?: SaveCandidate): Promise<void> {
-		this.#candidateDocumentId = candidate?.snapshot.id;
+		if (candidate) {
+			this.#pendingReference = {
+				documentId: candidate.snapshot.id,
+				importId: crypto.randomUUID(),
+				previousId: candidate.previousId,
+				eligible: candidate.eligible,
+				layerId: candidate.snapshot.activeLayerId
+			};
+		}
 		const write = this.#save(undefined, candidate?.snapshot);
 		const writeAndCommit = candidate ? write.then(candidate.commit) : write;
 		this.#runningSave = writeAndCommit.finally(() => {
-			this.#candidateDocumentId = undefined;
+			this.#pendingReference = undefined;
 			this.#runningSave = null;
 		});
 		return this.#runningSave;
 	}
 
-	async #save(discardId?: string, candidate?: TabSnapshot): Promise<void> {
-		while (this.#pendingDiscards.size) await Promise.allSettled(this.#pendingDiscards);
+	async #save(discardId?: string, candidate?: TabSnapshot, exit = false): Promise<void> {
+		while (!exit && this.#pendingDiscards.size) await Promise.allSettled(this.#pendingDiscards);
 		if (!this.#dirty) return;
 		this.#dirty = false;
 		const dirtyDocIds = new Set(this.#dirtyDocIds);
 		this.#dirtyDocIds.clear();
 		for (const stroke of this.#liveStrokes.values()) stroke.wasIncludedInSaveAttempt = true;
 		const documentIds = new Set([...dirtyDocIds, ...this.#liveStrokes.keys()]);
+		// Exit submits extra bodies for durability. Only dirty work and live
+		// strokes own a retry or resolve a previous failure.
+		const owned = new Set(documentIds);
+		if (exit) for (const batch of this.#inFlightDocuments) for (const id of batch) documentIds.add(id);
 		if (discardId !== undefined) {
 			documentIds.delete(discardId);
 			if (dirtyDocIds.delete(discardId)) this.markDirty(discardId);
 		}
-		const pendingCandidateId = this.#candidateDocumentId;
+		const pendingCandidateId = this.#pendingReference?.documentId;
 		const writesLiveTabBeforeCommit =
 			!candidate && pendingCandidateId && documentIds.has(pendingCandidateId);
 		if (writesLiveTabBeforeCommit) {
@@ -241,6 +263,7 @@ export class AutoSave {
 			this.#saveInBackground();
 		}
 		const saveSequence = ++this.#saveSequence;
+		for (const id of owned) if (documentIds.has(id)) this.#lastAttempt.set(id, saveSequence);
 		const hadDocuments = documentIds.size > 0;
 		this.#inFlightDocuments.add(documentIds);
 		try {
@@ -248,22 +271,32 @@ export class AutoSave {
 			const source = candidate
 				? { ...live, tabs: live.tabs.map((tab) => (tab.id === candidate.id ? candidate : tab)) }
 				: live;
-			await this.#persistence.save(source, documentIds);
-			this.#resolveSavedFailures(source, documentIds, saveSequence);
+			await this.#persistence.save(source, documentIds, this.#pendingReference);
+			for (const id of owned) if (!documentIds.has(id)) owned.delete(id);
+			this.#resolveSavedFailures(source, owned, saveSequence);
 		} catch (error) {
 			const allDocumentsDiscarded = hadDocuments && documentIds.size === 0;
 			if (allDocumentsDiscarded) throw error;
-			this.#workspaceFailedAt = Math.max(this.#workspaceFailedAt ?? 0, saveSequence);
-			for (const id of documentIds) {
+			let unresolved = false;
+			if (saveSequence > this.#lastWorkspaceSave) {
+				this.#workspaceFailedAt = Math.max(this.#workspaceFailedAt ?? 0, saveSequence);
+				unresolved = true;
+			}
+			for (const id of owned) {
+				if (!documentIds.has(id) || saveSequence <= (this.#lastDocumentSave.get(id) ?? 0)) continue;
 				this.#failedDocuments.set(id, Math.max(this.#failedDocuments.get(id) ?? 0, saveSequence));
+				if (dirtyDocIds.has(id)) this.#dirtyDocIds.add(id);
+				unresolved = true;
 			}
-			this.#dirty = true;
-			for (const id of dirtyDocIds) {
-				if (documentIds.has(id)) this.#dirtyDocIds.add(id);
+			if (unresolved) {
+				this.#dirty = true;
+				if (!this.#problem || saveSequence > this.#problemAt) {
+					this.#problemAt = saveSequence;
+					this.#setProblem(
+						error instanceof DOMException && error.name === 'QuotaExceededError' ? 'quota' : 'unknown'
+					);
+				}
 			}
-			this.#setProblem(
-				error instanceof DOMException && error.name === 'QuotaExceededError' ? 'quota' : 'unknown'
-			);
 			throw error;
 		} finally {
 			this.#inFlightDocuments.delete(documentIds);
@@ -275,10 +308,13 @@ export class AutoSave {
 		documentIds: ReadonlySet<string>,
 		saveSequence: number
 	): void {
-		if (!this.#problem) return;
+		this.#lastWorkspaceSave = Math.max(this.#lastWorkspaceSave, saveSequence);
 		for (const { id } of source.tabs) {
+			if (!documentIds.has(id)) continue;
+			this.#lastDocumentSave.set(id, Math.max(this.#lastDocumentSave.get(id) ?? 0, saveSequence));
 			const failedAt = this.#failedDocuments.get(id);
-			if (documentIds.has(id) && failedAt !== undefined && failedAt < saveSequence) {
+			if (failedAt !== undefined && failedAt < saveSequence &&
+				this.#lastAttempt.get(id) === saveSequence && !this.#dirtyDocIds.has(id)) {
 				this.#failedDocuments.delete(id);
 			}
 		}

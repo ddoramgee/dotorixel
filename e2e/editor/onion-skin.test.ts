@@ -42,7 +42,7 @@ test.describe('Onion Skin — adjacent-frame ghosts', () => {
 
 		await onionSkin.click();
 		await expect(onionSkin).toHaveAttribute('aria-pressed', 'true');
-		await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({
+		await expect.poll(() => readStoredSession(page)).toMatchObject({
 			frames: [
 				{ isActive: false, paintedPixels: [drawn] },
 				{ isActive: true, paintedPixels: [] }

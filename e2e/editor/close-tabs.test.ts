@@ -1,30 +1,17 @@
 import { test, expect, holdCompletion, waitForSessionRestored } from './fixtures';
 
-async function readStoredTabs() {
-	const db = await new Promise<IDBDatabase>((resolve, reject) => {
-		const request = indexedDB.open('dotorixel');
-		request.onsuccess = () => resolve(request.result);
-		request.onerror = () => reject(request.error);
-	});
-	try {
-		const tx = db.transaction(['workspace', 'documents']);
-		const workspace = tx.objectStore('workspace').get('current');
-		const documents = tx.objectStore('documents').getAll();
-		await new Promise<void>((resolve, reject) => {
-			tx.oncomplete = () => resolve();
-			tx.onabort = () => reject(tx.error);
-		});
-		return {
-			order: workspace.result.tabOrder as string[],
-			docs: documents.result.map(({ id, saved, layers }) => ({
-				id: id as string,
-				saved: saved as boolean,
-				pixels: Array.from<number>(layers[0].cels[0].pixels)
-			}))
-		};
-	} finally {
-		db.close();
-	}
+import type { Page } from '@playwright/test';
+import { readDatabase } from './read-database';
+
+async function readStoredTabs(page: Page) {
+	const { workspace, docs } = (await page.evaluate(readDatabase))!;
+	return {
+		order: workspace.tabOrder,
+		docs: docs.map(({ id, saved, layers }) => {
+			if (layers[0].kind !== 'pixel') throw Error('Missing paint layer');
+			return { id, saved, pixels: [...layers[0].cels[0].pixels] };
+		})
+	};
 }
 
 const drawingTab = 'Untitled 1';
@@ -43,7 +30,7 @@ for (const { action, second } of [
 		const dialog = page.getByRole('dialog');
 
 		async function releaseWriteAfterIndexedDbRead() {
-			await page.evaluate(readStoredTabs);
+			await readStoredTabs(page);
 			await page.evaluate(() => window.dispatchEvent(new Event('release-write')));
 		}
 
@@ -72,7 +59,7 @@ for (const { action, second } of [
 		await page.waitForFunction(() => document.documentElement.dataset.writeHeld === 'yes');
 		const painted = await canvas.readPixelAtCenter();
 		await button('Close A').click();
-		const before = await page.evaluate(readStoredTabs);
+		const before = await readStoredTabs(page);
 		expect(before.order).toHaveLength(3);
 		const [a, b, c] = before.order;
 		const drawing = before.docs.find((doc) => doc.id === b)!;
@@ -97,7 +84,7 @@ for (const { action, second } of [
 		await expect(tabs).toHaveText(names);
 
 		await flushTabChangesViaSavedWorks();
-		const after = await page.evaluate(readStoredTabs);
+		const after = await readStoredTabs(page);
 		expect(after.order).toEqual(survivors.map((tab) => tab.id));
 		expect(after.docs.find((doc) => doc.id === a)?.saved).toBe(true);
 		const storedDrawing = after.docs.find((doc) => doc.id === b);

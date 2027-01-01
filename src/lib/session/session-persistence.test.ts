@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto';
+import { initialBlank, expectClosedBlank, useCloneableBlobs, seedDrawing, writeLayout } from './storage-fixtures';
 import { overwriteGetLocale } from '$lib/paraglide/runtime';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { WorkspaceSnapshot, TabSnapshot } from '$lib/canvas/workspace-snapshot';
@@ -16,25 +17,15 @@ import { createFakeDirtyNotifier } from '$lib/canvas/editor-session/fake-dirty-n
 import { SessionPersistence } from './session-persistence';
 import { SessionStorage } from './session-storage';
 import {
-	DEFAULT_FRAME_DURATION_MS,
-	migrateV4ToV5,
-	migrateV5ToV6,
-	migrateV6ToV7
-} from './session-storage-types';
-import type { DocumentSchemaV5 } from './session-storage-types';
+	DEFAULT_FRAME_DURATION_MS } from './session-storage-types';
+import { oneFrame, type SingleFrame } from './storage-fixtures';
 
 vi.mock('$lib/reference-images/decode-reference-blob', () => ({
 	decodeReferenceBlob: vi.fn()
 }));
 
-/**
- * Stores a document expressed in the pre-frame (V5) shape as a current V7 record,
- * mirroring how a legacy saved document is carried forward — Reference Layers
- * normalize to one bottom-most underlay and each Pixel Layer's buffer becomes its
- * single frame's Cel. Keeps these hydration tests terse without hand-building cels.
- */
-async function putLegacyV5(storage: SessionStorage, doc: DocumentSchemaV5): Promise<void> {
-	await storage.putDocument(migrateV6ToV7(migrateV5ToV6(migrateV4ToV5(doc))));
+async function putFrame(storage:SessionStorage, doc:SingleFrame){
+ await seedDrawing(storage,oneFrame(doc));
 }
 
 function makeRef(id: string): ReferenceImage {
@@ -93,6 +84,7 @@ function makeSnapshot(
 }
 
 describe('SessionPersistence', () => {
+	useCloneableBlobs();
 	let storage: SessionStorage;
 	let persistence: SessionPersistence;
 
@@ -104,7 +96,7 @@ describe('SessionPersistence', () => {
 
 	afterEach(() => {
 		storage.close();
-		indexedDB.deleteDatabase('dotorixel');
+		indexedDB.deleteDatabase('dotorixel-studio');
 	});
 
 	describe('automatic names', () => {
@@ -181,7 +173,9 @@ describe('SessionPersistence', () => {
 			expect(tab.toSnapshot().automaticLayerNames).toEqual({
 				...pixelOnly, [original]: { kind: 'reference' }
 			});
-			await persistence.saveAll(workspace.toSnapshot());
+			await persistence.save(workspace.toSnapshot(), new Set([tab.documentId]), {
+				documentId: tab.documentId, layerId: original, importId: crypto.randomUUID(), eligible: () => true
+			});
 			tab.redo();
 			expect(tab.layerProjection.layerById.get(replacement)?.name).toBe('sketch.png');
 			expect(tab.toSnapshot().automaticLayerNames).toEqual(pixelOnly);
@@ -293,7 +287,7 @@ describe('SessionPersistence', () => {
 		function twoTabs(secondPixels?: Uint8Array) {
 			return [
 				makeTab({ id: 'doc-1' }),
-				makeTab({ id: 'doc-2', ...(secondPixels ? { pixels: secondPixels } : {}) })
+				initialBlank(makeTab({ id: 'doc-2', ...(secondPixels ? { pixels: secondPixels } : {}) }))
 			];
 		}
 
@@ -375,20 +369,20 @@ describe('SessionPersistence', () => {
 
 			await persistence.save(remaining, new Set());
 			expect((await storage.getWorkspace())?.tabOrder).toEqual(['doc-1']);
-			expect(await storage.getDocument('doc-2')).toBeUndefined();
+			await expectClosedBlank(storage, 'doc-2');
 		});
 
 		it('keeps a newer tab eligible when an earlier save finishes cleanup last', async () => {
 			const one = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
-			const withThird = makeSnapshot({}, [...one.tabs, makeTab({ id: 'doc-3' })]);
+			const withThird = makeSnapshot({}, [...one.tabs, initialBlank(makeTab({ id: 'doc-3' }))]);
 			const closing = persistence.save(one, new Set());
 			const opening = persistence.saveAll(withThird);
 			await Promise.all([closing, opening]);
-			expect(await storage.getDocument('doc-2')).toBeUndefined();
+			await expectClosedBlank(storage, 'doc-2');
 			expect(await storage.getDocument('doc-3')).toBeDefined();
 
 			await persistence.save(one, new Set());
-			expect(await storage.getDocument('doc-3')).toBeUndefined();
+			await expectClosedBlank(storage, 'doc-3');
 		});
 
 		it('honors a save in another connection between an aborted close and its retry', async () => {
@@ -396,6 +390,7 @@ describe('SessionPersistence', () => {
 			const other = await SessionStorage.open();
 			try {
 				await abortWorkspaceWrite(remaining);
+				await other.restore();
 				await new SessionPersistence(other).saveDocumentAs('doc-2', 'Kept');
 				await persistence.save(remaining, new Set());
 
@@ -405,10 +400,10 @@ describe('SessionPersistence', () => {
 			}
 		});
 
-		it('a dirty document that is no longer open is ignored while closed unsaved documents are deleted', async () => {
+		it('a dirty document that is no longer open is ignored while closed blanks stay out of recovery', async () => {
 			await persistence.save(makeSnapshot({}, [makeTab({ id: 'doc-1' })]), new Set(['doc-2']));
 
-			expect(await storage.getDocument('doc-2')).toBeUndefined();
+			await expectClosedBlank(storage, 'doc-2');
 			expect((await storage.getDocument('doc-1'))!.updatedAt).toEqual(FIRST_WRITE);
 			expect((await storage.getWorkspace())!.tabOrder).toEqual(['doc-1']);
 		});
@@ -630,8 +625,7 @@ describe('SessionPersistence', () => {
 			height: 1,
 			data: sourceRgba
 		});
-		const doc: DocumentSchemaV5 = {
-			schemaVersion: 5,
+		const doc: SingleFrame = {
 			id: 'doc-reference',
 			name: 'Reference doc',
 			width: 2,
@@ -665,8 +659,8 @@ describe('SessionPersistence', () => {
 			createdAt: new Date('2026-05-01T00:00:00Z'),
 			updatedAt: new Date('2026-05-02T00:00:00Z')
 		};
-		await putLegacyV5(storage, doc);
-		await storage.putWorkspace({
+		await putFrame(storage, doc);
+		await writeLayout(storage, {
 			id: 'current',
 			tabOrder: ['doc-reference'],
 			activeTabIndex: 0,
@@ -704,8 +698,7 @@ describe('SessionPersistence', () => {
 			height: 1,
 			data: sourceRgba
 		});
-		await putLegacyV5(storage, {
-			schemaVersion: 5,
+		await putFrame(storage, {
 			id: 'doc-reference-workspace',
 			name: 'Reference workspace',
 			width: 2,
@@ -739,7 +732,7 @@ describe('SessionPersistence', () => {
 			createdAt: new Date('2026-05-01T00:00:00Z'),
 			updatedAt: new Date('2026-05-02T00:00:00Z')
 		});
-		await storage.putWorkspace({
+		await writeLayout(storage, {
 			id: 'current',
 			tabOrder: ['doc-reference-workspace'],
 			activeTabIndex: 0,
@@ -780,8 +773,7 @@ describe('SessionPersistence', () => {
 		vi.mocked(decodeReferenceBlob).mockResolvedValue({ width: 2, height: 1, data: sourceRgba });
 		// A landscape source that was rotated to portrait: the document is 2×4
 		// (already H×W) and the reference carries a one-quarter clockwise turn.
-		await putLegacyV5(storage, {
-			schemaVersion: 5,
+		await putFrame(storage, {
 			id: 'doc-rotated',
 			name: 'Rotated doc',
 			width: 2,
@@ -815,7 +807,7 @@ describe('SessionPersistence', () => {
 			createdAt: new Date('2026-05-01T00:00:00Z'),
 			updatedAt: new Date('2026-05-02T00:00:00Z')
 		});
-		await storage.putWorkspace({
+		await writeLayout(storage, {
 			id: 'current',
 			tabOrder: ['doc-rotated'],
 			activeTabIndex: 0,
@@ -963,7 +955,7 @@ describe('SessionPersistence', () => {
 		// A workspace written before the flag existed carries no showOnionSkin key.
 		const ws = (await storage.getWorkspace())!;
 		delete ws.viewports['doc-1'].showOnionSkin;
-		await storage.putWorkspace(ws);
+		await writeLayout(storage, ws);
 
 		const restored = await persistence.restore();
 
@@ -996,7 +988,7 @@ describe('SessionPersistence', () => {
 		delete ws.viewports['doc-1'].showCenterGuides;
 		delete ws.viewports['doc-1'].centerGuideAxes;
 		delete ws.sharedState.centerGuideAppearance;
-		await storage.putWorkspace(ws);
+		await writeLayout(storage, ws);
 
 		const restored = await persistence.restore();
 
@@ -1015,7 +1007,7 @@ describe('SessionPersistence', () => {
 		const ws = (await storage.getWorkspace())!;
 		ws.viewports['doc-1'].centerGuideAxes = 'diagonal';
 		ws.sharedState.centerGuideAppearance = { lineStyle: 'contrast', color: 'teal' };
-		await storage.putWorkspace(ws);
+		await writeLayout(storage, ws);
 
 		const restored = await persistence.restore();
 
@@ -1073,14 +1065,14 @@ describe('SessionPersistence', () => {
 		expect(doc!.saved).toBe(false);
 	});
 
-	it('persists a single-frame snapshot as a one-frame V7 record whose cel carries the layer pixels', async () => {
+	it('persists a single-frame snapshot as a one-frame record whose cel carries the layer pixels', async () => {
 		const tab = makeTab({ id: 'doc-frame-save' });
 
 		await persistence.saveAll(makeSnapshot({}, [tab]));
 		const stored = await storage.getDocument('doc-frame-save');
 
 		expect(stored).toBeDefined();
-		expect(stored!.schemaVersion).toBe(7);
+		expect(stored!.schemaVersion).toBe(1);
 		expect(stored!.frames).toHaveLength(1);
 		expect(stored!.frames[0].durationMs).toBe(DEFAULT_FRAME_DURATION_MS);
 		expect(stored!.activeFrameId).toBe(stored!.frames[0].id);
@@ -1136,9 +1128,11 @@ describe('SessionPersistence', () => {
 
 		// Externally mark the document as saved (simulates save dialog)
 		const doc = await storage.getDocument('doc-1');
-		await storage.putDocument({ ...doc!, saved: true });
-
-		// Re-save the same snapshot
+		await persistence.saveDocumentAs(doc!.id);
+		const saved = await storage.getDocument('doc-1');
+		await persistence.saveAll(snapshot);
+		expect(await storage.getDocument('doc-1')).toEqual(saved);
+		activeCelPixels(snapshot.tabs[0], 0)[3] = 255;
 		await persistence.saveAll(snapshot);
 		const afterResave = await storage.getDocument('doc-1');
 
@@ -1154,7 +1148,7 @@ describe('SessionPersistence', () => {
 
 		// Mark doc-2 as saved
 		const doc2 = await storage.getDocument('doc-2');
-		await storage.putDocument({ ...doc2!, saved: true });
+		await persistence.saveDocumentAs(doc2!.id);
 
 		// Re-save with doc-2 tab removed
 		const oneTabSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
@@ -1174,7 +1168,10 @@ describe('SessionPersistence', () => {
 		// Wait a tick to ensure Date.now() advances
 		await new Promise((r) => setTimeout(r, 10));
 
-		// Re-save the same snapshot
+		// Identical submissions must leave both timestamps alone.
+		await persistence.saveAll(snapshot);
+		expect(await storage.getDocument('doc-1')).toEqual(afterFirstSave);
+		activeCelPixels(snapshot.tabs[0], 0)[3] = 255;
 		await persistence.saveAll(snapshot);
 		const afterResave = await storage.getDocument('doc-1');
 
@@ -1182,10 +1179,10 @@ describe('SessionPersistence', () => {
 		expect(afterResave!.updatedAt.getTime()).toBeGreaterThan(originalCreatedAt.getTime());
 	});
 
-	it('deletes unsaved document after tab removal', async () => {
+	it('removes a closed unsaved blank from the strip without a notice', async () => {
 		const snapshot = makeSnapshot({}, [
 			makeTab({ id: 'doc-1' }),
-			makeTab({ id: 'doc-unsaved' })
+			initialBlank(makeTab({ id: 'doc-unsaved' }))
 		]);
 		await persistence.saveAll(snapshot);
 
@@ -1197,14 +1194,13 @@ describe('SessionPersistence', () => {
 		const oneTabSnapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
 		await persistence.saveAll(oneTabSnapshot);
 
-		// Unsaved document should be deleted
-		expect(await storage.getDocument('doc-unsaved')).toBeUndefined();
+		await expectClosedBlank(storage, 'doc-unsaved');
 	});
 
-	it('deletes documents for removed tabs on re-save', async () => {
+	it('removes the middle blank from the strip without a notice on re-save', async () => {
 		const threeTabSnapshot = makeSnapshot({}, [
 			makeTab({ id: 'doc-1' }),
-			makeTab({ id: 'doc-2' }),
+			initialBlank(makeTab({ id: 'doc-2' })),
 			makeTab({ id: 'doc-3' })
 		]);
 
@@ -1218,8 +1214,7 @@ describe('SessionPersistence', () => {
 
 		await persistence.saveAll(twoTabSnapshot);
 
-		// Removed tab's document is deleted
-		expect(await storage.getDocument('doc-2')).toBeUndefined();
+		await expectClosedBlank(storage, 'doc-2');
 
 		// Remaining tabs' documents still exist
 		const ws = await storage.getWorkspace();
@@ -1232,8 +1227,7 @@ describe('SessionPersistence', () => {
 	it('clamps activeTabIndex when saved value exceeds tab count', async () => {
 		// Simulate corrupted data: activeTabIndex beyond the tab count
 		const layerId = crypto.randomUUID();
-		const doc: DocumentSchemaV5 = {
-			schemaVersion: 5,
+		const doc: SingleFrame = {
 			id: 'doc-1',
 			name: 'Tab',
 			width: 1,
@@ -1256,8 +1250,8 @@ describe('SessionPersistence', () => {
 			createdAt: new Date(),
 			updatedAt: new Date()
 		};
-		await putLegacyV5(storage, doc);
-		await storage.putWorkspace({
+		await putFrame(storage, doc);
+		await writeLayout(storage, {
 			id: 'current',
 			tabOrder: ['doc-1'],
 			activeTabIndex: 5,
@@ -1427,10 +1421,17 @@ describe('SessionPersistence', () => {
 	it('keeps both tabs available for retry when reading the second document fails', async () => {
 		const tabs = ['a', 'b'].map(id => makeTab({ id }));
 		await persistence.saveAll(makeSnapshot({}, tabs));
-		const first = await storage.getDocument('a');
-		const read = vi.spyOn(storage, 'getDocument')
-			.mockResolvedValueOnce(first)
-			.mockRejectedValueOnce(new Error('read failed'));
+		// Fail while hydrating the second tab in one consistent restore.
+		const original = storage.restore.bind(storage);
+		const read = vi.spyOn(storage, 'restore').mockImplementationOnce(async () => {
+			const result = await original();
+			const get = result.docs.get.bind(result.docs);
+			vi.spyOn(result.docs, 'get').mockImplementation(id => {
+				if (id === 'b') throw Error('read failed');
+				return get(id);
+			});
+			return result;
+		});
 		const reopened = new SessionPersistence(storage);
 		try {
 			await expect(reopened.restore()).rejects.toThrow('read failed');
@@ -1441,7 +1442,7 @@ describe('SessionPersistence', () => {
 	});
 
 	it('returns null when workspace references a missing document', async () => {
-		await storage.putWorkspace({
+		await writeLayout(storage, {
 			id: 'current',
 			tabOrder: ['non-existent-doc'],
 			activeTabIndex: 0,

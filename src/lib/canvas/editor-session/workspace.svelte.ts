@@ -230,6 +230,7 @@ export class Workspace {
 	}
 
 	setActiveTab(index: number): void {
+		this.#notifier.markWorkspaceDirty();
 		this.#finishOutgoingInteraction(index);
 		this.activeIndex = index;
 	}

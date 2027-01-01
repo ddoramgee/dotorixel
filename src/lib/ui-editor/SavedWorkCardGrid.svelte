@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ValidationAlert from './ValidationAlert.svelte';
 	import { tick } from 'svelte';
 	import { ImageIcon, Trash2 } from 'lucide-svelte';
 	import * as m from '$lib/paraglide/messages';
@@ -13,6 +14,7 @@
 	}
 
 	let { documents, onSelect, onDelete }: Props = $props();
+	let deleteFailed = $state(false);
 	let deleteTarget: { id: string; name: string } | null = $state(null);
 	let deleteDialogEl = $state<HTMLDivElement>();
 	let returnFocusEl: HTMLElement | null = null;
@@ -46,6 +48,7 @@
 		event.stopPropagation();
 		const card = (event.currentTarget as HTMLElement).closest('.card');
 		returnFocusEl = card?.querySelector<HTMLElement>('.card-open') ?? null;
+		deleteFailed = false;
 		deleteTarget = { id: doc.id, name: doc.name };
 		await tick();
 		deleteDialogEl?.querySelector<HTMLButtonElement>('.btn-cancel')?.focus();
@@ -59,6 +62,7 @@
 		try {
 			await onDelete(id);
 		} catch (err) {
+			deleteFailed = true;
 			console.error('Failed to delete document:', err);
 		}
 	}
@@ -133,6 +137,10 @@
 		ctx.drawImage(temp, offsetX, offsetY, scaledW, scaledH);
 	}
 </script>
+
+{#if deleteFailed}
+	<ValidationAlert message={m.browser_delete_failed()} />
+{/if}
 
 {#if documents.length === 0}
 	<div class="empty-state">

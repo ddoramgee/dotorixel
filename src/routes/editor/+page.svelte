@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { recoveryLabel } from '$lib/ui-editor/recovery-label';
 	import { CircleAlert } from 'lucide-svelte';
-	import { onMount, untrack } from 'svelte';
+	import { onMount, untrack, tick } from 'svelte';
 	import { createEditorSession } from '$lib/canvas/editor-session/create-editor-session';
 	import { NO_OP_DIRTY_NOTIFIER } from '$lib/canvas/editor-session/dirty-notifier';
 	import type { InputPipeline } from '$lib/canvas/editor-session/input-pipeline.svelte';
@@ -44,6 +45,8 @@
 	import * as m from '$lib/paraglide/messages';
 	import type { ReferenceImage } from '$lib/reference-images/reference-image-types';
 	import { SessionRecoveryError, type RecoveryDrawing } from '$lib/session/session-recovery';
+	import ReviewWorks from '$lib/ui-editor/ReviewWorks.svelte';
+	import type { RecoveryItem } from '$lib/session/session-storage';
 	import RecoveryExports from '$lib/ui-editor/RecoveryExports.svelte';
 	import type { SaveProblem } from '$lib/session/auto-save';
 	import { openSession, type SessionHandle } from '$lib/session/session';
@@ -84,7 +87,47 @@
 	let session = $state.raw<SessionHandle>();
 	let startup = $state<'loading' | 'blocked' | 'failed'>('loading');
 	let recoveryDrawings = $state.raw<readonly RecoveryDrawing[]>([]);
+	let items = $state.raw<RecoveryItem[]>([]);
+	let reviewing = $state(false),
+		initial = $state.raw<RecoveryItem | undefined>();
+	let latest = 0;
+	async function refresh() {
+		if (!session) return;
+		const n = ++latest,
+			next = await session.review();
+		if (n === latest) items = next;
+	}
+	function review(item?: RecoveryItem) {
+		reviewing = true;
+		initial = item;
+		modal.openSavedWork([]);
+	}
+	function dismiss() {
+		reviewing = false;
+		modal.close();
+	}
+	async function later(item: RecoveryItem) {
+		await session!.defer(item.token);
+		await refresh();
+		dismiss();
+	}
+	async function copy(item: RecoveryItem, name: string) {
+		const doc = await session!.recover(item, name);
+		const index = workspace.tabs.findIndex((t) => t.documentId === doc.id);
+		if (index >= 0) workspace.setActiveTab(index);
+		else workspace.openSnapshot(doc);
+		activeTab = 'draw';
+		await refresh();
+		dismiss();
+		await tick();
+		document.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus();
+	}
+	function selectTab(i: number) {
+		session?.selectTab(i);
+		void session?.flush().catch((error) => console.error('Could not save tab selection', error));
+	}
 	let saveProblem = $state<SaveProblem | null>(null);
+
 	let isRetrying = $state(false);
 
 	async function retrySave() {
@@ -327,12 +370,17 @@
 	function handleSaveDialogCancel() {
 		modal.close();
 	}
-
 	async function handleBrowseSavedWork() {
+		await refresh();
+		if (items.length) return review();
+		return showSaved();
+	}
+	async function showSaved() {
 		if (!session) return;
 		await session.flush();
 		const openIds = new Set(workspace.tabs.map((t) => t.documentId));
 		const docs = await session.getAllSavedDocuments();
+		reviewing = false;
 		modal.openSavedWork(docs.filter((d) => !openIds.has(d.id)));
 	}
 
@@ -363,8 +411,8 @@
 		if (active?.kind === 'savedWork' && active.openingId === id) {
 			modal.setSavedWorkOpeningId(null);
 		}
-		workspace.references.removeDoc(id);
 		await session?.deleteDocument(id);
+		workspace.references.removeDoc(id);
 		modal.removeSavedWorkDoc(id);
 	}
 
@@ -560,6 +608,7 @@
 
 		openSession({
 			onUpgradeBlockedChange: (blocked) => { startup = blocked ? 'blocked' : 'loading'; },
+			onStorageChange: () => void refresh().catch(error => console.warn('Could not refresh recovery list', error)),
 			onSaveProblemChange: (problem) => { saveProblem = problem; },
 			gridColor: '#ECE5D9',
 			foregroundColor: { r: 0, g: 0, b: 0, a: 255 }
@@ -567,6 +616,10 @@
 			workspace = result.workspace;
 			input = result.input;
 			session = result.session;
+
+			void refresh().then(() => {
+				if (items.length && !result.session.hasOpen()) review();
+			}).catch(error => console.warn('Could not read recovery list', error));
 			for (const tab of workspace.tabs) {
 				viewportLayout.skipFirstFit(tab);
 			}
@@ -670,6 +723,22 @@
 {/snippet}
 
 {#snippet saveBanner()}
+	{#if items.length && !saveProblem}
+		{@const fresh = items.find(item => !item.deferred)}
+		<div class="save-banner recovery-banner">
+			<button onclick={() => review()}>{m.recovery_title()} ({items.length})</button>
+			{#if fresh}
+				<span role="status">
+					{m.recovery_available()} {recoveryLabel(fresh.reason)}
+					{session?.isOwn(fresh) ? m.recovery_own() : ''}
+				</span>
+				<div>
+					<button onclick={() => review(fresh)}>{m.recovery_review()}</button>
+					<button onclick={() => later(fresh).catch(() => review(fresh))}>{m.recovery_later()}</button>
+				</div>
+			{/if}
+		</div>
+	{/if}
 	{#if saveProblem}
 		<div class="save-banner" role="alert">
 			<CircleAlert size={20} color="#924600" aria-hidden="true" />
@@ -733,7 +802,7 @@
 		<TabStrip
 			tabs={workspace.tabs}
 			activeTabIndex={workspace.activeIndex}
-			onTabClick={(i) => workspace.setActiveTab(i)}
+			onTabClick={(i) => selectTab(i)}
 			onTabClose={handleCloseTab}
 			onNewTab={handleAddTab}
 		/>
@@ -889,7 +958,7 @@
 		<TabStrip
 			tabs={workspace.tabs}
 			activeTabIndex={workspace.activeIndex}
-			onTabClick={(i) => workspace.setActiveTab(i)}
+			onTabClick={(i) => selectTab(i)}
 			onTabClose={handleCloseTab}
 			onNewTab={handleAddTab}
 		/>
@@ -1062,7 +1131,7 @@
 		/>
 
 		<SavedWorkBrowserSheet
-			open={activeModal?.kind === 'savedWork'}
+			open={!reviewing && activeModal?.kind === 'savedWork'}
 			documents={activeModal?.kind === 'savedWork' ? activeModal.documents : []}
 			onSelect={handleSavedWorkSelect}
 			onDelete={handleSavedWorkDelete}
@@ -1149,7 +1218,17 @@
 	/>
 {/if}
 
-{#if layout.isDocked && activeModal?.kind === 'savedWork'}
+{#if reviewing && activeModal?.kind === 'savedWork'}
+	<ReviewWorks
+		{initial}
+		{items}
+		onClose={dismiss}
+		onSave={copy}
+		onLater={later}
+		onRefresh={refresh}
+		onSaved={showSaved}
+	/>
+{:else if layout.isDocked && activeModal?.kind === 'savedWork'}
 	<SavedWorkBrowser
 		documents={activeModal.documents}
 		onSelect={handleSavedWorkSelect}
@@ -1288,6 +1367,21 @@
 		color: var(--ds-text-primary);
 	}
 
+	.recovery-banner button {
+		background: var(--ds-surface);
+		color: var(--ds-text-primary);
+		border: 1px solid currentColor;
+		border-radius: 6px;
+		padding: 6px;
+		cursor: pointer;
+		font: inherit;
+	}
+
+	@media (max-width: 600px) {
+		.save-banner.recovery-banner {
+			grid-template-columns: 1fr;
+		}
+	}
 	.save-banner {
 		display: grid;
 		grid-template-columns: auto minmax(0, 1fr) auto;
@@ -1300,7 +1394,7 @@
 		font: 500 12px/1.45 'Noto Sans KR', system-ui, sans-serif;
 	}
 
-	.editor-docked > .save-banner {
+	.editor-docked >	.save-banner {
 		grid-area: banner;
 		padding-inline: var(--ds-space-6);
 	}

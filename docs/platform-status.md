@@ -110,7 +110,7 @@ Feature implementation status across Core (Rust), Web (SvelteKit + Canvas2D), an
 | Feature | Core | Web | Apple | Notes |
 |---------|------|-----|-------|-------|
 | Tab management (Workspace) | — | ✅ | ✅ | Add/switch/close tab strip on both shells; tool/colors shared across tabs, document/history/viewport per tab; close routes via the save dialog on both |
-| Session persistence | — | ✅ | ✅ | Web offers read-only export and retry on restore failure, and explains blocked upgrades. Apple recovers readable pixels from partially corrupt sessions. |
+| Session persistence | — | ✅ | ✅ | Web uses [independent versioned storage](notes/web-storage.en.md) with conflict copies, read-only export and retry on restore failure. Apple recovers readable pixels from partially corrupt sessions. |
 | Save dialog on tab close | — | ✅ | ✅ | Both check every pixel cel, including hidden layers. Saved tabs close immediately. Apple keeps untouched titles automatic and treats typed names literally. |
 | Saved work browser (desktop) | — | ✅ | ✅ | Browse/open/delete; open tabs excluded; reopening resets the viewport (onion skin included). Cards use Pixel-only composite thumbnails of the active frame; multi-frame reopen on both shells |
 | Saved work browser (mobile) | — | ✅ | — | Bottom sheet; opens full Document snapshots while cards use composite thumbnails |
@@ -120,7 +120,7 @@ Feature implementation status across Core (Rust), Web (SvelteKit + Canvas2D), an
 | Feature | Core | Web | Apple | Notes |
 |---------|------|-----|-------|-------|
 | Document/Layer model | 🔧 | 🔧 | 🔧 | Pixel Layer stack with active layer, visibility, opacity, Timeline collapse state, and Pixel-only composite. Apple: layer panel with select + visibility + add/remove/reorder (mid-stroke seals on all) |
-| Frame cel-grid | ✅ | ✅ | ✅ | One Cel per Pixel Layer per frame (grid invariant); Reference frame-independent. Undoable add/duplicate/remove on both shells; switching the Active Frame is never a History entry and commits a pending Floating Selection first. Drag reorder on both shells, preserving the Active Frame by id. Multi-frame persistence on both (Web V7; Apple SwiftData) |
+| Frame cel-grid | ✅ | ✅ | ✅ | One Cel per Pixel Layer per frame (grid invariant); Reference frame-independent. Undoable add/duplicate/remove on both shells; switching the Active Frame is never a History entry and commits a pending Floating Selection first. Drag reorder on both shells, preserving the Active Frame by id. Multi-frame persistence on both (Web IndexedDB per Cel, Apple SwiftData) |
 | Per-frame duration | ✅ | ✅ | ✅ | 100ms default; out-of-range integers clamp to 1–60000ms at the shell boundary; invalid entries revert to the stored value. Undoable and persisted on both shells. Apple drafts commit to their originating tab/Frame; late focus events preserve Undo/Redo. |
 | Reference Layer (timeline kind) | ✅ | ✅ | ✅ | Singleton underlay with Pixel-only composites. Web preserves undo and redo on failed imports. Apple supports import, rendering, edit guards, sampling, placement, navigation bounds and relaunch persistence. |
 | Timeline panel | — | 🔧 | 🔧 | Bottom-docked Layer × Frame grid on both, with a horizontally scrolling frame axis under a pinned ruler. Apple: drag reorder on both axes (row handles, ruler headers), fixed Reference band, Cel occupancy dots, header frame actions (a menu where the row won't fit), transport strip. Web mobile row targets pending |

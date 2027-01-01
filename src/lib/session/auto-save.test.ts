@@ -6,6 +6,7 @@ import {
 	tabSnapshotFixture,
 	type TabSnapshotFixtureOpts
 } from '$lib/canvas/workspace-snapshot-fixtures';
+import { initialBlank, expectClosedBlank } from './storage-fixtures';
 import { AutoSave } from './auto-save';
 import { SessionPersistence } from './session-persistence';
 import { SessionStorage } from './session-storage';
@@ -52,7 +53,7 @@ describe('AutoSave', () => {
 	afterEach(() => {
 		autoSave.dispose();
 		storage.close();
-		indexedDB.deleteDatabase('dotorixel');
+		indexedDB.deleteDatabase('dotorixel-studio');
 		vi.useRealTimers();
 		vi.restoreAllMocks();
 	});
@@ -94,7 +95,7 @@ describe('AutoSave', () => {
 	});
 
 	it('flush saves immediately without waiting for debounce', async () => {
-		autoSave.markWorkspaceDirty();
+		autoSave.markDirty('doc-1');
 
 		// Don't advance time at all — flush should save right away
 		await autoSave.flush();
@@ -174,10 +175,10 @@ describe('AutoSave', () => {
 		expect((await storage.getWorkspace())!.tabOrder).toEqual(['doc-1']);
 	});
 
-	it('deletes closed tab documents from IndexedDB on save', async () => {
+	it('removes the closed blank from the restored strip and recovery on save', async () => {
 		currentSnapshot = makeSnapshot({}, [
 			makeTab({ id: 'doc-1' }),
-			makeTab({ id: 'doc-2' })
+			initialBlank(makeTab({ id: 'doc-2' }))
 		]);
 
 		// Initial full save
@@ -192,8 +193,7 @@ describe('AutoSave', () => {
 		autoSave.notifyTabRemoved('doc-2');
 		await autoSave.flush();
 
-		// Removed document is deleted from IndexedDB
-		expect(await storage.getDocument('doc-2')).toBeUndefined();
+		await expectClosedBlank(storage, 'doc-2');
 		// Remaining document still exists
 		const ws = await storage.getWorkspace();
 		expect(ws!.tabOrder).toHaveLength(1);
@@ -201,7 +201,7 @@ describe('AutoSave', () => {
 	});
 
 	it('saves to IndexedDB after debounce interval', async () => {
-		autoSave.markWorkspaceDirty();
+		autoSave.markDirty('doc-1');
 
 		// Before debounce: nothing saved yet
 		expect(await storage.getWorkspace()).toBeUndefined();
@@ -247,6 +247,67 @@ describe('AutoSave', () => {
 			};
 		}
 
+		it('does not let a late older error replace a newer quota warning', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const notify = vi.fn();
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'a' })]);
+			autoSave = new AutoSave(persistence, () => currentSnapshot, 3000, notify);
+			const { saves } = holdSaves();
+			autoSave.commitStroke('a');
+			autoSave.markDirty('a');
+			const exiting = autoSave.flush('exit');
+			saves[1].fail(new DOMException('full', 'QuotaExceededError'));
+			await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('quota'));
+			saves[0].fail(new Error('earlier'));
+			await vi.waitFor(() => expect(saves).toHaveLength(3));
+			const waiting = [...notify.mock.calls];
+			saves[2].finish();
+			await exiting;
+			expect(waiting).toEqual([['quota']]);
+			expect(notify.mock.calls).toEqual([['quota'], [null]]);
+		});
+
+		it('ignores a stale failed response after a newer save of the same work commits', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const notify = vi.fn();
+			currentSnapshot = makeSnapshot({}, [makeTab({ id: 'a' })]);
+			autoSave = new AutoSave(persistence, () => currentSnapshot, 3000, notify);
+			const { saves } = holdSaves();
+			autoSave.commitStroke('a');
+			autoSave.markDirty('a');
+			const exiting = autoSave.flush('exit');
+			saves[1].finish();
+			await vi.advanceTimersByTimeAsync(0);
+			saves[0].fail(new Error('earlier'));
+			await vi.advanceTimersByTimeAsync(0);
+			saves[2]?.finish();
+			await exiting;
+			expect(notify).not.toHaveBeenCalled();
+			expect(saves).toHaveLength(2);
+		});
+
+		it('keeps the warning if another edit is waiting when retry completes', async () => {
+			const notify = vi.fn();
+			const id = currentSnapshot.tabs[0].id;
+			autoSave = new AutoSave(persistence, () => currentSnapshot, 3000, notify);
+			const { saves } = holdSaves();
+			autoSave.markDirty(id);
+			const failed = autoSave.flush();
+			saves[0].fail(new Error('failure'));
+			await expect(failed).rejects.toThrow('failure');
+			const retry = autoSave.flush();
+			autoSave.markDirty(id);
+			const latest = autoSave.flush();
+			saves[1].finish();
+			await retry;
+			await vi.waitFor(() => expect(saves).toHaveLength(3));
+			const waiting = [...notify.mock.calls];
+			saves[2].finish();
+			await latest;
+			expect(waiting).toEqual([['unknown']]);
+			expect(notify.mock.calls).toEqual([['unknown'], [null]]);
+		});
+
 		it('keeps one warning across unrelated exit writes and failed retries', async () => {
 			vi.spyOn(console, 'error').mockImplementation(() => {});
 			const notify = vi.fn();
@@ -257,6 +318,7 @@ describe('AutoSave', () => {
 			autoSave.commitStroke('a');
 			autoSave.markDirty('b');
 			const exiting = autoSave.flush('exit');
+			expect(saves[1].documentIds).toEqual(['b', 'a']);
 			saves[0].fail(quota);
 			await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('quota'));
 			saves[1].finish();
@@ -285,6 +347,7 @@ describe('AutoSave', () => {
 			const retry = autoSave.flush();
 			autoSave.markDirty('b');
 			const exiting = autoSave.flush('exit');
+			expect(saves[2].documentIds).toEqual(['b', 'a']);
 			saves[2].fail(new DOMException('Storage full', 'QuotaExceededError'));
 			await vi.waitFor(() => expect(notify).toHaveBeenLastCalledWith('quota'));
 			saves[1].finish();
@@ -469,7 +532,7 @@ describe('AutoSave', () => {
 			autoSave.commitStroke('doc-1');
 			autoSave.markStrokeInProgress('doc-2');
 			const exiting = autoSave.flush('exit');
-			expect(saves[1]?.documentIds).toEqual(['doc-2']);
+			expect(saves[1]?.documentIds).toEqual(['doc-2', 'doc-1']);
 			saves[1].fail(new Error('exit failed'));
 			saves[0].finish();
 			await vi.waitFor(() => expect(saves[2]?.documentIds).toEqual(['doc-2']));
@@ -484,7 +547,7 @@ describe('AutoSave', () => {
 			expect(saves).toHaveLength(1);
 
 			const exiting = autoSave.flush('exit');
-			expect(saves.map((save) => save.documentIds)).toEqual([['doc-1'], ['doc-2']]);
+			expect(saves.map((save) => save.documentIds)).toEqual([['doc-1'], ['doc-2', 'doc-1']]);
 			const hidden = autoSave.flush('exit');
 			saves[0].finish();
 			saves[1].finish();
@@ -501,19 +564,22 @@ describe('AutoSave', () => {
 			autoSave.markStrokeInProgress('cancelled');
 			autoSave.discardStroke('cancelled');
 			const hidden = autoSave.flush('exit');
-			expect(saves.map((save) => save.documentIds)).toEqual([['doc-1'], ['doc-2']]);
+			expect(saves.map((save) => save.documentIds)).toEqual([
+				['doc-1'], ['doc-2', 'doc-1'], ['doc-1', 'doc-2']
+			]);
 
 			saves[0].finish();
 			await vi.advanceTimersByTimeAsync(0);
 			setSnapshotTool('eraser');
 			autoSave.commitStroke('doc-3');
-			expect(saves).toHaveLength(2);
-			saves[1].finish();
-			await vi.waitFor(() => expect(saves).toHaveLength(3));
-			expect(saves[2]).toMatchObject({ activeTool: 'eraser', documentIds: ['doc-3'] });
-			saves[2].finish();
-			await Promise.all([exiting, hidden, autoSave.whenIdle()]);
 			expect(saves).toHaveLength(3);
+			saves[1].finish();
+			saves[2].finish();
+			await vi.waitFor(() => expect(saves).toHaveLength(4));
+			expect(saves[3]).toMatchObject({ activeTool: 'eraser', documentIds: ['doc-3'] });
+			saves[3].finish();
+			await Promise.all([exiting, hidden, autoSave.whenIdle()]);
+			expect(saves).toHaveLength(4);
 		});
 
 		it('retries failed writes with the latest snapshot after an exit is interrupted', async () => {

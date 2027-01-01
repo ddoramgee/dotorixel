@@ -16,12 +16,12 @@ import type { ViewportData } from '$lib/canvas/viewport';
 import type { ReferenceImage } from '$lib/reference-images/reference-image-types';
 import type { ReferenceWindowState } from '$lib/reference-images/reference-window-state-types';
 import { decodeReferenceBlob } from '$lib/reference-images/decode-reference-blob';
-import type { SessionStorage } from './session-storage';
+import type { PendingReference, SessionStorage } from './session-storage';
 import type {
 	DisplayStateRecord,
 	DocumentContentRecord,
 	DocumentRecord,
-	LayerRecordV6,
+	LayerRecord,
 	MarqueeRecord,
 	ReferenceImageRecord,
 	SavedDocumentSummary,
@@ -31,7 +31,7 @@ import type {
 	WorkspaceRecord
 } from './session-storage-types';
 
-const DEFAULT_VIEWPORT: ViewportData = {
+export const DEFAULT_VIEWPORT: ViewportData = {
 	pixelSize: 32,
 	zoom: 1.0,
 	panX: 0,
@@ -43,7 +43,7 @@ const DEFAULT_VIEWPORT: ViewportData = {
 	centerGuideAxes: DEFAULT_CENTER_GUIDE_AXES
 };
 
-/** Hydrates a viewport record, defaulting the fields that older records lack. */
+/** Apply defaults to optional display settings. */
 function hydrateViewport(record: ViewportRecord): ViewportData {
 	return {
 		...record,
@@ -58,10 +58,10 @@ function isReferenceLayer(layer: LayerSnapshot): layer is ReferenceLayerSnapshot
 }
 
 /**
- * Serializes a snapshot layer into a V6 record. A Pixel Layer carries one Cel per
+ * Serializes a snapshot layer into a storage record. A Pixel Layer carries one Cel per
  * frame, copied through as-is; the Reference Layer is frame-independent.
  */
-function serializeLayer(layer: LayerSnapshot): LayerRecordV6 {
+function serializeLayer(layer: LayerSnapshot): LayerRecord {
 	if (isReferenceLayer(layer)) {
 		return {
 			kind: 'reference',
@@ -79,7 +79,7 @@ function serializeLayer(layer: LayerSnapshot): LayerRecordV6 {
 		kind: 'pixel',
 		id: layer.id,
 		name: layer.name,
-		cels: layer.cels.map((cel) => ({ frameId: cel.frameId, pixels: cel.pixels.slice() })),
+		cels: layer.cels.map((cel) => ({ frameId: cel.frameId, pixels: cel.pixels })),
 		visible: layer.visible,
 		opacity: layer.opacity
 	};
@@ -114,11 +114,11 @@ function hydrateSharedState(sharedState: SharedStateRecord): SharedStateSnapshot
 }
 
 /**
- * Hydrates a V6 record layer into a snapshot layer. A Pixel Layer carries every
+ * Hydrates a storage record layer into a snapshot layer. A Pixel Layer carries every
  * Cel through unchanged; the Reference Layer is frame-independent and decodes its
  * source blob into RGBA as before.
  */
-async function hydrateLayer(layer: LayerRecordV6): Promise<LayerSnapshot> {
+async function hydrateLayer(layer: LayerRecord): Promise<LayerSnapshot> {
 	if (layer.kind === 'pixel') {
 		return {
 			kind: 'pixel',
@@ -142,7 +142,7 @@ async function hydrateLayer(layer: LayerRecordV6): Promise<LayerSnapshot> {
  * viewport is resolved by the caller: reopening a saved document resets it to
  * DEFAULT_VIEWPORT, while restoring a workspace tab carries its per-tab viewport.
  */
-async function recordToTabSnapshot(
+export async function recordToTabSnapshot(
 	doc: DocumentRecord,
 	viewport: TabSnapshot['viewport']
 ): Promise<TabSnapshot> {
@@ -166,7 +166,6 @@ async function recordToTabSnapshot(
 
 export class SessionPersistence {
 	#storage: SessionStorage;
-	#lastKnownOpenTabIds = new Set<string>();
 
 	constructor(storage: SessionStorage) {
 		this.#storage = storage;
@@ -177,16 +176,18 @@ export class SessionPersistence {
 	 * `dirtyDocIds`; an empty set writes the workspace record alone. Each
 	 * rewritten document gets a fresh `updatedAt`, so name only documents whose
 	 * content changed. Live tabs are read and the workspace and selected
-	 * documents submitted in one transaction before yielding. Cleanup of
-	 * closed, unsaved documents runs separately after that commit.
+	 * documents submitted in one transaction before yielding. Collection follows the commit.
 	 */
-	async save(source: WorkspaceSaveSource, dirtyDocIds: ReadonlySet<string>): Promise<void> {
-		await this.#write(source, (documentId) => dirtyDocIds.has(documentId));
+	async save(
+		source: WorkspaceSaveSource,
+		dirtyDocIds: ReadonlySet<string>,
+		pendingReference?: PendingReference
+	): Promise<void> {
+		await this.#write(source, (documentId) => dirtyDocIds.has(documentId), undefined, pendingReference);
 	}
 
 	/**
-	 * Writes the workspace record and every open document, refreshing each
-	 * document's `updatedAt`. Otherwise behaves like `save`.
+	 * Submits every open tab. Storage reuses unchanged Cels and timestamps.
 	 */
 	async saveAll(snapshot: WorkspaceSnapshot): Promise<void> {
 		await this.#write(snapshot, () => true);
@@ -195,7 +196,8 @@ export class SessionPersistence {
 	async #write(
 		source: WorkspaceSaveSource,
 		shouldWriteDocument: (documentId: string) => boolean,
-		discardId?: string
+		discardId?: string,
+		pendingReference?: PendingReference
 	): Promise<void> {
 		const tabOrder: string[] = [];
 		const documents: DocumentContentRecord[] = [];
@@ -203,6 +205,9 @@ export class SessionPersistence {
 		const references: Record<string, ReferenceImageRecord[]> = {};
 		const displayStates: Record<string, DisplayStateRecord[]> = {};
 
+		if (discardId !== undefined && !source.tabs.some(tab => tab.id === discardId))
+			throw Error('Discard target is no longer open');
+		for (const tab of source.tabs) this.#storage.trackTab(tab.id);
 		let activeTabIndex = source.activeTabIndex;
 		for (const entry of source.tabs) {
 			const { id, viewport } = entry;
@@ -215,7 +220,7 @@ export class SessionPersistence {
 			if (shouldWriteDocument(id)) {
 				const tab = 'toSnapshot' in entry ? entry.toSnapshot() : entry;
 				documents.push({
-					schemaVersion: 7,
+					schemaVersion: 1,
 					id: tab.id,
 					name: tab.name,
 					untitledNumber: tab.untitledNumber,
@@ -266,26 +271,22 @@ export class SessionPersistence {
 		};
 
 		if (discardId !== undefined) return this.#storage.deleteDocument(discardId, workspace);
-		const cleanupCandidates = this.#lastKnownOpenTabIds;
-		const pendingTabIds = new Set([...cleanupCandidates, ...tabOrder]);
-		this.#lastKnownOpenTabIds = pendingTabIds;
-		await this.#storage.writeSession(workspace, documents, new Date(), cleanupCandidates);
-		if (this.#lastKnownOpenTabIds === pendingTabIds) {
-			this.#lastKnownOpenTabIds = new Set(tabOrder);
-		}
+		await this.#storage.writeSession(workspace, documents, new Date(), pendingReference);
 	}
 
 	async isDocumentSaved(id: string): Promise<boolean> {
-		const doc = await this.#storage.getDocument(id);
-		return doc?.saved ?? false;
+		return this.#storage.isTabSaved(id);
 	}
 
 	async saveDocumentAs(id: string, name?: string): Promise<void> {
-		await this.#storage.updateDocument(id, (doc) =>
-			name === undefined
+		await this.#storage.updateDocument(id, (doc) => {
+			// Two windows can both open the unsaved-tab dialog before either submits.
+			if (doc.saved && name !== undefined && (name !== doc.name || doc.untitledNumber !== undefined))
+				throw Error('Another editor already saved this drawing. Reopen it from My Works.');
+			return name === undefined
 				? { ...doc, saved: true }
-				: { ...doc, saved: true, name, untitledNumber: undefined }
-		);
+				: { ...doc, saved: true, name, untitledNumber: undefined };
+		});
 	}
 
 	async getAllSavedDocuments(): Promise<SavedDocumentSummary[]> {
@@ -294,7 +295,7 @@ export class SessionPersistence {
 	}
 
 	async getSavedDocumentSnapshot(id: string): Promise<TabSnapshot | null> {
-		const doc = await this.#storage.getDocument(id);
+		const doc = await this.#storage.getDocument(id, true);
 		if (!doc || !doc.saved) return null;
 		// Reopening a saved document resets the viewport.
 		return recordToTabSnapshot(doc, DEFAULT_VIEWPORT);
@@ -309,22 +310,19 @@ export class SessionPersistence {
 	}
 
 	async restore(): Promise<WorkspaceSnapshot | null> {
-		this.#lastKnownOpenTabIds.clear();
-		const ws = await this.#storage.getWorkspace();
+		const { workspace: ws, docs } = await this.#storage.restore();
 		if (!ws) return null;
 
-		const snapshot = await this.#restoreTabsSkippingOnlyMissingRecords(ws);
-		if (snapshot) this.#lastKnownOpenTabIds = new Set(snapshot.tabs.map(tab => tab.id));
-		return snapshot;
+		return this.#restoreTabsSkippingOnlyMissingRecords(ws, docs);
 	}
 
-	async #restoreTabsSkippingOnlyMissingRecords(ws: WorkspaceRecord): Promise<WorkspaceSnapshot | null> {
+	async #restoreTabsSkippingOnlyMissingRecords(ws: WorkspaceRecord, docs: Map<string, DocumentRecord>): Promise<WorkspaceSnapshot | null> {
 		const tabs: TabSnapshot[] = [];
 		const references: Record<string, ReferenceImage[]> = {};
 		const displayStates: Record<string, ReferenceWindowState[]> = {};
 		let activeTabIndex = 0;
 		for (const [index, docId] of ws.tabOrder.entries()) {
-			const doc = await this.#storage.getDocument(docId);
+			const doc = docs.get(docId);
 			if (!doc) continue;
 			const viewport = hydrateViewport(ws.viewports[docId] ?? DEFAULT_VIEWPORT);
 			const tab = await recordToTabSnapshot(doc, viewport);

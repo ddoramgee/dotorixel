@@ -24,7 +24,7 @@ test('quota warning persists until retry stores the stroke', async ({ editorPage
 	await retry.click();
 	await failedAgain;
 	await expect(alert).toHaveCount(1);
-	expect((await page.evaluate(readStoredSession))?.frames[0].paintedPixels ?? []).toEqual([]);
+	expect((await readStoredSession(page))?.frames[0].paintedPixels ?? []).toEqual([]);
 	await cdp.send('Storage.overrideQuotaForOrigin', { origin });
 	await holdCompletion(page);
 	await retry.click();
@@ -32,7 +32,7 @@ test('quota warning persists until retry stores the stroke', async ({ editorPage
 	await expect(retry).toBeDisabled();
 	await page.evaluate(() => window.dispatchEvent(new Event('release-write')));
 	await expect(alert).toHaveCount(0);
-	expect((await page.evaluate(readStoredSession))?.frames[0].paintedPixels).toEqual([
+	expect((await readStoredSession(page))?.frames[0].paintedPixels).toEqual([
 		{ r: 0, g: 0, b: 0, a: 255 }
 	]);
 	await expect.poll(() => canvas.canvasLocator.boundingBox()).toEqual(originalBounds);
@@ -48,10 +48,10 @@ test('a non-quota write error offers retry without blaming storage capacity', as
 }) => {
 	const { page, canvas } = editorPage;
 	await page.evaluate(() => {
-		const put = IDBObjectStore.prototype.put;
-		IDBObjectStore.prototype.put = function (...args) {
+		const put = IDBObjectStore.prototype.add;
+		IDBObjectStore.prototype.add = function (...args) {
 			if (this.name !== 'documents') return put.apply(this, args);
-			IDBObjectStore.prototype.put = put;
+			IDBObjectStore.prototype.add = put;
 			throw new DOMException('QuotaExceededError', 'UnknownError');
 		};
 	});
@@ -61,7 +61,7 @@ test('a non-quota write error offers retry without blaming storage capacity', as
 	await expect(alert).not.toContainText('Storage is full');
 	await page.getByRole('button', { name: 'Retry save' }).click();
 	await expect(alert).toHaveCount(0);
-	expect((await page.evaluate(readStoredSession))?.frames[0].paintedPixels).toHaveLength(1);
+	expect((await readStoredSession(page))?.frames[0].paintedPixels).toHaveLength(1);
 });
 
 for (const [width, height] of [[390, 844], [1440, 900]]) {
@@ -115,7 +115,7 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
 			await expect(alert).toHaveCount(0);
 			await expect.poll(() => surface.boundingBox()).toEqual(before);
 			await expect.poll(readPoint).toEqual(black);
-			expect((await page.evaluate(readStoredSession))?.frames[0].paintedPixels).toHaveLength(2);
+			expect((await readStoredSession(page))?.frames[0].paintedPixels).toHaveLength(2);
 		});
 	});
 }
@@ -141,7 +141,7 @@ test('discarding a failed document allows the remaining tab to recover', async (
 	await cdp.send('Storage.overrideQuotaForOrigin', { origin });
 	await canvas.clickCanvas();
 	await expect.poll(async () =>
-		(await page.evaluate(readStoredSession))?.frames[0].paintedPixels
+		(await readStoredSession(page))?.frames[0].paintedPixels
 	).toHaveLength(1);
 	await expect(alert).toHaveCount(0);
 });
