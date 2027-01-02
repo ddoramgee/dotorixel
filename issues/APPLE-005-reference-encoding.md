@@ -29,28 +29,13 @@ Baseline eaca30c on ddoramgee/apple/shared003-png. The test-only APPLE-004 bridg
 
 ### Reproduction
 
-Use the [APPLE-004 setup](APPLE-004-reference-persistence.md#reproduction) with the generated Earth resource, verified corpus link, temporary macOS host home and a fresh disk directory per test. Xcode 27.2, arm64 macOS 27.2.1. Run the focused macOS command with the regression on the original persistence file and again after the change. Run the full command without the filter. The five iOS-only snapshot sources remain excluded on macOS as in APPLE-003. Regenerate the simulator scheme without the macOS home override.
+Use the **entire [APPLE-004 reproduction block](APPLE-004-reference-persistence.md#reproduction)** from the repository root on this revision after preparing the bindings and verified corpus link as described there. It includes the APPLE-005 regressions. Do not run a separate macOS test command after the block exits, since cleanup restores the default project.
 
-```sh
-export CARGO_PROFILE_RELEASE_STRIP=none
-mac_test() {
-  xcodebuild test -project apple/Dotorixel.xcodeproj -scheme Dotorixel -destination 'platform=macOS,arch=arm64' 'EXCLUDED_SOURCE_FILE_NAMES=DockedRegionSnapshotTests.swift LoupeViewSnapshotTests.swift MarqueeOverlaySnapshotTests.swift SaveSurfacesSnapshotTests.swift SelectionActionBarSnapshotTests.swift' "$@"
-}
-mac_test -only-testing:DotorixelTests/B2PersistenceTests
-mac_test
-```
+1. The block generates the macOS scheme with Earth and a fresh host home. Before running tests it verifies the built test plan’s `CFFIXED_USER_HOME` and compares the bundled Earth with the verified fixture. All macOS runs use that build, including the two separate persistence processes. The five iOS-only snapshot sources remain excluded.
+2. Only after macOS finishes does the block regenerate the project with Earth and without the home override. It runs the related suites including SaveFlow on a newly created iPad simulator.
+3. On both destinations check for passing `earth()`, `encodingFailureRejectsNewAndExistingWrites()` and `autoSaveRetriesEncodingThenPersistsIntentionalRemoval()`. A skipped Earth test does not verify the large reference.
 
-Simulator commands use the same products for the second invocation. Select SaveFlow suites by their Swift type names.
-
-```sh
-ipad_test() {
-  xcodebuild -project apple/Dotorixel.xcodeproj -scheme Dotorixel -destination 'platform=iOS Simulator,name=iPad Pro 11-inch (M5),OS=26.4' "$@"
-}
-ipad_test test -only-testing:DotorixelTests/B2PersistenceTests -only-testing:DotorixelTests/B2ReaderTests -only-testing:DotorixelTests/SessionPersistenceTests -only-testing:DotorixelTests/ReferenceImageImportTests -only-testing:DotorixelTests/AutoSaveTests
-ipad_test test-without-building -only-testing:DotorixelTests/SaveFlowCloseDecisionTests -only-testing:DotorixelTests/SaveFlowDialogResolutionTests -only-testing:DotorixelTests/SaveFlowBrowserTests
-```
-
-macOS passed 798 tests in 141 suites including the 180-case reader run. The simulator passed 61 tests in five suites plus 17 SaveFlow tests in three suites. Both new regression paths passed on both destinations. Repository checks passed with `bun run check` and markdownlint on staged Markdown.
+In the original Xcode 27.2 run on arm64 macOS 27.2.1, macOS passed 798 tests in 141 suites including the 180-case reader run. The simulator passed 61 tests in five suites plus 17 SaveFlow tests in three suites. Both new regression paths passed on both destinations. Repository checks passed with `bun run check` and markdownlint on staged Markdown.
 
 ### Limits
 

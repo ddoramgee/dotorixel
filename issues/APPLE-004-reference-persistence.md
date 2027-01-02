@@ -46,23 +46,27 @@ The test extracts the PNG at its signature with the manifest length and checks b
 
 - After saving blink, a real placement change to (5, −2, 3, 1) and then a name-only snapshot edit to New each kept C and D. A test-only same-ID, same-size source change flipped the first red byte and produced the replacement hashes above. Each was reopened and compared. Native file replacement allocates a new ID.
 - The native file path imported oriented.jpg (40×20 red-left, blue-right, EXIF 6) over that reference. The reopened source was 20×40, red above blue, custom name, placement (2, 0, 0.2, 0). Both saves matched exactly. Stable bytes do not prove a single encoding.
-- **Injected invalid snapshot only.** Removing one byte from blink RGBA (23 instead of 24) threw AppleError in the encoder. Passing that snapshot to save returned success on insert and on update of a previously valid session record. Both rows retained two pixel layers and had no reference on disk or after hydration. No spontaneous encoder failure occurred. No real resource exhaustion or disk failure was simulated.
-- **Code explanation.** [Capture](../apple/Dotorixel/State/DocumentSnapshot.swift) retains RGBA. [SessionPersistence](../apple/Dotorixel/Persistence/SessionPersistence.swift#L248-L277) encodes on every reference rewrite and converts errors to nil. Insert and update both consume that optional. Restore decodes and drops the encoded representation from the live snapshot. An unchanged subsequent encoding is a codec result.
+- **Before the fix (eaca30c).** Removing one byte from blink RGBA (23 instead of 24) threw AppleError in the encoder. SessionPersistence suppressed that error and reported successful saves for both an insert and an update. Both records retained two pixel layers and lost the reference on disk and after hydration.
+- **After [APPLE-005](APPLE-005-reference-encoding.md#evidence).** The same injected failure now rejects both saves with `AppleError` before any record changes. The new store stays empty and the existing session keeps its reference. The only injected fault was the malformed input. We observed no spontaneous encoder failures and did not simulate memory exhaustion or disk errors.
+- **Original PNG preservation remains open.** [Capture](../apple/Dotorixel/State/DocumentSnapshot.swift) retains RGBA. [SessionPersistence](../apple/Dotorixel/Persistence/SessionPersistence.swift#L262-L271) still encodes on every reference rewrite. Restore decodes and drops the encoded representation from the live snapshot. An unchanged subsequent encoding is a codec result.
 
-### Proposed minimum change pending approval
+### Follow-up
 
 1. Retain validated original bytes with immutable reference source identity through capture, hydration and history. Populate from the reader or stored PNG, reuse the existing sourcePng field and keep a legacy RGBA fallback. For a local non-PNG encode and verify oriented RGBA once, then retain that PNG. Invalidate on source replacement even with the same layer ID or identical pixels. Preserve on rename and placement. Budget compressed bytes alongside RGBA and avoid repeated FFI copies. Check binding and history ownership before choosing the backing type.
-2. Distinguish absence from failure. Prepare required encodings before mutating records. Throw on failure, discard failed context changes on save error and leave the candidate unpublished. Keep existing corrupt-record recovery separate.
-3. Require direct original equality on both writes for all three inputs, same-ID replacement including different encodings of identical pixels, undo/redo, name provenance, a single local normalization and unchanged source file. Require no inserted row or changed prior row after failure and retry. Test legacy reopen and memory cost. These are proposed acceptance checks. A10, SHARED-003 and Web 1.3 remain open. No UI, stage 3, production or schema changes.
+2. APPLE-005 distinguishes absence from encoding failure and prepares required encodings before mutating records. Handling later store errors and keeping failed candidates unpublished remain open. Existing corrupt-record recovery is unchanged.
+3. Require direct original equality on both writes for all three inputs, same-ID replacement including different encodings of identical pixels, undo/redo, name provenance, a single local normalization and unchanged source file. Require no inserted row or changed prior row after a failed save and verify that a corrected retry succeeds. Test legacy reopen and memory cost. APPLE-005 covers the injected encoder failure and retry. Original PNG preservation, A10, SHARED-003 and Web 1.3 remain open.
 
 ### Reproduction
 
-Baseline ca4855d, arm64 macOS 27.2.1, Xcode 27.2 (27B52). From the repository root, follow [APPLE-003](APPLE-003-b2-reader.md#reproduction) through binding generation and the corpus symlink. Read-only corpus check verified 180 files (43 valid, 137 errors). Earth is optional in regular builds. Generate two temporary specs with the same Earth resource. Only the macOS spec redirects the host default.store. Run the commands in one shell.
+Baseline ca4855d, arm64 macOS 27.2.1, Xcode 27.2 (27B52). From the repository root, follow [APPLE-003](APPLE-003-b2-reader.md#reproduction) through binding generation and the corpus symlink. Read-only corpus check verified 180 files (43 valid, 137 errors). Earth is optional in regular builds. Generate two temporary specs with the same Earth resource. Only the macOS spec redirects the host default.store. Run the entire block in an idle worktree using the default generated project. It starts a separate Bash process and prints the temporary directory for inspection. On exit it attempts to delete only the simulator created here and regenerate the default project, preserving any original failure status. Keep custom project changes elsewhere.
 
 ```sh
-set -e
+bash <<'APPLE_PROBE'
+set -euo pipefail
+unset CFFIXED_USER_HOME B2_PROBE_DIR B2_PROBE_PHASE
 export CARGO_PROFILE_RELEASE_STRIP=none
 d=$(mktemp -d)
+echo "Probe directory $d"
 mkdir "$d/home"
 python3 -B fixtures/document-exchange/b2-0.2/verify.py apple/build/b2-corpus
 cp apple/build/b2-corpus/earth.b2 "$d/earth.b2"
@@ -80,9 +84,27 @@ awk -v home="$d/home" '
     print "        CFFIXED_USER_HOME: " home
   }
 ' "$d/ipad.yml" > "$d/mac.yml"
+probe_sim=
+cleanup() {
+  local result=$? cleanup_error=0
+  trap - EXIT
+  if [[ -n "$probe_sim" ]]; then
+    xcrun simctl delete "$probe_sim" || cleanup_error=$?
+  fi
+  (cd apple && xcodegen generate) || cleanup_error=$?
+  if (( result != 0 )); then exit "$result"; fi
+  exit "$cleanup_error"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 xcodegen generate --project-root apple --project apple --spec "$d/mac.yml"
 xcodebuild -project apple/Dotorixel.xcodeproj -scheme Dotorixel -derivedDataPath "$d/dd" -destination 'platform=macOS,arch=arm64' 'EXCLUDED_SOURCE_FILE_NAMES=DockedRegionSnapshotTests.swift LoupeViewSnapshotTests.swift MarqueeOverlaySnapshotTests.swift SaveSurfacesSnapshotTests.swift SelectionActionBarSnapshotTests.swift' build-for-testing
 products="$d/dd/Build/Products"
+home=$(plutil -extract DotorixelTests.EnvironmentVariables.CFFIXED_USER_HOME raw "$products"/Dotorixel_macosx*.xctestrun)
+[[ "$home" == "$d/home" ]]
+cmp "$d/earth.b2" "$products/Debug/Dotorixel.app/Contents/PlugIns/DotorixelTests.xctest/Contents/Resources/earth.b2"
 xcodebuild test-without-building -xctestrun "$products"/Dotorixel_macosx*.xctestrun -destination 'platform=macOS,arch=arm64'
 for phase in write read; do
   file="$products/$phase.xctestrun"
@@ -92,13 +114,17 @@ for phase in write read; do
   xcodebuild test-without-building -xctestrun "$file" -destination 'platform=macOS,arch=arm64' -only-testing:DotorixelTests/B2PersistenceTests
 done
 xcodegen generate --project-root apple --project apple --spec "$d/ipad.yml"
+grep -q 'earth.b2 in Resources' apple/Dotorixel.xcodeproj/project.pbxproj
+if grep -q CFFIXED_USER_HOME apple/Dotorixel.xcodeproj/xcshareddata/xcschemes/Dotorixel.xcscheme; then exit 1; fi
 sim=$(xcrun simctl create "APPLE-004-$(uuidgen)" com.apple.CoreSimulator.SimDeviceType.iPad-Pro-11-inch-M5-12GB com.apple.CoreSimulator.SimRuntime.iOS-26-4)
+probe_sim=$sim
+echo "Probe simulator $probe_sim"
 xcodebuild test -project apple/Dotorixel.xcodeproj -scheme Dotorixel -derivedDataPath "$d/dd" -destination "platform=iOS Simulator,id=$sim" -only-testing:DotorixelTests/B2PersistenceTests -only-testing:DotorixelTests/B2ReaderTests -only-testing:DotorixelTests/SessionPersistenceTests -only-testing:DotorixelTests/ReferenceImageImportTests -only-testing:DotorixelTests/AutoSaveTests -only-testing:DotorixelTests/SaveFlowCloseDecisionTests -only-testing:DotorixelTests/SaveFlowDialogResolutionTests -only-testing:DotorixelTests/SaveFlowBrowserTests
-xcrun simctl delete "$sim"
-(cd apple && xcodegen generate)
+cmp "$d/earth.b2" "$products/Debug-iphonesimulator/Dotorixel.app/PlugIns/DotorixelTests.xctest/earth.b2"
+APPLE_PROBE
 ```
 
-macOS passed 797 tests in 141 suites including the full reader corpus, excluding the five iOS-only snapshot sources as in APPLE-003. Separate macOS test hosts wrote (PID 13255) and reopened then resaved (13294) the same three stores. The reader reran for comparison only in the second process. Independent read-only SQLite extraction of ZDOCUMENTRECORD.ZSOURCEPNG and FFmpeg RGBA decode confirmed the final hashes and direct byte comparisons. An initial method filter selected zero tests and was discarded. Use the suite selector above.
+In the original pre-fix run, macOS passed 797 tests in 141 suites including the full reader corpus, excluding the five iOS-only snapshot sources as in APPLE-003. Separate macOS test hosts wrote (PID 13255) and reopened then resaved (13294) the same three stores. The reader reran for comparison only in the second process. Independent read-only SQLite extraction of ZDOCUMENTRECORD.ZSOURCEPNG and FFmpeg RGBA decode confirmed the final hashes and direct byte comparisons. An initial method filter selected zero tests and was discarded. Use the suite selector above.
 
 iPad Pro 11-inch (M5), iOS 26.4 simulator passed 52 tests in four suites including bundled samples and separately bundled Earth. All listed hashes and controls matched macOS. Fresh containers only on simulator. Physical devices, iPad process restart, full 180-case iPad coverage, original JPEG file integrity after import and real-world resource limits remain unverified.
 
