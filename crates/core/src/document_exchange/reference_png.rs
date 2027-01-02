@@ -158,15 +158,24 @@ fn inspect_chunks<'a>(
                     let mut inflater = Inflater::new(DataFormat::Zlib, stage)?;
                     let limit_error =
                         stage.error(ErrorFamily::ProfileExceeded, "png-ancillary-budget");
+                    let mut text = (chunk.kind == b"iTXt").then(InternationalText::default);
                     let used = inflater.feed(
                         compressed,
                         &mut ancillary_remaining,
                         stage,
                         reason,
                         limit_error,
-                        |_| Ok(()),
+                        |bytes| {
+                            if let Some(text) = &mut text {
+                                text.read(bytes).map_err(|()| stage.malformed(reason))?;
+                            }
+                            Ok(())
+                        },
                     )?;
-                    if !inflater.is_done() || used != compressed.len() {
+                    if !inflater.is_done()
+                        || used != compressed.len()
+                        || text.is_some_and(|text| text.pending_len != 0)
+                    {
                         return Err(stage.malformed(reason));
                     }
                 }
@@ -203,7 +212,7 @@ fn ancillary_stream<'a>(
     let compressed = if chunk.kind == b"iTXt" {
         let (&flag, rest) = rest.split_first().ok_or_else(error)?;
         let (&method, rest) = rest.split_first().ok_or_else(error)?;
-        if flag > 1 || method != 0 {
+        if flag > 1 || (flag == 1 && method != 0) {
             return Err(error());
         }
         let (language, rest) = split_null(rest).ok_or_else(error)?;
@@ -212,6 +221,9 @@ fn ancillary_stream<'a>(
             return Err(error());
         }
         if flag == 0 {
+            if text.contains(&0) {
+                return Err(error());
+            }
             std::str::from_utf8(text).map_err(|_| error())?;
             return Ok((reason, None));
         }
@@ -220,6 +232,43 @@ fn ancillary_stream<'a>(
         rest.strip_prefix(&[0]).ok_or_else(error)?
     };
     Ok((reason, Some(compressed)))
+}
+
+/// Validate decoded UTF-8 without buffering the ancillary payload.
+#[derive(Default)]
+struct InternationalText {
+    pending: [u8; 4],
+    pending_len: usize,
+}
+
+impl InternationalText {
+    fn read(&mut self, mut bytes: &[u8]) -> std::result::Result<(), ()> {
+        if bytes.contains(&0) {
+            return Err(());
+        }
+        if self.pending_len != 0 {
+            // A pending suffix has passed UTF-8 prefix validation.
+            let width = self.pending[0].leading_ones() as usize;
+            let take = bytes.len().min(width - self.pending_len);
+            self.pending[self.pending_len..self.pending_len + take].copy_from_slice(&bytes[..take]);
+            self.pending_len += take;
+            if self.pending_len < width {
+                return Ok(());
+            }
+            std::str::from_utf8(&self.pending[..width]).map_err(|_| ())?;
+            self.pending_len = 0;
+            bytes = &bytes[take..];
+        }
+        if let Err(error) = std::str::from_utf8(bytes) {
+            if error.error_len().is_some() {
+                return Err(());
+            }
+            let suffix = &bytes[error.valid_up_to()..];
+            self.pending[..suffix.len()].copy_from_slice(suffix);
+            self.pending_len = suffix.len();
+        }
+        Ok(())
+    }
 }
 
 fn split_null(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
@@ -334,7 +383,9 @@ fn read_scanlines(
                 Ok(())
             },
         )?;
-        if used != chunk.data.len() {
+        // PNG permits unused bytes after the zlib stream in the final IDAT.
+        // The chunk CRC was checked earlier, including those bytes.
+        if used != chunk.data.len() && !idat.is_empty() {
             return Err(error);
         }
     }

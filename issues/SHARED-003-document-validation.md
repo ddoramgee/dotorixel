@@ -31,11 +31,12 @@ The reader counts JSON punctuation, strings, numbers and literals as individual 
 
 The independent fixture verifier reproduced and checked all 180 pinned files. Rust checked the 21 checked-in samples by default and matched all 180 full-corpus cases against the unchanged manifest. All 43 Documents matched their ordered metadata, full Cel grid and applicable per-Cel and reference hashes. The 137 rejections matched family and reason: 57 Invalid Document, 48 Malformed, 24 Profile exceeded, 5 Unsupported version or feature and 3 Wrong signature. An initial Rust diagnostic for `non-object-layer` reported `missing-field` in the correct family. The reader now reports the pinned `wrong-type` reason.
 
-Use the [fixture preparation instructions](../fixtures/document-exchange/b2-0.2/README.md) to generate and independently verify the full corpus, then run the Rust comparisons.
+Use the [fixture preparation instructions](../fixtures/document-exchange/b2-0.2/README.md) to generate and independently verify the full corpus. In the preparation shell the command uses `$work/corpus`. In a new shell set `B2_FIXTURE_CORPUS` to the generated corpus directory.
 
 ```sh
 cargo test --workspace
-B2_FIXTURE_CORPUS="$work/corpus" cargo test --release -p dotorixel-core --test document_exchange -- --include-ignored
+B2_FIXTURE_CORPUS="${B2_FIXTURE_CORPUS:-${work:?Set B2_FIXTURE_CORPUS to the generated corpus directory}/corpus}" \
+  cargo test --release -p dotorixel-core --test document_exchange -- --include-ignored
 ```
 
-Separate Rust probes cover cancellation before return, retryable memory budgets, cumulative PNG ancillary expansion, collisions and comparison-work refusal, and independent first edits to reused and empty Cels. The Apple queue puts native import in A10 after 1.3. The available Apple progress, worktrees and Orca assignments showed no overlapping implementation. Direct Apple confirmation of the fixture version and expected results remains pending, along with adapter publication and failure isolation, binding parity, native persistence and bidirectional exchange. Keep Web 1.3 open through those checks.
+Separate Rust probes cover cancellation before return, retryable memory budgets, cumulative PNG ancillary expansion, collisions and comparison-work refusal, and independent first edits to reused and empty Cels. The Apple queue puts native import in A10 after 1.3. The available Apple progress, worktrees and Orca assignments showed no overlapping implementation. Direct Apple confirmation of the fixture version and expected results remains pending. Keep Web 1.3 open through adapter cancellation, publication and failure isolation, binding parity and native persistence verification. Web 1.6 tracks bidirectional exchange after Web 1.5 and Apple A10.

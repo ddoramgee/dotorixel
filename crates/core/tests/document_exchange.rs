@@ -419,11 +419,6 @@ fn cancellation_discards_the_private_candidate_and_allows_retry() {
 
 #[test]
 fn interlaced_reference_preserves_pixels_and_charges_ancillary_chunks_together() {
-    let sample =
-        include_bytes!("../../../fixtures/document-exchange/b2-0.2/samples/reference-only.b2");
-    let json_end = 28 + u32::from_le_bytes(sample[12..16].try_into().unwrap()) as usize;
-    let gzip_start = json_end + u32::from_le_bytes(sample[16..20].try_into().unwrap()) as usize;
-
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
     append_png_chunk(&mut png, b"IHDR", &[0, 0, 0, 3, 0, 0, 0, 2, 8, 6, 0, 0, 1]);
     for keyword in [b"one", b"two"] {
@@ -448,14 +443,7 @@ fn interlaced_reference_preserves_pixels_and_charges_ancillary_chunks_together()
     }
     append_png_chunk(&mut png, b"IEND", &[]);
 
-    let mut file = sample[..json_end].to_vec();
-    file[16..20].copy_from_slice(&(png.len() as u32).to_le_bytes());
-    let mut crc = crc32fast::Hasher::new();
-    crc.update(&file[..24]);
-    crc.update(&file[28..]);
-    file[24..28].copy_from_slice(&crc.finalize().to_le_bytes());
-    file.extend(&png);
-    file.extend(&sample[gzip_start..]);
+    let file = reference_file(&png);
 
     let mut limits = ReadLimits {
         png_ancillary_bytes: 5,
@@ -472,6 +460,173 @@ fn interlaced_reference_preserves_pixels_and_charges_ancillary_chunks_together()
         candidate.document.layer_source_pixels_at(0).unwrap(),
         [p(1), p(2), p(3), p(4), p(5), p(6)].concat(),
     );
+}
+
+#[test]
+fn final_idat_padding_preserves_pixels_and_original_png() {
+    let mut data = miniz_oxide::deflate::compress_to_vec_zlib(&[0; 26], 0);
+    data.extend([0; 8]);
+    let png = reference_png(&[(&data, b"IDAT")]);
+    let candidate = read_b2(&reference_file(&png)).unwrap();
+    assert_eq!(
+        candidate.document.layer_source_pixels_at(0),
+        Some(&[0; 24][..])
+    );
+    assert_eq!(candidate.reference_png, Some(png));
+}
+
+#[test]
+fn final_idat_padding_does_not_hide_scanline_or_container_errors() {
+    use miniz_oxide::deflate::compress_to_vec_zlib;
+
+    let mut padded = compress_to_vec_zlib(&[0; 26], 0);
+    let mut truncated = padded.clone();
+    truncated.pop();
+    let mut bad_adler = padded.clone();
+    *bad_adler.last_mut().unwrap() ^= 1;
+    padded.extend([0; 8]);
+    let mut short = compress_to_vec_zlib(&[0; 25], 0);
+    short.extend([0; 8]);
+    let mut long = compress_to_vec_zlib(&[0; 27], 0);
+    long.extend([0; 8]);
+    let mut bad_crc = reference_png(&[(&padded, b"IDAT")]);
+    bad_crc[33 + 8 + padded.len() - 1] ^= 1;
+    let mut trailing = reference_png(&[(&padded, b"IDAT")]);
+    trailing.push(0);
+    for (png, expected) in [
+        (
+            reference_png(&[(&padded, b"IDAT"), (&[], b"IDAT")]),
+            "png-scanlines",
+        ),
+        (reference_png(&[(&truncated, b"IDAT")]), "png-scanlines"),
+        (reference_png(&[(&bad_adler, b"IDAT")]), "png-scanlines"),
+        (reference_png(&[(&short, b"IDAT")]), "png-scanlines"),
+        (reference_png(&[(&long, b"IDAT")]), "png-scanlines"),
+        (bad_crc, "png-crc"),
+        (trailing, "png-trailing"),
+    ] {
+        let error = read_b2(&reference_file(&png)).unwrap_err();
+        assert_eq!(error.stage, ValidationStage::ReferencePng);
+        assert_eq!(error.family, ErrorFamily::Malformed);
+        assert_eq!(error.reason, expected);
+    }
+}
+
+#[test]
+fn international_text_ignores_the_method_only_when_uncompressed() {
+    let pixels = miniz_oxide::deflate::compress_to_vec_zlib(&[0; 26], 0);
+    let mut plain = b"Comment\0\0\xffen\0Label\0".to_vec();
+    plain.extend("한글".as_bytes());
+    let png = reference_png(&[(&plain, b"iTXt"), (&pixels, b"IDAT")]);
+    assert_eq!(
+        read_b2(&reference_file(&png)).unwrap().reference_png,
+        Some(png)
+    );
+
+    let compressed = international_text(b"hello");
+    let mut unsupported_method = compressed.clone();
+    unsupported_method[b"Comment\0\x01".len()] = 1;
+    let mut invalid_flag = compressed;
+    invalid_flag[b"Comment\0".len()] = 2;
+    for text in [unsupported_method, invalid_flag] {
+        let png = reference_png(&[(&text, b"iTXt"), (&pixels, b"IDAT")]);
+        let error = read_b2(&reference_file(&png)).unwrap_err();
+        assert_eq!(error.family, ErrorFamily::Malformed);
+        assert_eq!(error.reason, "png-itext");
+    }
+}
+
+#[test]
+fn international_text_rejects_invalid_utf8_and_nul_in_both_encodings() {
+    let pixels = miniz_oxide::deflate::compress_to_vec_zlib(&[0; 26], 0);
+    for (mode, bytes) in [
+        ("Latin-1", &b"caf\xe9"[..]),
+        ("NUL", &b"in\0text"[..]),
+        ("incomplete UTF-8", &b"end\xf0\x9f\x8c"[..]),
+    ] {
+        let mut plain = b"Comment\0\0\0en\0Label\0".to_vec();
+        plain.extend_from_slice(bytes);
+        for text in [plain, international_text(bytes)] {
+            let png = reference_png(&[(&text, b"iTXt"), (&pixels, b"IDAT")]);
+            let error = read_b2(&reference_file(&png)).expect_err(mode);
+            assert_eq!(error.stage, ValidationStage::ReferencePng);
+            assert_eq!(error.family, ErrorFamily::Malformed);
+            assert_eq!(error.reason, "png-itext");
+        }
+    }
+}
+
+#[test]
+fn compressed_international_text_checks_utf8_across_fragments_and_shares_the_budget() {
+    let pixels = miniz_oxide::deflate::compress_to_vec_zlib(&[0; 26], 0);
+    // The four-byte code point straddles the decoder's 32 KiB output boundary.
+    let mut text = vec![b'a'; 32 * 1024 - 1];
+    text.extend("🌰x".as_bytes());
+    let compressed = international_text(&text);
+    let other = international_text(b"end");
+    let png = reference_png(&[
+        (&compressed, b"iTXt"),
+        (&other, b"iTXt"),
+        (&pixels, b"IDAT"),
+    ]);
+    let file = reference_file(&png);
+    let mut limits = ReadLimits {
+        png_ancillary_bytes: text.len() + 2,
+        ..ReadLimits::default()
+    };
+    let error = read_b2_with(&file, limits, || false).unwrap_err();
+    assert_eq!(error.family, ErrorFamily::ProfileExceeded);
+    assert_eq!(error.reason, "png-ancillary-budget");
+    limits.png_ancillary_bytes += 1;
+    assert_eq!(
+        read_b2_with(&file, limits, || false).unwrap().reference_png,
+        Some(png)
+    );
+
+    // A character cannot continue into the next, independently compressed chunk.
+    let lead = international_text(&text[..32 * 1024]);
+    let continuation = international_text(&text[32 * 1024..]);
+    let png = reference_png(&[
+        (&lead, b"iTXt"),
+        (&continuation, b"iTXt"),
+        (&pixels, b"IDAT"),
+    ]);
+    assert_eq!(
+        read_b2(&reference_file(&png)).unwrap_err().reason,
+        "png-itext"
+    );
+}
+
+fn international_text(text: &[u8]) -> Vec<u8> {
+    let mut payload = b"Comment\0\x01\0en\0Label\0".to_vec();
+    payload.extend(miniz_oxide::deflate::compress_to_vec_zlib(text, 1));
+    payload
+}
+
+fn reference_file(png: &[u8]) -> Vec<u8> {
+    let sample =
+        include_bytes!("../../../fixtures/document-exchange/b2-0.2/samples/reference-only.b2");
+    let json_end = 28 + u32::from_le_bytes(sample[12..16].try_into().unwrap()) as usize;
+    let gzip_start = json_end + u32::from_le_bytes(sample[16..20].try_into().unwrap()) as usize;
+    let mut file = sample[..json_end].to_vec();
+    file[16..20].copy_from_slice(&(png.len() as u32).to_le_bytes());
+    let mut crc = crc32fast::Hasher::new();
+    crc.update(&file[..24]);
+    crc.update(&file[28..]);
+    file[24..28].copy_from_slice(&crc.finalize().to_le_bytes());
+    file.extend_from_slice(png);
+    file.extend(&sample[gzip_start..]);
+    file
+}
+
+fn reference_png(chunks: &[(&[u8], &[u8; 4])]) -> Vec<u8> {
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    append_png_chunk(&mut png, b"IHDR", &[0, 0, 0, 3, 0, 0, 0, 2, 8, 6, 0, 0, 0]);
+    for &(data, kind) in chunks {
+        append_png_chunk(&mut png, kind, data);
+    }
+    append_png_chunk(&mut png, b"IEND", &[]);
+    png
 }
 
 fn append_png_chunk(png: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
