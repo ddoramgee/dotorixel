@@ -4,11 +4,11 @@
 
 ## Currently Working On
 
-None.
+1.3 — [SHARED-003](../issues/SHARED-003-document-validation.md) on `ddoramgee/web/shared003-rust` from main `5cd8598`. The shared Rust reader passes the pinned B2 0.2 corpus. Keep 1.3 open. Next, confirm the shared manifest with Apple and verify actual adapter cancellation, failure isolation and compatibility.
 
 ## Paused or blocked
 
-1.3 — [SHARED-003](../issues/SHARED-003-document-validation.md). The design review on `ddoramgee/web/shared003-contract` selects experimental B2 0.2 for the first validation prototype, with B1 as the benchmark control. The [initial profile](../docs/notes/document-validation-draft.en.md#initial-validation-profile) keeps 256 px per axis. The [Web-owned B2 0.2 fixture pack](../fixtures/document-exchange/b2-0.2/README.md) is prepared on `ddoramgee/web/shared003-fixtures`. Next, confirm the shared pack with Apple and use it in the Rust prototype and both adapters once implementation is authorized. Keep 1.3 open through validation and failure-isolation verification.
+None.
 
 ## Last Completed
 
@@ -26,4 +26,4 @@ The [WEB-009 through WEB-011 studies](../docs/research/web-009-011.md) informed 
 
 ## Next Up
 
-- Coordinate the [SHARED-003 fixture pack](../fixtures/document-exchange/b2-0.2/README.md) with Apple and, once authorized, start the validation prototype before Web 1.4 export and 1.5 import UI. Complete the [verification gates](../docs/notes/document-validation-draft.en.md#before-product-approval) before product approval.
+- Use the [SHARED-003 fixture pack](../fixtures/document-exchange/b2-0.2/README.md) for both adapters. Complete the [verification gates](../docs/notes/document-validation-draft.en.md#before-product-approval) before product approval.

@@ -158,6 +158,10 @@ impl Cels {
         }
     }
 
+    pub(crate) fn from_frame_map(by_frame: HashMap<Uuid, PixelCanvas>) -> Self {
+        Self { by_frame }
+    }
+
     /// The cel for `frame_id`, or `None` when this layer holds no cel for that
     /// frame (a grid-invariant violation for a live frame id).
     pub fn get(&self, frame_id: Uuid) -> Option<&PixelCanvas> {

@@ -9,7 +9,7 @@ Preserve standalone drawing, saving and editing. Existing storage may be redesig
 ### 1. Portable artwork files (Milestone 4)
 
 - 1.3 — Reject invalid dimensions, opacity, frame references and unsupported versions before applying data. Follow the [SHARED-002](../issues/SHARED-002-document-exchange.md) validation boundary
-  - [SHARED-003 — Prototype design recorded, implementation pending authorization](../issues/SHARED-003-document-validation.md). B2 0.2 is the first validation prototype. B1 is the benchmark control. Start with the [Web and Apple fixture plan](../docs/notes/document-validation-draft.en.md#shared-fixture-plan). Keep 1.3 open until validation and failure isolation pass.
+  - [SHARED-003 — Rust validation prototype verified against B2 0.2 fixtures](../issues/SHARED-003-document-validation.md#rust-prototype-2027-01-02). B1 remains the benchmark control. Keep 1.3 open through adapter cancellation, failure isolation, binding parity and native persistence verification. Bidirectional exchange is tracked in 1.6.
   - [Canvas memory and size limits](#canvas-memory-and-size-limits) — use the measurements to inform resource policy.
 - 1.4 — Export one editable artwork without changing auto-save state on failure or cancellation
 - 1.5 — Import as a new artwork, edit and resave without overwriting a namesake
