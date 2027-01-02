@@ -34,11 +34,11 @@ struct B2PersistenceTests {
         return try Workspace(restoring: #require(snapshot))
     }
 
-    private func record(_ url: URL) throws -> (reference: StoredReference?, pixels: Int) {
+    private func storedReference(_ url: URL) throws -> StoredReference? {
         let context = try ModelContext(container(url))
         let rows = try context.fetch(FetchDescriptor<DocumentRecord>())
         try #require(rows.count == 1)
-        return (rows[0].reference, rows[0].layers.count)
+        return rows[0].reference
     }
 
     // Test-only bridge. Neither the original PNG nor a stored record enters the workspace.
@@ -143,14 +143,14 @@ struct B2PersistenceTests {
         check(snapshot.tabs[0].document)
         print("APPLE-004 \(name) \(phase) pid=\(getpid()) input=\(length) \(digest(original)) rgba=\(digest(input.rgba))")
         if phase != "read" { try await save(snapshot, to: store) }
-        let first = try #require(record(store).reference)
+        let first = try #require(try storedReference(store))
         try verify(first, ref, automatic: automatic)
         print("APPLE-004 \(name) disk=\(first.sourcePng.count) \(digest(first.sourcePng)) original=\(first.sourcePng == original)")
         if phase == "write" { return }
         let restored = try await restore(store).toSnapshot()
         check(restored.tabs[0].document)
         try await save(restored, to: store)
-        let second = try #require(record(store).reference)
+        let second = try #require(try storedReference(store))
         try verify(second, ref, automatic: automatic)
         #expect(first == second)
         print("APPLE-004 \(name) resave=\(second.sourcePng.count) \(digest(second.sourcePng)) original=\(second.sourcePng == original)")
@@ -177,7 +177,7 @@ struct B2PersistenceTests {
         var ref = try #require(seed.tabs[0].document.reference)
         func persist(_ snapshot: WorkspaceSnapshot) async throws -> Data {
             try await save(snapshot, to: url)
-            let stored = try #require(record(url).reference)
+            let stored = try #require(try storedReference(url))
             try verify(stored, ref, automatic: false)
             let reopened = try await restore(url).toSnapshot()
             #expect(reopened.tabs[0].document.reference == ref)
@@ -217,28 +217,123 @@ struct B2PersistenceTests {
         print("APPLE-004 JPEG=\(normalized.count) \(digest(normalized)) rgba=\(digest(ref.sourceRgba)) name=\(ref.name) placement=\(ref.placement)")
     }
 
-    @Test func injectedEncoderFailure() async throws {
+    @Test func encodingFailureRejectsNewAndExistingWrites() async throws {
         let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appending(path: "failure.store")
+        let store = try SessionPersistence(modelContainer: container(url))
         let candidate = try await B2Reader.shared.read(pack.appending(path: "samples/blink.b2"), workingBytes: .max)
         let valid = try workspace(candidate)
-        var bad = try #require(valid.tabs[0].document.reference)
+        try candidate.document.setPixel(x: 2, y: 3, color: Color(r: 255, g: 255, b: 255, a: 255))
+        let edited = try workspace(candidate)
+        var bad = try #require(edited.tabs[0].document.reference)
         bad.sourceRgba.removeLast()
-        #expect(throws: AppleError.self) {
-            try appleEncodeReferencePng(width: bad.naturalWidth, height: bad.naturalHeight, rgba: bad.sourceRgba)
+        let invalid = replacing(edited, with: bad)
+        await #expect(throws: AppleError.self) {
+            try await store.save(invalid, dirtyDocIds: [])
         }
-        for existing in [false, true] {
-            let url = dir.appending(path: "\(existing).store")
-            if existing {
-                try await save(valid, to: url)
-                _ = try #require(record(url).reference)
-            }
-            try await save(replacing(valid, with: bad), to: url)
-            let row = try record(url)
-            let restored = try await restore(url).toSnapshot()
-            print("APPLE-004 injected existing=\(existing) disk=\(row.reference != nil) restored=\(restored.tabs[0].document.reference != nil) pixels=\(row.pixels)")
-            #expect(row.pixels == valid.tabs[0].document.layers.count)
+        let empty = try ModelContext(container(url))
+        #expect(try empty.fetchCount(FetchDescriptor<DocumentRecord>()) == 0)
+        #expect(try empty.fetchCount(FetchDescriptor<WorkspaceRecord>()) == 0)
+        #expect(await store.restore() == nil)
+
+        let first = Workspace().toSnapshot().tabs[0]
+        let baseline = WorkspaceSnapshot(
+            tabs: [first, valid.tabs[0]], activeTabIndex: 0, sharedState: valid.sharedState
+        )
+        try await store.save(baseline, dirtyDocIds: nil)
+        let before = try ModelContext(container(url))
+        let documents = FetchDescriptor<DocumentRecord>(sortBy: [SortDescriptor(\.id)])
+        let original = try before.fetch(documents)
+        let originalWorkspace = try #require(before.fetch(FetchDescriptor<WorkspaceRecord>()).first)
+        #expect(original.first { $0.id == first.id }?.reference == nil)
+        let originalPng = try #require(original.first { $0.id == "probe" }?.reference?.sourcePng)
+        let changed = TabSnapshot(
+            id: first.id, name: "Rejected", document: edited.tabs[0].document,
+            timelinePanelCollapsed: false, viewport: first.viewport
+        )
+        let extra = Workspace().toSnapshot().tabs[0]
+        let shared = valid.sharedState
+        let changedShared = SharedStateSnapshot(
+            activeTool: shared.activeTool, foregroundColor: shared.foregroundColor,
+            backgroundColor: shared.backgroundColor, recentColors: shared.recentColors,
+            pixelPerfect: !shared.pixelPerfect
+        )
+        let attempted = WorkspaceSnapshot(
+            tabs: [changed, extra, invalid.tabs[0]], activeTabIndex: 2, sharedState: changedShared
+        )
+        await #expect(throws: AppleError.self) {
+            try await store.save(attempted, dirtyDocIds: [first.id, "probe"])
         }
+
+        func checkDisk() throws {
+            let context = try ModelContext(container(url))
+            let rows = try context.fetch(documents)
+            #expect(rows.map(\.id) == original.map(\.id))
+            #expect(rows.map(\.name) == original.map(\.name))
+            #expect(rows.map(\.layers) == original.map(\.layers))
+            #expect(rows.map(\.updatedAt) == original.map(\.updatedAt))
+            #expect(rows.first { $0.id == "probe" }?.reference?.sourcePng == originalPng)
+            let workspace = try #require(context.fetch(FetchDescriptor<WorkspaceRecord>()).first)
+            #expect(workspace.tabOrder == originalWorkspace.tabOrder)
+            #expect(workspace.activeTabIndex == originalWorkspace.activeTabIndex)
+            #expect(workspace.viewports == originalWorkspace.viewports)
+            #expect(workspace.sharedState == originalWorkspace.sharedState)
+        }
+        try checkDisk()
+        let current = await store.restore()
+        #expect(current?.tabs.map(\.name) == baseline.tabs.map(\.name))
+        #expect(current?.tabs.last?.document.reference == valid.tabs[0].document.reference)
+        #expect(await store.documentUpdatedAt(id: extra.id) == nil)
+
+        // Reuse the actor. A workspace-only save must not flush rejected writes
+        // or encode the invalid reference in a clean, already stored document.
+        let clean = WorkspaceSnapshot(
+            tabs: [first, invalid.tabs[0]], activeTabIndex: 0, sharedState: valid.sharedState
+        )
+        try await store.save(clean, dirtyDocIds: [])
+        try checkDisk()
+    }
+
+    @Test func autoSaveRetriesEncodingThenPersistsIntentionalRemoval() async throws {
+        let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appending(path: "retry.store")
+        let store = try SessionPersistence(modelContainer: container(url))
+        let candidate = try await B2Reader.shared.read(pack.appending(path: "samples/blink.b2"), workingBytes: .max)
+        let baseline = try workspace(candidate)
+        try await store.save(baseline, dirtyDocIds: nil)
+        let before = try #require(try storedReference(url))
+        var corrected = try #require(baseline.tabs[0].document.reference)
+        corrected.sourceRgba[0] ^= 255
+        var broken = corrected
+        broken.sourceRgba.removeLast()
+        let retry = replacing(baseline, with: corrected)
+        var pending = replacing(baseline, with: broken)
+        let autoSave = AutoSave(
+            save: { try await store.save($0, dirtyDocIds: $1) },
+            getSnapshot: { pending }
+        )
+        autoSave.markDirty(baseline.tabs[0].id)
+        await autoSave.flush()
+        #expect(autoSave.hasPendingChanges)
+        #expect(try storedReference(url) == before)
+
+        pending = retry
+        await autoSave.flush()
+        #expect(!autoSave.hasPendingChanges)
+        let after = try #require(try storedReference(url))
+        #expect(after.sourcePng != before.sourcePng)
+        try verify(after, corrected, automatic: false)
+
+        let restored = try await restore(url)
+        restored.activeTab.removeLayer(id: corrected.id)
+        try await store.save(restored.toSnapshot(), dirtyDocIds: [baseline.tabs[0].id])
+        #expect(try storedReference(url) == nil)
+        let reopened = try await restore(url).toSnapshot()
+        #expect(reopened.tabs[0].document.reference == nil)
+        #expect(reopened.tabs[0].document.layers == baseline.tabs[0].document.layers)
     }
 }

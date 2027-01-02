@@ -12,7 +12,7 @@ None.
 
 ## Last Completed
 
-[APPLE-004 — B2 reference persistence](../issues/APPLE-004-reference-persistence.md) on `ddoramgee/apple/shared003-png` — A10 investigation found PNG changes on first save and reference loss under injected encoder failure. Await a fix decision. A10, SHARED-003 and Web 1.3 remain open.
+[APPLE-005 — Reference encoding failure](../issues/APPLE-005-reference-encoding.md) on `ddoramgee/apple/shared003-png` — session saves reject encoding failures before changing records and retain automatic retry. Original PNG preservation, A10, SHARED-003 and Web 1.3 remain open.
 
 ## Next Up
 
