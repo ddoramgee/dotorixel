@@ -341,13 +341,12 @@ for (const state of ['first write', 'existing']) {
 		if (state === 'first write') {
 			await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 1 });
 		} else {
-			// A second path exercises the retirement gates on a committed lifetime.
 			// Chromium may grant an already-open database space after the override.
 			await page.getByRole('button', { name: 'Saved Works' }).click();
 			await expect(page.getByRole('dialog', { name: 'My Works', exact: true })).toBeVisible();
 			await page.keyboard.press('Escape');
 			await expect.poll(() => readStoredSession(page)).toMatchObject({ windows: [{ filename: 'pose.png' }] });
-			await page.evaluate(() => {
+			await page.evaluate(function failNextDocumentCommit() {
 				const commit = IDBTransaction.prototype.commit;
 				IDBTransaction.prototype.commit = function () {
 					if (!this.objectStoreNames.contains('documents')) return commit.call(this);

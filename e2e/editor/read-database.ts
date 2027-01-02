@@ -120,17 +120,18 @@ export async function readDatabase() {
 		heads.set(row.life, row);
 	}
 	for (const life of retired.result) heads.delete(String(life));
-	// A failed close can leave two opening IDs for one life. Restore uses the last.
 	const all = [...openings];
 	const live = all.filter(([, life]) => heads.has(life));
-	const strip = live.filter(([, life], i) => !live.slice(i + 1).some(([, other]) => other === life));
-	const order = strip.map(([, life]) => life);
-	const selectedIndex = strip.findIndex(([id]) => id === selected);
+	const lastOpeningPerLife = live.filter(
+		([, life], i) => !live.slice(i + 1).some(([, other]) => other === life)
+	);
+	const order = lastOpeningPerLife.map(([, life]) => life);
+	const selectedIndex = lastOpeningPerLife.findIndex(([id]) => id === selected);
 	const position = all.findIndex(([id]) => id === selected);
 	const preceding = all.slice(0, Math.max(position, 0)).filter(([, life]) => heads.has(life));
 	workspace.activeTabIndex = selectedIndex >= 0
 		? selectedIndex
-		: Math.max(0, Math.min(preceding.length, strip.length - 1));
+		: Math.max(0, Math.min(preceding.length, lastOpeningPerLife.length - 1));
 	const openLives = workspace.lives.filter((life) => heads.has(life));
 	if (JSON.stringify(order) !== JSON.stringify(openLives)) throw Error('Tab order mismatch');
 	for (const [index, life] of workspace.lives.entries()) {

@@ -1166,7 +1166,7 @@ describe('SessionPersistence', () => {
 		expect(await storage.getDocument('doc-2')).toBeDefined();
 	});
 
-	it('preserves createdAt on re-save', async () => {
+	it('preserves both timestamps until an edit changes only updatedAt', async () => {
 		const snapshot = makeSnapshot({}, [makeTab({ id: 'doc-1' })]);
 		await persistence.saveAll(snapshot);
 
@@ -1176,7 +1176,6 @@ describe('SessionPersistence', () => {
 		// Wait a tick to ensure Date.now() advances
 		await new Promise((r) => setTimeout(r, 10));
 
-		// Identical submissions must leave both timestamps alone.
 		await persistence.saveAll(snapshot);
 		expect(await storage.getDocument('doc-1')).toEqual(afterFirstSave);
 		activeCelPixels(snapshot.tabs[0], 0)[3] = 255;
@@ -1450,9 +1449,8 @@ describe('SessionPersistence', () => {
 	it('keeps both tabs available for retry when reading the second document fails', async () => {
 		const tabs = ['a', 'b'].map(id => makeTab({ id }));
 		await persistence.saveAll(makeSnapshot({}, tabs));
-		// Fail while hydrating the second tab in one consistent restore.
 		const original = storage.restore.bind(storage);
-		const read = vi.spyOn(storage, 'restore').mockImplementationOnce(async () => {
+		const restoreWithFailedSecondRead = vi.spyOn(storage, 'restore').mockImplementationOnce(async () => {
 			const result = await original();
 			const get = result.docs.get.bind(result.docs);
 			vi.spyOn(result.docs, 'get').mockImplementation(id => {
@@ -1465,7 +1463,7 @@ describe('SessionPersistence', () => {
 		try {
 			await expect(reopened.restore()).rejects.toThrow('read failed');
 		} finally {
-			read.mockRestore();
+			restoreWithFailedSecondRead.mockRestore();
 		}
 		expect((await reopened.restore())?.tabs.map(tab => tab.id)).toEqual(['a', 'b']);
 	});

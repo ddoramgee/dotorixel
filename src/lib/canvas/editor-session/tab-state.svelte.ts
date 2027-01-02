@@ -742,11 +742,11 @@ export class TabState {
 	referenceRevision = 0;
 
 	#applyHistory(direction: 'undo' | 'redo') {
-		// A hidden reference has no rendered underlay. Read its placement from the document.
-		const target = () => this.document.layers_metadata().find((layer) => layer.kind === 'reference');
-		const before = target();
+		const readReferenceMetadata = () =>
+			this.document.layers_metadata().find((layer) => layer.kind === 'reference');
+		const before = readReferenceMetadata();
 		this.#documentChangeJournal[direction]();
-		const after = target();
+		const after = readReferenceMetadata();
 		if (
 			before?.id !== after?.id ||
 			before?.placement?.x !== after?.placement?.x ||

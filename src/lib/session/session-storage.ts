@@ -29,7 +29,7 @@ import {
 	type Version
 } from './version-store';
 import {
-	detach,
+	copyDrawingBuffers,
 	capture,
 	isBlank,
 	readDrawing,
@@ -51,13 +51,11 @@ export interface RecoveryItem {
 	accepted?: DocumentRecord;
 	damaged: boolean;
 }
-// The public drawing ID survives reopen. The lifetime distinguishes an
-// independently created drawing with a reused ID. Only acknowledged writes
-// advance the comparison base, even when completion callbacks arrive late.
+// Independent drawings may reuse a public ID, but never a lifetime.
 interface Binding {
 	life: string;
-	at: number;
-	last?: string;
+	acknowledgedSequence: number;
+	acknowledgedToken?: string;
 	baseline?: Baseline;
 }
 interface Submission extends Version {
@@ -146,7 +144,7 @@ export class SessionStorage {
 	#bind(id: string) {
 		let binding = this.#bindings.get(id);
 		if (!binding) {
-			binding = { life: uuid(), at: 0 };
+			binding = { life: uuid(), acknowledgedSequence: 0 };
 			this.#bindings.set(id, binding);
 		}
 		return binding;
@@ -161,9 +159,9 @@ export class SessionStorage {
 		});
 		this.#bindings.set(row.id, {
 			life: row.life,
-			last: row.token,
-			at: this.#sequence,
-			baseline: { ...baseline, content: detach(baseline.content) }
+			acknowledgedToken: row.token,
+			acknowledgedSequence: this.#sequence,
+			baseline: { ...baseline, content: copyDrawingBuffers(baseline.content) }
 		});
 	}
 	trackTab(id: string) {
@@ -182,20 +180,19 @@ export class SessionStorage {
 	}
 	#record(tx: Tx, w: WorkspaceRecord, seq: number) {
 		const lives = w.tabOrder.map((id) => this.#bind(id).life);
-		// An exit cannot wait for earlier transactions. Repeat their unconfirmed
-		// openings with the same IDs so either transaction can establish the strip.
-		const prior = [this.#open, ...this.#pendingLayouts.values()];
-		const possible = new Set(prior.flat());
+		// Exit cannot wait for pending transactions.
+		const possibleLayouts = [this.#open, ...this.#pendingLayouts.values()];
+		const possibleOpenings = new Set(possibleLayouts.flat());
 		const next = lives.map(
-			(life) => [...possible].find((o) => o.life === life) ?? { life, opening: uuid() }
+			(life) => [...possibleOpenings].find((o) => o.life === life) ?? { life, opening: uuid() }
 		);
 		const add = (action: Action) => enqueue(tx.objectStore('actions').add(action));
-		for (const o of possible)
+		for (const o of possibleOpenings)
 			if (!next.includes(o)) {
-				const observed = [...this.#bindings.values()].find((b) => b.life === o.life)?.last;
+				const observed = [...this.#bindings.values()].find((b) => b.life === o.life)?.acknowledgedToken;
 				add({ close: o.opening, observed });
 			}
-		for (const o of next) if (prior.some((strip) => !strip.includes(o))) add({ open: o });
+		for (const o of next) if (possibleLayouts.some((strip) => !strip.includes(o))) add({ open: o });
 		const selected = next[w.activeTabIndex]?.opening;
 		if (selected && (selected !== this.#active || this.#select || this.#pendingLayouts.size))
 			add({ select: selected });
@@ -237,45 +234,45 @@ export class SessionStorage {
 		try {
 			for (const d of docs) {
 				const binding = this.#bind(d.id);
-				const { life, last, baseline } = binding;
-				const outstanding = this.#pending(life, binding.at);
+				const { life, acknowledgedToken, baseline } = binding;
+				const outstanding = this.#pending(life, binding.acknowledgedSequence);
 				const latest = outstanding.at(-1);
 				const candidate = pending?.documentId === d.id ? pending : undefined;
 				if (candidate && !candidate.choice && baseline) this.#beforeImport.set(candidate, baseline);
-				// A zoom or tab switch during publication leaves the imported drawing intact.
-				const original = candidate && this.#beforeImport.get(candidate);
+
+				const preImportBase = candidate && this.#beforeImport.get(candidate);
 				const submitted = latest?.snapshot ?? baseline;
-				if (
+				const canReuseImport =
 					candidate?.choice &&
 					candidate.eligible() &&
 					!latest?.snapshot.manifest.conditional &&
 					(baseline?.manifest.conditional
 						? baseline.manifest.conditional.key === candidate.choice.key &&
 							sameDrawing(baseline.content, d)
-						: original &&
+						: preImportBase &&
 							submitted?.manifest.key === candidate.choice.key &&
-							sameDrawing(original.content, d) &&
-							matchesImportDraft(submitted.content, d))
-				)
-					continue;
-				if (
+							sameDrawing(preImportBase.content, d) &&
+							matchesImportDraft(submitted.content, d));
+				if (canReuseImport) continue;
+
+				const canSharePendingExit =
 					candidate &&
 					candidate.eligible() &&
 					latest?.snapshot.manifest.conditional &&
-					sameDrawing(latest.snapshot.content, d)
-				) {
+					sameDrawing(latest.snapshot.content, d);
+				if (canSharePendingExit) {
 					shared.push(latest.done);
 					continue;
 				}
-				// A conditional snapshot still describes the pre-publication source.
-				// An undo can match those exact bytes and still change the saved drawing.
-				if (
+
+				// Undo can match a conditional snapshot byte for byte while reversing the import.
+				const isSelectionOnly =
 					!latest &&
 					!candidate &&
 					baseline &&
 					!baseline.manifest.conditional &&
-					sameDrawing(baseline.content, d)
-				) {
+					sameDrawing(baseline.content, d);
+				if (isSelectionOnly) {
 					this.#selections.set(life, {
 						token: baseline.manifest.token,
 						activeLayerId: d.activeLayerId,
@@ -285,35 +282,35 @@ export class SessionStorage {
 					continue;
 				}
 				this.#selections.delete(life);
-				// After the first acknowledged exit the pre-import Cels may have
-				// been collected. Reuse only the latest pinned fallback from then on.
-				const before =
-					candidate?.choice && !baseline?.manifest.conditional ? (original ?? baseline) : baseline;
-				const snapshot = capture(tx, d, life, now, before, candidate);
+
+				// Collection may reclaim pre-import Cels after the first acknowledged conditional exit.
+				const canCopyPreImportCels = candidate?.choice && !baseline?.manifest.conditional;
+				const pinnedBase = canCopyPreImportCels ? (preImportBase ?? baseline) : baseline;
+				const snapshot = capture(tx, d, life, now, pinnedBase, candidate);
 				const version: Version = {
 					life,
 					id: d.id,
 					token: snapshot.manifest.token,
-					base: latest?.token ?? last,
+					base: latest?.token ?? acknowledgedToken,
 					conditionalKey: snapshot.manifest.conditional?.key,
-					blank: !latest && !last && !candidate && isBlank(d)
+					blank: !latest && !acknowledgedToken && !candidate && isBlank(d)
 				};
 				if (latest) {
 					version.prior = outstanding
 						.slice(0, -1)
 						.reverse()
 						.map((row) => row.token);
-					if (last) version.prior.push(last);
+					if (acknowledgedToken) version.prior.push(acknowledgedToken);
 				}
 				enqueue(tx.objectStore('versions').add(version));
-				// The still-live editor may submit another exit against its acknowledged
-				// base before it receives completion of this transaction.
+				// Another exit can precede acknowledgement of this submission.
 				this.#pinnedLives.add(life);
-				pin(tx, this.#writer, life, [
-					...(last ? [last] : []),
+				const tokensToProtect = [
+					...(acknowledgedToken ? [acknowledgedToken] : []),
 					...outstanding.map((r) => r.token),
 					version.token
-				]);
+				];
+				pin(tx, this.#writer, life, tokensToProtect);
 				rows.push({ ...version, snapshot, done: tx.done });
 			}
 			const accept = this.#record(tx, w, seq);
@@ -323,9 +320,9 @@ export class SessionStorage {
 			accept();
 			for (const row of rows) {
 				const b = this.#bindings.get(row.id);
-				if (!b || b.life !== row.life || seq <= b.at) continue;
-				b.at = seq;
-				b.last = row.token;
+				if (!b || b.life !== row.life || seq <= b.acknowledgedSequence) continue;
+				b.acknowledgedSequence = seq;
+				b.acknowledgedToken = row.token;
 				b.baseline = row.snapshot;
 				this.#verified.add(row.token);
 			}
@@ -339,8 +336,7 @@ export class SessionStorage {
 			this.#pendingMedia.delete(seq);
 		}
 		if (shared.length) await Promise.all(shared);
-		// A Recovery scan queued behind collection would still block the next
-		// exit after cancelling the collector. Refresh only after maintenance.
+		// A recovery scan queued behind collection would block the next exit even on cancellation.
 		void this.#collect(rows.filter((row) => row.id !== pending?.documentId)).then(() => {
 			if (!this.#closed && this.#sequence === seq) this.onChange?.();
 		});
@@ -351,12 +347,12 @@ export class SessionStorage {
 	}
 	park(id: string) {
 		const binding = this.#bindings.get(id);
-		if (!binding?.last) return;
-		this.#parked.add(binding.last);
+		if (!binding?.acknowledgedToken) return;
+		this.#parked.add(binding.acknowledgedToken);
 		this.#open = this.#open.filter((o) => o.life !== binding.life);
 	}
 	verified(id: string) {
-		const token = this.#bindings.get(id)?.last;
+		const token = this.#bindings.get(id)?.acknowledgedToken;
 		if (token) this.#verified.add(token);
 	}
 	async restore(isolate = false) {
@@ -454,7 +450,7 @@ export class SessionStorage {
 		const tx = this.#db.transaction(stores, 'readwrite');
 		try {
 			const head = (await catalog(tx)).byId.get(id);
-			if (!head || head.life !== binding?.life || head.token !== binding.last)
+			if (!head || head.life !== binding?.life || head.token !== binding.acknowledgedToken)
 				throw Error('Drawing changed before save');
 			const { content } = await readDrawing(tx, head);
 			const next = update(content);
@@ -488,7 +484,7 @@ export class SessionStorage {
 			const head = v.heads.get(life);
 			const kept = await tx.objectStore('keep').get(life);
 			if (w && kept) throw Error('Drawing was kept before discard');
-			const expected = target === binding ? binding.last : listed?.token;
+			const expected = target === binding ? binding.acknowledgedToken : listed?.token;
 			const localOnly =
 				target === binding &&
 				!expected &&
@@ -556,7 +552,7 @@ export class SessionStorage {
 				try {
 					accepted = (await readDrawing(tx, peer)).content;
 				} catch {
-					/* The peer has its own entry. Keep this version usable. */
+					/* Peer damage does not invalidate this version. */
 				}
 			}
 			if (v.retired.has(row.life)) other.createdAt = other.updatedAt;
@@ -634,7 +630,7 @@ export class SessionStorage {
 		return (await this.inventory()).items;
 	}
 	isOwn(item: RecoveryItem) {
-		return this.#bindings.get(item.other.id)?.last === item.token;
+		return this.#bindings.get(item.other.id)?.acknowledgedToken === item.token;
 	}
 	async defer(token: string) {
 		const tx = this.#db.transaction('decisions', 'readwrite');
@@ -656,12 +652,11 @@ export class SessionStorage {
 			if (!current || current.damaged || item.peer !== current.peer || item.reason !== current.reason)
 				throw Error('Changed');
 			let version: Version, open: Opening;
-			// Only the original, unmodified copy can finish an interrupted decision.
-			// Older receipts without a token also need a fresh checked destination.
-			const dest = done?.destination && v.heads.get(done.destination);
-			if (dest && dest.token === done.destinationToken) {
-				version = dest;
-				open = v.strip.find((o) => o.life === dest.life) ?? { life: dest.life, opening: uuid() };
+			const destinationHead = done?.destination && v.heads.get(done.destination);
+			const canResumeCopy = destinationHead && destinationHead.token === done.destinationToken;
+			if (canResumeCopy) {
+				version = destinationHead;
+				open = v.strip.find((o) => o.life === version.life) ?? { life: version.life, opening: uuid() };
 			} else {
 				const life = uuid(),
 					id = 'doc-' + uuid(),

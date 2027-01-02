@@ -96,21 +96,19 @@ export function sameDrawing(a: DocumentContentRecord, b: DocumentContentRecord) 
 		);
 	});
 }
-// A draft replaces the reference, its automatic name and possibly the layer
-// counter. Compare the rest of the submitted drawing with the live exit.
 export function matchesImportDraft(draft: DocumentContentRecord, live: DocumentContentRecord) {
-	const previous = live.layers.find((layer) => layer.kind === 'reference');
-	const next = draft.layers.find((layer) => layer.kind === 'reference');
-	if (!next) return false;
+	const previousReference = live.layers.find((layer) => layer.kind === 'reference');
+	const importedReference = draft.layers.find((layer) => layer.kind === 'reference');
+	if (!importedReference) return false;
 	const names = { ...live.automaticLayerNames };
-	if (previous) delete names[previous.id];
-	const automatic = draft.automaticLayerNames?.[next.id];
-	if (automatic) names[next.id] = automatic;
+	if (previousReference) delete names[previousReference.id];
+	const automatic = draft.automaticLayerNames?.[importedReference.id];
+	if (automatic) names[importedReference.id] = automatic;
 	return sameDrawing(draft, {
 		...live,
-		layers: [next, ...live.layers.filter((layer) => layer.kind === 'pixel')],
+		layers: [importedReference, ...live.layers.filter((layer) => layer.kind === 'pixel')],
 		automaticLayerNames: draft.automaticLayerNames || Object.keys(names).length ? names : undefined,
-		nextLayerNumber: previous ? live.nextLayerNumber : draft.nextLayerNumber
+		nextLayerNumber: previousReference ? live.nextLayerNumber : draft.nextLayerNumber
 	});
 }
 
@@ -186,10 +184,9 @@ export function capture(
 	if (importing) {
 		manifest.imported = true;
 		enqueue(tx.objectStore('imports').add({ life, key: manifest.key, layerId: ref!.id }));
-		// A separate witness distinguishes a real abort from a missing receipt
-		// even if the original row has also been lost.
+		// A missing receipt alone cannot distinguish an aborted import from data loss.
 		enqueue(
-			tx.objectStore('workspace').add({ id: proofId(life, manifest.key!), layerId: ref!.id })
+			tx.objectStore('workspace').add({ id: importProofId(life, manifest.key!), layerId: ref!.id })
 		);
 		pending!.choice = {
 			key: manifest.key!,
@@ -207,11 +204,11 @@ export function capture(
 	}
 	validate(manifest, manifest);
 	enqueue(tx.objectStore('documents').add(manifest));
-	// Public callers can reuse buffers as soon as submission returns.
-	return { manifest, content: detach(d) };
+	// Callers may reuse their buffers immediately after submission.
+	return { manifest, content: copyDrawingBuffers(d) };
 }
 
-export function detach(d: DocumentContentRecord): DocumentContentRecord {
+export function copyDrawingBuffers(d: DocumentContentRecord): DocumentContentRecord {
 	return {
 		...d,
 		frames: d.frames.map((f) => ({ ...f })),
@@ -284,7 +281,7 @@ function validate(row: Manifest, version: Version) {
 	}
 }
 
-export function proofId(life: string, key: string) {
+export function importProofId(life: string, key: string) {
 	return 'import/' + life + '/' + key;
 }
 
@@ -305,8 +302,7 @@ export async function readDrawing(
 			doc.untitledNumber = undefined;
 		}
 	}
-	// A candidate's unique original and manifest commit together. A late exit
-	// can select it without waiting for the departing page to run a callback.
+	// An import commits its original and manifest atomically.
 	if (
 		mode === 'full' &&
 		version.conditionalKey !== undefined &&
@@ -315,7 +311,7 @@ export async function readDrawing(
 		throw Error('Changed conditional reference binding');
 	const previous = layers.find((l) => l.kind === 'reference');
 	const choiceKey = conditional?.key ?? (imported ? key : undefined);
-	const receipt = choiceKey && (await tx.objectStore('imports').get([life, choiceKey]));
+	const importReceipt = choiceKey && (await tx.objectStore('imports').get([life, choiceKey]));
 	if (
 		mode === 'full' &&
 		conditional &&
@@ -326,16 +322,16 @@ export async function readDrawing(
 	)
 		throw Error('Invalid reference choice');
 	if (mode === 'full' && choiceKey) {
-		const proof = await tx.objectStore('workspace').get(proofId(life, choiceKey));
+		const proof = await tx.objectStore('workspace').get(importProofId(life, choiceKey));
 		const source = await tx.objectStore('originals').getKey([life, choiceKey]);
 		const id = conditional?.layer.id ?? previous?.id;
-		if (
-			(!receipt && (proof || source || !conditional)) ||
-			(receipt && (!source || receipt.layerId !== id || (proof && proof.layerId !== id)))
-		)
+		const isMissingRequiredReceipt = !importReceipt && (proof || source || !conditional);
+		const hasInconsistentEvidence =
+			importReceipt && (!source || importReceipt.layerId !== id || (proof && proof.layerId !== id));
+		if (isMissingRequiredReceipt || hasInconsistentEvidence)
 			throw Error('Missing or mismatched required original or import receipt');
 	}
-	const replacement = receipt ? conditional : undefined;
+	const replacement = importReceipt ? conditional : undefined;
 	const ref = replacement?.layer ?? previous;
 	if (replacement) {
 		const names = { ...doc.automaticLayerNames };

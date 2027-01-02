@@ -1,8 +1,9 @@
 import { checksum } from '$lib/checksum';
 import { enqueue, uuid, type Read, type Tx } from './version-store';
 
-// Leave room for the structured clone envelope below 64 KiB per value.
-const PART_BYTES = 48 * 1024;
+const VALUE_BUDGET_BYTES = 64 * 1024;
+const STRUCTURED_CLONE_RESERVE_BYTES = 16 * 1024;
+const PART_BYTES = VALUE_BUDGET_BYTES - STRUCTURED_CLONE_RESERVE_BYTES;
 export interface CelLink {
 	frameId: string;
 	key: string;

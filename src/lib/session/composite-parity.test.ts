@@ -2,14 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { documentFromLayerSource } from '../canvas/wasm-backend';
 import { compositeLayers, type FlatLayer } from './session-storage-types';
 
-/**
- * `compositeLayers` is a deliberate WASM-free parallel to the Rust core composite,
- * kept so the saved-work browser (landing route) can build thumbnails without
- * shipping the wasm bundle. These tests pin the two implementations together:
- * they share one source-over formula, so any output difference is confined to
- * Rust `f32` vs JS `f64` rounding (≤ 1 per channel). A real formula drift moves
- * a channel by far more than 1 and trips the tolerance.
- */
+// WASM-free thumbnails may differ from Rust by one channel unit due to f64 vs f32 rounding.
+const MAX_CHANNEL_ROUNDING_ERROR = 1;
 
 interface LayerSpec {
 	readonly pixels: number[];
@@ -53,8 +47,7 @@ function layerStack(width: number, height: number, layers: readonly LayerSpec[])
 	};
 }
 
-/** The Rust core composite (f32) for the same layer stack `compositeLayers` sees. */
-function coreComposite(schema: LayerStack): Uint8Array {
+function compositeWithRust(schema: LayerStack): Uint8Array {
 	return documentFromLayerSource(schema).composite();
 }
 
@@ -72,7 +65,7 @@ describe('compositeLayers parity with the core composite', () => {
 			}
 		]);
 
-		expect(coreComposite(schema)).toEqual(compositeLayers(schema));
+		expect(compositeWithRust(schema)).toEqual(compositeLayers(schema));
 	});
 
 	it('stays within one per channel across semi-transparent layers and opacities', () => {
@@ -88,12 +81,12 @@ describe('compositeLayers parity with the core composite', () => {
 			}
 		]);
 
-		const core = coreComposite(schema);
+		const core = compositeWithRust(schema);
 		const thumb = compositeLayers(schema);
 
 		expect(core.length).toBe(thumb.length);
 		for (let i = 0; i < core.length; i++) {
-			expect(Math.abs(core[i] - thumb[i])).toBeLessThanOrEqual(1);
+			expect(Math.abs(core[i] - thumb[i])).toBeLessThanOrEqual(MAX_CHANNEL_ROUNDING_ERROR);
 		}
 	});
 
@@ -103,6 +96,6 @@ describe('compositeLayers parity with the core composite', () => {
 			{ pixels: [0, 0, 255, 255, 0, 0, 255, 255], visible: false }
 		]);
 
-		expect(coreComposite(schema)).toEqual(compositeLayers(schema));
+		expect(compositeWithRust(schema)).toEqual(compositeLayers(schema));
 	});
 });

@@ -1233,17 +1233,16 @@ describe('SessionStorage', () => {
 						abort.mockRestore();
 					}
 					expect((await storage.getDocument('x'))?.activeLayerId).toBe('blue');
-					const absentKey = crypto.randomUUID();
+					const abortedImportKey = crypto.randomUUID();
 					await raw.put('documents', {
 						...linked,
-						conditional: { ...linked.conditional, key: absentKey }
+						conditional: { ...linked.conditional, key: abortedImportKey }
 					});
 					await expect(storage.getDocument('x')).rejects.toThrow('binding');
-					// Model an aborted import consistently in both independent records.
 					const versions = await raw.getAll('versions');
 					const index = versions.findIndex((v) => v.token === linked.token);
 					const keys = await raw.getAllKeys('versions');
-					await raw.put('versions', { ...versions[index], conditionalKey: absentKey }, keys[index]);
+					await raw.put('versions', { ...versions[index], conditionalKey: abortedImportKey }, keys[index]);
 					expect((await storage.getDocument('x'))?.activeLayerId).toBe(live.activeLayerId);
 					const newer = { ...candidate, name: 'Newer', updatedAt: new Date(+NOW + delta) };
 					activeCelPixels(newer, 1)[0] = 125;
@@ -1461,11 +1460,10 @@ describe('SessionStorage', () => {
 				await storage.writeSession(both, [x, y], NOW);
 				await other.restore();
 
-				// Queue the peer edit immediately behind the close.
 				const closing = storage.writeSession(workspaceWithTabs(['y']), [], NOW);
 				activeCelPixels(x, 0)[1] = 255;
-				const reopening = other.writeSession(both, [x], new Date('2026-06-04'));
-				await Promise.all([closing, reopening]);
+				const peerEditAfterClose = other.writeSession(both, [x], new Date('2026-06-04'));
+				await Promise.all([closing, peerEditAfterClose]);
 
 				const restored = await new SessionPersistence(other).restore();
 				expect(restored?.tabs.map((tab) => tab.id)).toEqual(['y']);
@@ -1857,17 +1855,17 @@ describe('SessionStorage', () => {
 					expect(conditional.conditional.key).toBe(pending.importId);
 					expect(rows.filter((row) => row.base === head.base)).toHaveLength(1);
 					expect(activeCelPixels((await storage.getDocument(doc.id))!, 1)[0]).toBe(123);
-					// Another exit can follow a live stroke cancellation before publication.
-					for (const value of [124, 125, 0]) {
+					const strokeAndCancellation = [124, 125, 0];
+					for (const value of strokeAndCancellation) {
 						activeCelPixels(doc, 0)[0] = value;
 						await exit();
 						const saved = (await storage.getDocument(doc.id))!;
 						expect(saved.layers[0].name).toBe('blue.png');
 						expect(activeCelPixels(saved, 1)[0]).toBe(value);
 					}
-					// Undoing the import can reproduce the exact pre-publication snapshot.
-					await storage.writeSession(ws, [doc], NOW);
-					expect((await storage.getDocument(doc.id))!.layers).toEqual(doc.layers);
+					const preImportDrawing = doc;
+					await storage.writeSession(ws, [preImportDrawing], NOW);
+					expect((await storage.getDocument(doc.id))!.layers).toEqual(preImportDrawing.layers);
 					expect(await storage.review()).toEqual([]);
 				} finally {
 					spy.mockRestore();

@@ -176,16 +176,14 @@ it.each(['commit', 'abort'])('exit queued before reference %s uses the transacti
 		tab.addLayer('later');
 		const first = session.flush('exit');
 		const second = session.flush('exit');
-		const submittedBeforeYield = commits.mock.calls.length;
-		// Queue the read before any promise continuation can submit a repair.
-		const immediate = storage.getDocument(tab.documentId);
+		const importAndExitCommitsBeforeYield = commits.mock.calls.length;
+		const readBeforeAnyRepair = storage.getDocument(tab.documentId);
 		if (outcome === 'abort') await expect(importing).rejects.toThrow();
 		else await importing;
 		await Promise.all([first, second]);
-		// Each exit must reach the browser even if no further event is delivered.
-		expect(submittedBeforeYield).toBe(3);
+		expect(importAndExitCommitsBeforeYield).toBe(3);
 		const expected = outcome === 'abort' ? 'red.png' : 'blue.png';
-		const snapshots = [await immediate, await storage.getDocument(tab.documentId)];
+		const snapshots = [await readBeforeAnyRepair, await storage.getDocument(tab.documentId)];
 		const review = await storage.review();
 		for (const doc of snapshots) {
 			expect(doc?.saved).toBe(true);
@@ -313,8 +311,8 @@ it('submits the live stroke without either PNG after the replacement commits', a
 		expect(row.id).toBe(tab.documentId);
 		expect(row.layers.map((layer: { kind: string }) => layer.kind)).toEqual(['reference', 'pixel']);
 		expect(row.conditional.layer.name).toBe('blue.png');
-		// Both full PNGs must be absent from every synchronous submission.
-		for (const [value] of [...writes.mock.calls, ...appends.mock.calls]) {
+		const synchronousSubmissions = [...writes.mock.calls, ...appends.mock.calls];
+		for (const [value] of synchronousSubmissions) {
 			JSON.stringify(value, (_, item) => {
 				expect(item).not.toBeInstanceOf(Blob);
 				return item;

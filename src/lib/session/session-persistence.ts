@@ -44,7 +44,6 @@ export const DEFAULT_VIEWPORT: ViewportData = {
 	centerGuideAxes: DEFAULT_CENTER_GUIDE_AXES
 };
 
-/** Apply defaults to optional display settings. */
 function hydrateViewport(record: ViewportRecord): ViewportData {
 	return {
 		...record,
@@ -58,10 +57,6 @@ function isReferenceLayer(layer: LayerSnapshot): layer is ReferenceLayerSnapshot
 	return 'kind' in layer && layer.kind === 'reference';
 }
 
-/**
- * Serializes a snapshot layer into a storage record. A Pixel Layer carries one Cel per
- * frame, copied through as-is; the Reference Layer is frame-independent.
- */
 function serializeLayer(layer: LayerSnapshot): LayerRecord {
 	if (isReferenceLayer(layer)) {
 		return {
@@ -114,11 +109,6 @@ function hydrateSharedState(sharedState: SharedStateRecord): SharedStateSnapshot
 	};
 }
 
-/**
- * Hydrates a storage record layer into a snapshot layer. A Pixel Layer carries every
- * Cel through unchanged; the Reference Layer is frame-independent and decodes its
- * source blob into RGBA as before.
- */
 async function hydrateLayer(layer: LayerRecord): Promise<LayerSnapshot> {
 	if (layer.kind === 'pixel') {
 		return {
@@ -153,10 +143,10 @@ export async function recordToTabSnapshot(
 	doc: DocumentRecord,
 	viewport: TabSnapshot['viewport']
 ): Promise<TabSnapshot> {
-	// The WASM builder parses layer and frame IDs as UUIDs. Reject an
-	// incompatible tab while it can still be isolated from its siblings.
+	// The WASM builder requires UUIDs for layer and frame IDs.
 	const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-	if (doc.layers.some(layer => !uuid.test(layer.id)) || doc.frames.some(frame => !uuid.test(frame.id)))
+	const hasInvalidId = (record: { id: string }) => !uuid.test(record.id);
+	if (doc.layers.some(hasInvalidId) || doc.frames.some(hasInvalidId))
 		throw Error('Invalid layer or frame ID');
 	return {
 		id: doc.id,
@@ -292,8 +282,9 @@ export class SessionPersistence {
 
 	async saveDocumentAs(id: string, name?: string): Promise<void> {
 		await this.#storage.updateDocument(id, (doc) => {
-			// Two windows can both open the unsaved-tab dialog before either submits.
-			if (doc.saved && name !== undefined && (name !== doc.name || doc.untitledNumber !== undefined))
+			const conflictsWithSavedName =
+				doc.saved && name !== undefined && (name !== doc.name || doc.untitledNumber !== undefined);
+			if (conflictsWithSavedName)
 				throw Error('Another editor already saved this drawing. Reopen it from My Works.');
 			return name === undefined
 				? { ...doc, saved: true }

@@ -224,8 +224,7 @@ test('closing before the database reports the import retains a live stroke and a
 	await page.mouse.down();
 	await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 15);
 	await expect.poll(() => canvas.readPixelAtCenter()).toEqual({ r: 0, g: 0, b: 0, a: 255 });
-	// The departing page must not need another read callback to submit edits.
-	await page.evaluate(() => {
+	await page.evaluate(function suppressReadSuccessBeforeExit() {
 		const get = IDBObjectStore.prototype.get;
 		IDBObjectStore.prototype.get = function (...args) {
 			const request = get.apply(this, args);
@@ -242,13 +241,11 @@ test('closing before the database reports the import retains a live stroke and a
 	await waitForSessionRestored(reopened);
 	await expect(reopened.getByRole('tab')).toHaveText(['Untitled 1', 'Untitled 2']);
 	await expect(reopened.locator('[data-layer-row]').last()).toHaveText(/blue\.png/);
-	// Round-trip the restored tab through a normal editor save. Only the new
-	// page can supply these pixels after the original page has closed.
 	await reopened.getByRole('button', { name: 'Zoom In', exact: true }).click();
 	await reopened.getByRole('button', { name: 'Saved Works' }).click();
 	await expect(reopened.getByRole('dialog')).toBeVisible();
-	const restored = await readWorkspace(reopened);
-	expect(restored).toMatchObject({
+	const afterReopenedSave = await readWorkspace(reopened);
+	expect(afterReopenedSave).toMatchObject({
 		activeTabIndex: 0,
 		activeLayer: committed.referenceId,
 		bytes,
@@ -258,7 +255,7 @@ test('closing before the database reports the import retains a live stroke and a
 			[0, 0, 0, 255]
 		]
 	});
-	const sibling = restored.sibling!.layers[0];
+	const sibling = afterReopenedSave.sibling!.layers[0];
 	expect(sibling.kind === 'pixel' && sibling.cels[0].pixels.some((value) => value > 0)).toBe(true);
 });
 

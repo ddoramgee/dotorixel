@@ -86,17 +86,15 @@ export async function expectClosedBlank(storage: SessionStorage, id: string) {
 	expect(layer?.kind === 'pixel' && layer.cels[0].pixels).toEqual(new Uint8Array(16 * 16 * 4));
 }
 
-// Inject malformed data at the disk boundary. Keep the real opening,
-// writer, retention and record key.
 export async function corruptHead(id: string, fields: object) {
 	const raw = await openDB('dotorixel-studio');
 	try {
 		const tx = raw.transaction('documents', 'readwrite');
 		const rows = await tx.store.getAll();
 
-		const index = rows.findLastIndex((row) => row.id === id);
-		expect(index).toBeGreaterThanOrEqual(0);
-		await tx.store.put({ ...rows[index], ...fields });
+		const headIndex = rows.findLastIndex((row) => row.id === id);
+		expect(headIndex).toBeGreaterThanOrEqual(0);
+		await tx.store.put({ ...rows[headIndex], ...fields });
 		await tx.done;
 	} finally {
 		raw.close();

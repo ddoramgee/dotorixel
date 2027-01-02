@@ -256,9 +256,7 @@ export class AutoSave {
 		this.#dirtyDocIds.clear();
 		for (const stroke of this.#liveStrokes.values()) stroke.wasIncludedInSaveAttempt = true;
 		const documentIds = new Set([...dirtyDocIds, ...this.#liveStrokes.keys()]);
-		// Exit submits extra bodies for durability. Only dirty work and live
-		// strokes own a retry or resolve a previous failure.
-		const owned = new Set(documentIds);
+		const retryOwnerIds = new Set(documentIds);
 		if (exit) for (const batch of this.#inFlightDocuments) for (const id of batch) documentIds.add(id);
 		if (discardId !== undefined) {
 			documentIds.delete(discardId);
@@ -272,7 +270,7 @@ export class AutoSave {
 			this.#saveInBackground();
 		}
 		const saveSequence = ++this.#saveSequence;
-		for (const id of owned) if (documentIds.has(id)) this.#lastAttempt.set(id, saveSequence);
+		for (const id of retryOwnerIds) if (documentIds.has(id)) this.#lastAttempt.set(id, saveSequence);
 		const hadDocuments = documentIds.size > 0;
 		this.#inFlightDocuments.add(documentIds);
 		try {
@@ -281,8 +279,8 @@ export class AutoSave {
 				? { ...live, tabs: live.tabs.map((tab) => (tab.id === candidate.id ? candidate : tab)) }
 				: live;
 			await this.#persistence.save(source, documentIds, this.#pendingReference);
-			for (const id of owned) if (!documentIds.has(id)) owned.delete(id);
-			this.#resolveSavedFailures(source, owned, saveSequence);
+			for (const id of retryOwnerIds) if (!documentIds.has(id)) retryOwnerIds.delete(id);
+			this.#resolveSavedFailures(source, retryOwnerIds, saveSequence);
 		} catch (error) {
 			const allDocumentsDiscarded = hadDocuments && documentIds.size === 0;
 			if (allDocumentsDiscarded) throw error;
@@ -291,7 +289,7 @@ export class AutoSave {
 				this.#workspaceFailedAt = Math.max(this.#workspaceFailedAt ?? 0, saveSequence);
 				unresolved = true;
 			}
-			for (const id of owned) {
+			for (const id of retryOwnerIds) {
 				if (!documentIds.has(id) || saveSequence <= (this.#lastDocumentSave.get(id) ?? 0)) continue;
 				this.#failedDocuments.set(id, Math.max(this.#failedDocuments.get(id) ?? 0, saveSequence));
 				if (dirtyDocIds.has(id)) this.#dirtyDocIds.add(id);

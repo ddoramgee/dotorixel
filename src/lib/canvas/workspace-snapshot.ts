@@ -15,9 +15,6 @@ export interface ReferenceLayerSnapshot extends ReferenceLayerRecord {
 	readonly sourceRgba: Uint8Array;
 }
 
-// A Pixel Layer snapshot carries one Cel per frame; the Reference Layer is
-// frame-independent. This mirrors the hydrated document record so SessionPersistence
-// maps the two with minimal translation.
 export type LayerSnapshot = CelLayer | ReferenceLayerSnapshot;
 
 export interface SharedStateSnapshot {

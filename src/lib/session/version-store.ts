@@ -77,7 +77,7 @@ const format = {
 
 export class StorageUpdateRequired extends Error {}
 
-function checkLayout(tx: IDBPTransaction<unknown, string[], IDBTransactionMode>) {
+function checkCompatibleLayout(tx: IDBPTransaction<unknown, string[], IDBTransactionMode>) {
 	const paths = {
 		versions: null,
 		actions: null,
@@ -131,10 +131,8 @@ export async function openDatabase(
 			upgrade(db, old, _, tx) {
 				onBlocked?.(false);
 				if (old) {
-					// Only the complete eleven-store preview is readable. Abort the
-					// version change for earlier layouts without modifying their data.
 					try {
-						checkLayout(tx);
+						checkCompatibleLayout(tx);
 					} catch {
 						incompatible = true;
 						tx.abort();
@@ -155,7 +153,7 @@ export async function openDatabase(
 			}
 		});
 		const tx = db.transaction([...db.objectStoreNames]);
-		checkLayout(tx);
+		checkCompatibleLayout(tx);
 		const marker = (await tx.objectStore('workspace').get('current'))?.format;
 		if (
 			marker !== undefined &&
@@ -183,15 +181,13 @@ export function abort(tx: Tx) {
 	try {
 		tx.abort();
 	} catch {
-		/* Already finished. */
+		/* IndexedDB rejects abort on a finished transaction. */
 	}
 }
 export function pin(tx: Tx, writer: string, life: string, tokens: string[]) {
 	enqueue(tx.objectStore('pins').put({ writer, life, tokens }));
 }
 
-// Only small version receipts and tab actions participate in ordering. Full
-// manifests, Cels and originals are fetched by key in the same transaction.
 export async function catalog(tx: Read) {
 	const versions: Version[] = await tx.objectStore('versions').getAll();
 	const retiredRows: { life: string; token?: string }[] = await tx.objectStore('retired').getAll();
@@ -397,8 +393,7 @@ export async function expiredPins(db: IDBPDatabase, currentWriter: string) {
 	);
 }
 
-// Fold only committed receipts. A crash before or during collection leaves
-// the same logical heads. Keep pending writer bases even after a peer delete.
+// Compaction must preserve logical heads across crashes and writer pins across peer deletes.
 export async function compact(
 	tx: Tx,
 	expired: [string, string][],
@@ -412,16 +407,17 @@ export async function compact(
 		const v = await catalog(tx);
 		const keys = await tx.objectStore('versions').getAllKeys();
 		const pins: Pin[] = await tx.objectStore('pins').getAll();
-		// An older completion must never release a newer in-flight base.
-		const confirmed = new Set(acknowledged.map((row) => row.token));
+		const acknowledgedTokens = new Set(acknowledged.map((row) => row.token));
 		for (const held of pins) {
 			const latest = held.tokens.at(-1);
-			if (held.writer === writer && latest && confirmed.has(latest) && held.tokens.length > 1) {
+			const canReleaseOlderPins =
+				held.writer === writer && latest && acknowledgedTokens.has(latest) && held.tokens.length > 1;
+			if (canReleaseOlderPins) {
 				held.tokens = [latest];
 				pin(tx, writer, held.life, held.tokens);
 			}
 		}
-		const retained = new Set(pins.flatMap((p) => p.tokens));
+		const retainedTokens = new Set(pins.flatMap((p) => p.tokens));
 		const removing = new Set<string>();
 		const copied = new Set<string>();
 		for (const decision of await tx.objectStore('decisions').getAll())
@@ -430,9 +426,9 @@ export async function compact(
 				if (destination) await checkRetained(tx, destination, false);
 				else if (!v.retired.has(decision.destination)) continue;
 				copied.add(decision.token);
-			} else if (decision.destination) retained.add(decision.token);
+			} else if (decision.destination) retainedTokens.add(decision.token);
 		for (const [index, row] of v.versions.entries()) {
-			if (!retained.has(row.token)) {
+			if (!retainedTokens.has(row.token)) {
 				if (copied.has(row.token)) {
 					v.branches.delete(row.token);
 					if (v.heads.get(row.life)?.token === row.token) v.heads.delete(row.life);
@@ -452,7 +448,7 @@ export async function compact(
 					? 'head'
 					: v.branches.has(row.token)
 						? 'branch'
-						: retained.has(row.token)
+						: retainedTokens.has(row.token)
 							? 'pinned'
 							: undefined;
 			if (role && row.role === role) continue;
@@ -477,10 +473,9 @@ export async function compact(
 				if (v.closedBlank.has(head.token))
 					enqueue(tx.objectStore('actions').add({ closedBlank: head.token }));
 		}
-		// A peer can still rely on its cached gallery IDs after a shared close.
-		const inUse = new Set([...v.strip, ...pins].map((entry) => entry.life));
+		const openOrPinnedLives = new Set([...v.strip, ...pins].map((entry) => entry.life));
 		for (const key of await tx.objectStore('workspace').getAllKeys()) {
-			if (Array.isArray(key) && !inUse.has(String(key.length === 1 ? key[0] : key[1])))
+			if (Array.isArray(key) && !openOrPinnedLives.has(String(key.length === 1 ? key[0] : key[1])))
 				enqueue(tx.objectStore('workspace').delete(key));
 		}
 		for (const life of v.retired) {

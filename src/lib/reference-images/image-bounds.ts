@@ -7,18 +7,23 @@ export function sourceChecksum(blob: Blob) {
 	return sourceChecksums.get(blob);
 }
 
-// Bound the RGBA surface independently of the compressed file limit.
+const MAX_DECODED_AXIS = 8192;
+const MAX_DECODED_PIXELS = 16 * 1024 * 1024;
+
 export function checkImageBounds(width: number, height: number) {
 	if (
-		![width, height].every((n) => Number.isSafeInteger(n) && n > 0 && n <= 8192) ||
-		width * height > 16 * 1024 * 1024
+		![width, height].every((n) => Number.isSafeInteger(n) && n > 0 && n <= MAX_DECODED_AXIS) ||
+		width * height > MAX_DECODED_PIXELS
 	)
 		throw Error('Reference image exceeds the decoded size limit');
 	return width * height * 4;
 }
 
-// Read dimensions before handing compressed bytes to the browser decoder.
-function dimensions(v: DataView) {
+const VP8X = 0x56503858;
+const VP8L = 0x5650384c;
+const VP8 = 0x56503820;
+
+function readHeaderDimensions(v: DataView) {
 	const u16 = (i: number) => v.getUint16(i, true);
 	const u24 = (i: number) => u16(i) + v.getUint8(i + 2) * 65536;
 	const signature = v.getUint32(0);
@@ -27,12 +32,12 @@ function dimensions(v: DataView) {
 	if (signature === 0x47494638) return [u16(6), u16(8)];
 	if (signature === 0x52494646 && v.getUint32(8) === 0x57454250) {
 		switch (v.getUint32(12)) {
-			case 0x56503858:
-				return [u24(24) + 1, u24(27) + 1]; // VP8X
-			case 0x5650384c:
-				return [(u16(21) & 16383) + 1, ((u24(22) >> 6) & 16383) + 1]; // VP8L
-			case 0x56503820:
-				return [u16(26) & 16383, u16(28) & 16383]; // VP8
+			case VP8X:
+				return [u24(24) + 1, u24(27) + 1];
+			case VP8L:
+				return [(u16(21) & 16383) + 1, ((u24(22) >> 6) & 16383) + 1];
+			case VP8:
+				return [u16(26) & 16383, u16(28) & 16383];
 		}
 	}
 	if (v.getUint16(0) === 0xffd8) {
@@ -54,7 +59,7 @@ function dimensions(v: DataView) {
 async function inspectSource(blob: Blob) {
 	if (blob.size > 10 * 1024 * 1024) throw Error('Reference file exceeds 10 MiB');
 	const bytes = await blob.arrayBuffer();
-	const [width, height] = dimensions(new DataView(bytes));
+	const [width, height] = readHeaderDimensions(new DataView(bytes));
 	checkImageBounds(width, height);
 	sourceChecksums.set(blob, checksum(new Uint8Array(bytes)));
 	return [width, height];

@@ -393,8 +393,6 @@ export interface HydratedReferenceLayerRecord extends ReferenceLayerRecord {
 	readonly sourceRgba: Uint8Array;
 }
 
-// A Pixel Layer source either carries one buffer (flat layers + the
-// frame-less snapshot) or one Cel per frame (the multi-frame snapshot).
 type HydratablePixelLayerRecord = FlatLayer | PixelLayerRecord | CelLayer;
 type HydratableLayerRecord = HydratablePixelLayerRecord | HydratedReferenceLayerRecord;
 
