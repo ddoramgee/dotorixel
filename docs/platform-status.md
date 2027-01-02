@@ -109,6 +109,7 @@ Feature implementation status across Core (Rust), Web (SvelteKit + Canvas2D), an
 
 | Feature | Core | Web | Apple | Notes |
 |---------|------|-----|-------|-------|
+| Experimental B2 0.2 reader | ✅ | ⬜ | 🔧 | Apple validates independent documents. Import into a workspace and cross-platform exchange remain unverified. |
 | Tab management (Workspace) | — | ✅ | ✅ | Add/switch/close tab strip on both shells; tool/colors shared across tabs, document/history/viewport per tab; close routes via the save dialog on both |
 | Session persistence | — | ✅ | ✅ | Web uses a [new database](notes/web-storage.en.md). Older drawings stay separate. Recovery can open readable tabs and copy competing edits. Apple can recover readable pixels from damaged sessions. |
 | Save dialog on tab close | — | ✅ | ✅ | Both check every pixel cel, including hidden layers. Saved tabs close immediately. Apple keeps untouched titles automatic and treats typed names literally. |

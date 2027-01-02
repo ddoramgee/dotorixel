@@ -24,6 +24,7 @@ Own the native editing experience on iPadOS and macOS. Web parity and native imp
 
 - A09 — After Web 1.2 publishes stable examples and validation rules are agreed, export a native artwork and compare layers, frames, timing and references with the examples.
 - A10 — After A09 and the 1.3 validation contract, import a copy, edit and reopen. Reject invalid input without changing existing work. Supply Apple fixtures and results to Web 1.6.
+  - Build on the [APPLE-003 reader evidence](../issues/APPLE-003-b2-reader.md). Persistence and publication still need verification.
 - A11 — After A10 and the 2.1 ownership rules, create and reopen an empty native project. Keep standalone drawing accessible.
 - A12 — After A11 and agreed copy and recovery behavior from 2.3–2.6, copy, create and reopen assets. Verify independence and interrupted saves.
 - A13 — After A12, rename from tabs and the library, verify identity after reopen, and test deletion failure separately. Check that a renamed project remains reachable. Coordinate with 2.7 and 2.8.

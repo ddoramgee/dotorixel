@@ -12,7 +12,7 @@ None.
 
 ## Last Completed
 
-[APPLE-002 — Automatic name refactor](../issues/APPLE-002-automatic-name-refactor.md) — Verified live layer snapshots and explicit title edits on macOS and the iPad simulator on `apple/name-refactor`.
+[APPLE-003 — Swift B2 reader](../issues/APPLE-003-b2-reader.md) on `ddoramgee/apple/shared003-uniffi` — A10 prerequisite verified on macOS (21 samples and 180 regenerated cases) and iPad simulator (21 samples). A10 and Web 1.3 remain open.
 
 ## Next Up
 
