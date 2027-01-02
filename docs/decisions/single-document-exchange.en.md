@@ -6,9 +6,9 @@ Accepted (2026-12-27) · Web 1.2 · [SHARED-002](../../issues/SHARED-002-documen
 
 This decision establishes the file composition and division of responsibility. A versioned byte-level specification and production readers and writers are still pending.
 
-**Proposed amendment (2026-12-31) · Web 1.3 · [SHARED-003](../../issues/SHARED-003-document-validation.md).** Validate [B2 first](../notes/document-validation-draft.en.md#why-try-b2-first) within the accepted three parts. Map each Cel by Layer and Frame ID in JSON to `null` for all-zero bytes or to a buffer index. The single gzip stream stores each distinct nonzero RGBA8 buffer once. This reduces inflation for repeated Cels but makes the mapping critical to pixel integrity. Keep B1, which streams every Cel in order, as the control and alternative if the extra checks and search cost outweigh the gains.
+**First validation prototype decided (2027-01-02) · Web 1.3 · [SHARED-003](../../issues/SHARED-003-document-validation.md).** The three-part file and ownership decision below remains the accepted Web 1.2 record. Use [experimental B2 0.2](../notes/document-validation-draft.en.md#prototype-framing-and-integrity). JSON maps each Cel by Layer and Frame ID to `null` for all-zero bytes or an index into the distinct nonzero RGBA8 buffers in one gzip member. Check the header and original JSON together before parsing. Keep B1, which streams every Cel in order, solely as the benchmark control. Preserve independent edits by restoring a separate buffer per Cel or sharing immutable buffers and detaching the target Cel before any write to shared data, including writes to all-zero Cels.
 
-Adoption depends on [integrity, canonical mapping, independent edits and resource checks](../notes/document-validation-draft.en.md#before-adopting-b2). The decision and evidence below remain the Web 1.2 record. Neither packing has an approved product version.
+For this prototype, shared Rust owns the codecs, validation and faithful reconstruction. Shells own bounded file I/O, admission on the current device, cancellation, local persistence and atomic publication. The [prototype profile](../notes/document-validation-draft.en.md#initial-validation-profile) and [shared fixture plan](../notes/document-validation-draft.en.md#shared-fixture-plan) cover reference-only Documents, PNG retention, resource limits and failure isolation. Web 1.3 stays open through implementation and verification. Product format approval and release are separate milestones.
 
 ## Context
 
@@ -61,4 +61,4 @@ These are requirements for the next step. No product validation is implemented b
 
 ### Open details
 
-`W005` identifies the experiment only. Its header, range layout, field spellings and sample files do not define a production version. The product identifier, version scheme, extension, exact framing and byte order, numeric limits, error vocabulary, codec choices and the location of parsing, compression and image decoding remain open. This decision covers neither project bundles nor a binding API. Bidirectional verification remains at Web 1.6 after Web 1.5 and Apple A10.
+`W005` identifies the Web 1.2 experiment only. The [SHARED-003 contract](../notes/document-validation-draft.en.md) specifies the experimental framing, encoding, limits and error families for the next prototype. The product identifier, version scheme, extension, final profile and binding API remain open. Project bundles are outside this decision. Bidirectional verification remains at Web 1.6 after Web 1.5 and Apple A10.
