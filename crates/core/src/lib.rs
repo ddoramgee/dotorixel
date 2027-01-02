@@ -4,6 +4,7 @@ uniffi::setup_scaffolding!();
 pub mod canvas;
 pub mod color;
 pub mod document;
+pub mod document_exchange;
 pub mod export;
 pub mod frame;
 pub mod history;

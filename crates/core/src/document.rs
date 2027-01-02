@@ -1495,7 +1495,7 @@ fn normalize_reference_underlay(
     let kept_reference_idx = layers
         .iter()
         .rposition(|l| matches!(l.kind, LayerKind::Reference(_)));
-    let Some(kept_reference_idx) = kept_reference_idx else {
+    let Some(kept_reference_idx) = kept_reference_idx.filter(|&index| index != 0) else {
         return (layers, active_layer_id);
     };
 
