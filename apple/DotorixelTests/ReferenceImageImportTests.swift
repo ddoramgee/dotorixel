@@ -122,8 +122,7 @@ struct ReferenceImageImportTests {
         #expect(source.rgba == Data([128, 64, 32, 128]))
     }
 
-    @Test("JPEG EXIF orientation is applied before RGBA extraction")
-    func jpegExifOrientationIsApplied() throws {
+    func orientedJPEG() throws -> Data {
         let encodedWidth = 40
         let encodedHeight = 20
         let rgba = Data((0..<(encodedWidth * encodedHeight)).flatMap { index in
@@ -132,7 +131,7 @@ struct ReferenceImageImportTests {
                 ? [UInt8(0xFF), 0, 0, 0xFF]
                 : [UInt8(0), 0, 0xFF, 0xFF]
         })
-        let jpeg = try imageData(
+        return try imageData(
             rgba: rgba,
             width: encodedWidth,
             height: encodedHeight,
@@ -142,15 +141,18 @@ struct ReferenceImageImportTests {
                 kCGImagePropertyOrientation: 6,
             ]
         )
+    }
 
+    @Test("JPEG EXIF orientation is applied before RGBA extraction")
+    func jpegExifOrientationIsApplied() throws {
         let source = try ReferenceImageImporter.decode(
-            jpeg,
+            orientedJPEG(),
             contentType: .jpeg,
             name: "oriented.jpg"
         )
 
-        #expect(source.width == UInt32(encodedHeight))
-        #expect(source.height == UInt32(encodedWidth))
+        #expect(source.width == 20)
+        #expect(source.height == 40)
         let top = rgbaPixel(source.rgba, x: 10, y: 5, width: Int(source.width))
         let bottom = rgbaPixel(source.rgba, x: 10, y: 35, width: Int(source.width))
         #expect(top[0] > top[2] + 100)

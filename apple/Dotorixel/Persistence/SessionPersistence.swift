@@ -15,20 +15,13 @@ actor SessionPersistence {
     /// unless the user explicitly saved them.
     func save(_ snapshot: WorkspaceSnapshot, dirtyDocIds: Set<String>?) throws {
         let previousDocIds = Set(try fetchWorkspace()?.tabOrder ?? [])
+        let writes = try prepareWrites(snapshot.tabs, dirtyDocIds: dirtyDocIds)
         let now = Date()
-
-        for tab in snapshot.tabs {
-            let existing = try fetchDocument(id: tab.id)
-            // A tab with no stored record is written regardless of the dirty
-            // set — skipping it would persist a tab order referencing a
-            // document that was never stored, and restore discards the whole
-            // session over the missing record.
-            let shouldWrite = existing == nil || (dirtyDocIds?.contains(tab.id) ?? true)
-            guard shouldWrite else { continue }
+        for (tab, existing, reference) in writes {
             if let existing {
-                update(existing, from: tab, at: now)
+                update(existing, from: tab, reference: reference, at: now)
             } else {
-                modelContext.insert(makeRecord(from: tab, at: now))
+                modelContext.insert(makeRecord(from: tab, reference: reference, at: now))
             }
         }
 
@@ -181,7 +174,26 @@ actor SessionPersistence {
 
     // MARK: - Snapshot → stored
 
-    private func makeRecord(from tab: TabSnapshot, at now: Date) -> DocumentRecord {
+    private typealias PreparedWrite = (tab: TabSnapshot, existing: DocumentRecord?, reference: StoredReference?)
+
+    private func prepareWrites(_ tabs: [TabSnapshot], dirtyDocIds: Set<String>?) throws -> [PreparedWrite] {
+        var writes: [PreparedWrite] = []
+        for tab in tabs {
+            let existing = try fetchDocument(id: tab.id)
+            // A tab with no stored record is written regardless of the dirty
+            // set — skipping it would persist a tab order referencing a
+            // document that was never stored, and restore discards the whole
+            // session over the missing record.
+            let shouldWrite = existing == nil || (dirtyDocIds?.contains(tab.id) ?? true)
+            guard shouldWrite else { continue }
+            writes.append((tab, existing, try storedReference(tab.document)))
+        }
+        return writes
+    }
+
+    private func makeRecord(
+        from tab: TabSnapshot, reference: StoredReference?, at now: Date
+    ) -> DocumentRecord {
         DocumentRecord(
             id: tab.id,
             name: tab.name,
@@ -189,7 +201,7 @@ actor SessionPersistence {
             width: Int(tab.document.width),
             height: Int(tab.document.height),
             layers: storedLayers(tab.document),
-            reference: storedReference(tab.document),
+            reference: reference,
             activeLayerId: tab.document.activeLayerId,
             nextLayerNumber: Int(tab.document.nextLayerNumber),
             frames: storedFrames(tab.document.frames),
@@ -204,13 +216,15 @@ actor SessionPersistence {
         )
     }
 
-    private func update(_ record: DocumentRecord, from tab: TabSnapshot, at now: Date) {
+    private func update(
+        _ record: DocumentRecord, from tab: TabSnapshot, reference: StoredReference?, at now: Date
+    ) {
         record.name = tab.name
         record.automaticTitleNumber = tab.automaticTitleNumber
         record.width = Int(tab.document.width)
         record.height = Int(tab.document.height)
         record.layers = storedLayers(tab.document)
-        record.reference = storedReference(tab.document)
+        record.reference = reference
         record.activeLayerId = tab.document.activeLayerId
         record.nextLayerNumber = Int(tab.document.nextLayerNumber)
         record.frames = storedFrames(tab.document.frames)
@@ -245,19 +259,13 @@ actor SessionPersistence {
         frames?.map { StoredFrame(id: $0.id, durationMs: Int($0.durationMs)) }
     }
 
-    /// PNG-encodes the reference source for storage. Encoding fails only
-    /// when the buffer disagrees with its dimensions — a core-guaranteed
-    /// invariant — but if it ever does, the document saves without its
-    /// reference rather than aborting the whole auto-save.
-    private func storedReference(
-        _ snapshot: DocumentSnapshot
-    ) -> StoredReference? {
-        guard let reference = snapshot.reference,
-              let sourcePng = try? appleEncodeReferencePng(
-                  width: reference.naturalWidth,
-                  height: reference.naturalHeight,
-                  rgba: reference.sourceRgba
-              ) else { return nil }
+    private func storedReference(_ snapshot: DocumentSnapshot) throws -> StoredReference? {
+        guard let reference = snapshot.reference else { return nil }
+        let sourcePng = try appleEncodeReferencePng(
+            width: reference.naturalWidth,
+            height: reference.naturalHeight,
+            rgba: reference.sourceRgba
+        )
         return StoredReference(
             id: reference.id,
             name: reference.name,

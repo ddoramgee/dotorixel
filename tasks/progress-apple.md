@@ -12,7 +12,7 @@ None.
 
 ## Last Completed
 
-[APPLE-003 — Swift B2 reader](../issues/APPLE-003-b2-reader.md) on `ddoramgee/apple/shared003-uniffi` — A10 prerequisite verified on macOS (21 samples and 180 regenerated cases) and iPad simulator (21 samples). A10, SHARED-003 and Web 1.3 remain open.
+[APPLE-005 — Reference encoding failure](../issues/APPLE-005-reference-encoding.md) on `ddoramgee/apple/shared003-png` — session saves reject encoding failures before changing records and retain automatic retry. Original PNG preservation, A10, SHARED-003 and Web 1.3 remain open.
 
 ## Next Up
 
