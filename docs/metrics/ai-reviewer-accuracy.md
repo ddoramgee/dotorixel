@@ -1,18 +1,52 @@
 # AI Reviewer Accuracy
 
-Tracks accept/reject ratios per AI reviewer bot on PR review comments.
+Tracks decisions on AI review comments and missed findings on DOTORIXEL pull requests.
 
-Counting basis: **Running Totals count individual comments** — a finding
-posted as N comments counts N times. The Log keeps one row per comment;
-only Miss rows may be grouped, with an explicit (×N) count.
+## Counting rules
+
+- **Accept and Reject** count individual adjudicated comments. Keep one row per comment, including separately submitted duplicates and accepted partial fixes. Credit every reviewer who raised an accepted finding. Match source IDs before adding rows. For unlinked history, check the PR, author, finding and round.
+- **Participation** requires evidence of review. Check all pages of submitted reviews, inline threads and general comments, including resolved threads and the edit history of updated summaries. A completed zero-finding review counts. A skip, subscription, quota, error or waiting notice alone does not.
+- **Miss** counts one distinct accepted finding from another reviewer that a participant did not raise. Check the reviewed revision and file scope while the issue existed. A later skip does not cancel earlier coverage. A post-fix approval does not establish earlier coverage. Keep uncertain cases pending outside the Log.
+- **Weights** belong in the Verdict column. A plain Miss weighs one and `Miss (×N)` weighs N. Count each missed finding once per reviewer and PR, even when several comments reported it. Recall tracking began at #134. The earlier #131 and #132 entries contribute comment decisions only.
+- **Running Totals** come from the complete Log. Total = Accept + Reject. Accept % = Accept / Total. Recall = Accept / (Accept + Miss). Round percentages to the nearest whole percent and use an em dash for zero denominators. Recall uses accepted comments in the numerator, so repeated comments can affect it.
 
 ## Running Totals
 
 | Reviewer | Total | Accept | Reject | Miss | Accept % | Recall |
 |----------|-------|--------|--------|------|----------|--------|
-| greptile-apps[bot] | 238 | 181 | 57 | 356 | 76% | 34% |
-| cubic-dev-ai[bot] | 415 | 328 | 87 | 228 | 79% | 59% |
-| coderabbitai[bot] | 345 | 248 | 97 | 298 | 72% | 45% |
+| greptile-apps[bot] | 238 | 181 | 57 | 388 | 76% | 32% |
+| cubic-dev-ai[bot] | 415 | 328 | 87 | 230 | 79% | 59% |
+| coderabbitai[bot] | 345 | 248 | 97 | 270 | 72% | 48% |
+
+## Excluded review evidence
+
+These CodeRabbit entries are outside all totals. Each exclusion applies only to
+the indicated change. For a summary that has since changed, open its edit
+history and match the revision in the table or Log. A file listed for processing
+may also appear in the skipped files list for that revision.
+
+| PR and evidence | Status | Scope |
+|-----------------|--------|-------|
+| [#412](https://github.com/ddoramgee/dotorixel/pull/412#issuecomment-8289702648) | Skip | Review trigger only. Removed 17 Misses. |
+| [#410](https://github.com/ddoramgee/dotorixel/pull/410#issuecomment-8220822657) | Skip | Automatic review disabled by repository eligibility. Removed 1 Miss. |
+| [#408](https://github.com/ddoramgee/dotorixel/pull/408#issuecomment-8190673784) | Skip | Automatic review disabled by repository eligibility. Removed 3 Misses. |
+| [#399](https://github.com/ddoramgee/dotorixel/pull/399#issuecomment-8039529000) | Skip | Automatic review disabled by repository eligibility. Removed 1 Miss. |
+| [#395](https://github.com/ddoramgee/dotorixel/pull/395#issuecomment-8027711363) | Skip | Automatic review disabled by repository eligibility. Already excluded. |
+| [#389](https://github.com/ddoramgee/dotorixel/pull/389#issuecomment-6285790729) | Skip | Automatic review disabled by repository eligibility. Already excluded. |
+| [#375](https://github.com/ddoramgee/dotorixel/pull/375#issuecomment-5310622883) | Skip | TimelinePanel.swift was skipped at both `ad92815` and `485cce9`, where the two teardown regressions arose. |
+| [#374](https://github.com/ddoramgee/dotorixel/pull/374#issuecomment-5306975566) | Skip | TimelinePanel.swift was skipped at `780e5c7` and `44b10ea`. The later interaction review counts separately. The metrics file was skipped at `bb3b041`. |
+| [#370](https://github.com/ddoramgee/dotorixel/pull/370#issuecomment-5302191886) | Skip | SessionPersistence.swift was skipped in both follow-ups. The round-two export review still counts. |
+| [#368](https://github.com/ddoramgee/dotorixel/pull/368#issuecomment-5300106069) | Pending | Grip ownership at `c2a199e`. The interaction file was skipped but the overlay was reviewed. The VoiceOver floor finding remains counted. |
+| [#361](https://github.com/ddoramgee/dotorixel/pull/361#issuecomment-5255210940) | Skip | The new first-responder gate was in ShortcutKeyMonitor.swift, skipped at `d23d6d0`. The next review covered metrics only. |
+| [#360](https://github.com/ddoramgee/dotorixel/pull/360#issuecomment-5252431927) | Skip | The degraded cancel persistence change was in TabState.swift, skipped at `f5346cd`. |
+| [#353](https://github.com/ddoramgee/dotorixel/pull/353#issuecomment-5203409919) | Skip | The new span check and its API contract were in lib.rs, skipped at `c07e537`. |
+| [#339](https://github.com/ddoramgee/dotorixel/pull/339#issuecomment-5035825407) | Pending | Pencil delivery in round two. InputMTKView.swift was skipped at `53e4407` and the extent of coverage through PixelCanvasView.swift is unclear. |
+| [#338](https://github.com/ddoramgee/dotorixel/pull/338#issuecomment-5032726355) | Skip | The new touch phase filter was in InputMTKView.swift, skipped at `e991923`. |
+| [#309](https://github.com/ddoramgee/dotorixel/pull/309#issuecomment-4886085592) | Skip | Both the API and metrics files were skipped at `8c7ebfe`, which introduced the error variant and carried over the stale percentage. |
+| [#241](https://github.com/ddoramgee/dotorixel/pull/241#issuecomment-4592339986) | Skip | SelectionOverlay was skipped after dynamic width introduced a new positioning issue at `879c52e`. |
+| [#157](https://github.com/ddoramgee/dotorixel/pull/157#issuecomment-4275165192) | Skip | Rate limit on the original wording. [Approval](https://github.com/ddoramgee/dotorixel/pull/157#pullrequestreview-4135470704) followed the corrective amend. |
+| [#156](https://github.com/ddoramgee/dotorixel/pull/156#issuecomment-4275122184) | Skip | Rate limit on the original change. Approval came after the fixes. |
+| [#146](https://github.com/ddoramgee/dotorixel/pull/146#issuecomment-4248632306) | Pending | Cache path at `68c25dd`. An approval and triage reply coexist with a rate limit. The later summary skipped the workflow file. |
 
 ## Log
 
@@ -41,18 +75,14 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #412 | greptile-apps[bot] | Reject | [5118649035](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118649035) Back destroys the comparison. The previous canvas disconnected and the next selection rendered its own pixels. |
 | #412 | cubic-dev-ai[bot] | Miss (×2) | [Reviewed the PR](https://github.com/ddoramgee/dotorixel/pull/412#pullrequestreview-6585772315) without flagging the interrupted copy retry and pinned gallery findings accepted from Greptile. |
 | #412 | greptile-apps[bot] | Miss (×15) | [Reviewed the PR](https://github.com/ddoramgee/dotorixel/pull/412#issuecomment-8289804687) without flagging the 15 findings accepted from cubic. |
-| #412 | coderabbitai[bot] | Miss (×17) | [Posted a skip notice](https://github.com/ddoramgee/dotorixel/pull/412#issuecomment-8289702648) without flagging the 17 distinct findings accepted from cubic and Greptile. |
 | #410 | cubic-dev-ai[bot] | Accept | Clarify that the current axes imply 65,536 pixels and leave a [separate canvas area cap](https://github.com/ddoramgee/dotorixel/pull/410#discussion_r5097996683) open for review. |
 | #410 | greptile-apps[bot] | Miss | [Reviewed the PR](https://github.com/ddoramgee/dotorixel/pull/410#issuecomment-8220863870) without flagging the undefined canvas area cap. |
-| #410 | coderabbitai[bot] | Miss | [Posted a skip notice](https://github.com/ddoramgee/dotorixel/pull/410#issuecomment-8220822657) without flagging the undefined canvas area cap. |
 | #408 | cubic-dev-ai[bot] | Accept | Wait for the [undo write](https://github.com/ddoramgee/dotorixel/pull/408#discussion_r5087745808) before arming the one-shot import failure. |
 | #408 | cubic-dev-ai[bot] | Accept | Restore the [temporary Alt tool](https://github.com/ddoramgee/dotorixel/pull/408#discussion_r5087745822) when switching or closing tabs ends a stroke before pointer release. |
 | #408 | cubic-dev-ai[bot] | Reject | WEB-014 began with Problem and Acceptance. No original [What to build](https://github.com/ddoramgee/dotorixel/pull/408#discussion_r5087745834) section exists to restore. |
 | #408 | cubic-dev-ai[bot] | Accept | Remove the [WEB-013 reference](https://github.com/ddoramgee/dotorixel/pull/408#discussion_r5087745843) from the public issue and identify the unpublished investigation. |
 | #408 | greptile-apps[bot] | Miss (×3) | [Reviewed the PR](https://github.com/ddoramgee/dotorixel/pull/408#issuecomment-8190806803) without flagging the undo race, deferred Alt restore or unpublished issue reference. |
-| #408 | coderabbitai[bot] | Miss (×3) | [Posted a skip notice](https://github.com/ddoramgee/dotorixel/pull/408#issuecomment-8190673784) without flagging the three findings accepted from cubic. |
 | #399 | greptile-apps[bot] | Accept | [Closed blank tabs](https://github.com/ddoramgee/dotorixel/pull/399#discussion_r5048284460) escaped cleanup when the workspace write aborted. Keep their IDs eligible through retry. |
-| #399 | coderabbitai[bot] | Miss | [Posted a skip notice](https://github.com/ddoramgee/dotorixel/pull/399#issuecomment-8039529000) without flagging the cleanup gap accepted from Greptile. |
 | #395 | greptile-apps[bot] | Accept | [Unfinished strokes](https://github.com/ddoramgee/dotorixel/pull/395#discussion_r5044436077) could be lost on reload while a previous save was pending. Submit live edits on exit. |
 | #395 | greptile-apps[bot] | Accept | [Deleted inline-only V7 saves](https://github.com/ddoramgee/dotorixel/pull/395#discussion_r5044436083) could reappear after a stale edit. Establish retention metadata when reading the saved work. |
 | #389 | cubic-dev-ai[bot] | Accept | Partial: date the issue's validation results; omit the PR-preparation rerun disclaimer because the PR body already records it and the existing results remain valid. |
@@ -115,10 +145,8 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #376 | coderabbitai[bot] | Miss (×3) | Missed the paste-during-playback gap accepted from greptile and cubic, and cubic's macOS timer-mode and test-comment findings |
 | #375 | cubic-dev-ai[bot] | Accept | Third round, on the second round's fix: the unconditional teardown released the shared `isTextInputFocused` flag even when the RightPanel size fields held it, so collapsing the Timeline mid-edit re-armed shortcuts under the size field's typing. Text-input focus is now per-owner claims on `Workspace` (OR-derived): each publisher touches only its own claim, which also closes the cross-field focus-move ordering hazard this PR's second concurrent publisher introduced — and turns the glue into a tested seam (four new Workspace tests) |
 | #375 | greptile-apps[bot] | Miss | Re-scanned the second fix commit without flagging the shared-flag clobber accepted from cubic |
-| #375 | coderabbitai[bot] | Miss | Refreshed its summary on the second fix commit without flagging the shared-flag clobber accepted from cubic |
 | #375 | cubic-dev-ai[bot] | Accept | Second round: the collapse teardown cleared the workspace guard but left `isDurationEditorFocused` true, so reopening the panel could restore focus from the stale binding with no transition for `onChange` to publish — typed letters reached editor shortcuts while the field held focus. The fix goes further: SwiftUI's reset of a removed field's binding is not ordered against `onDisappear`, so the conditional also raced the other way (an early reset skipped the commit and left the guard stuck set); teardown now commits and resets unconditionally |
 | #375 | greptile-apps[bot] | Miss | Re-scanned the fix commit (confidence 4/5 → 5/5, "safe to merge") without flagging the teardown residual accepted from cubic |
-| #375 | coderabbitai[bot] | Miss | Refreshed its summary on the fix commit without flagging the teardown residual accepted from cubic |
 | #375 | greptile-apps[bot] | Accept | The new duration field never published its focus through `Workspace.isTextInputFocused`, so the app-level shortcut monitor kept intercepting tool letters, G/X, and ⌘Z while the user typed into it — editor actions fired and the typed character was swallowed. The panel now publishes focus through a closure (the RightPanel size-field contract) and ContentView feeds the workspace flag |
 | #375 | cubic-dev-ai[bot] | Accept | Same text-focus gap (duplicate of greptile); also asked for RightPanel's clear-on-disappear, which the fix carries — collapsing the panel now commits the in-progress edit and releases the guard |
 | #375 | cubic-dev-ai[bot] | Accept | `resolveCommit` trimmed `.whitespaces` only, so a pasted draft carrying a line break reverted instead of committing — the web's `trim()` strips line terminators too. Now `.whitespacesAndNewlines`, with the pasted-newline cases pinned by tests |
@@ -126,16 +154,18 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #375 | cubic-dev-ai[bot] | Accept | The Per-frame duration row marked Apple ✅ while itself noting persistence pending, though the adjacent Frame cel-grid row stays 🔧 on exactly that ground. Realigned to 🔧 so both rows flip together when 292 lands |
 | #375 | greptile-apps[bot] | Miss (×3) | Missed the newline-trim, README spec-path, and status-consistency findings accepted from cubic |
 | #375 | coderabbitai[bot] | Miss (×4) | Approved with no findings; missed the text-focus guard accepted from greptile and cubic, and cubic's three other accepted findings |
+| #374 | cubic-dev-ai[bot] | Miss | [44b10ea](https://github.com/ddoramgee/dotorixel/pull/374#pullrequestreview-4946103907) — Missed the second gesture consuming the first cancellation. |
+| #374 | greptile-apps[bot] | Miss | [44b10ea](https://github.com/ddoramgee/dotorixel/pull/374#issuecomment-5306984819) — Missed the removed frame leaving the latch set. |
+| #374 | greptile-apps[bot] | Miss (×4) | [bb3b041](https://github.com/ddoramgee/dotorixel/pull/374#issuecomment-5306984819) — Missed cancellation overwrite, release ordering and the two independent reviewer total errors. |
+| #374 | coderabbitai[bot] | Miss (×2) | [bb3b041](https://github.com/ddoramgee/dotorixel/pull/374#issuecomment-5306975566) — Missed cancellation overwrite and release ordering in the new interaction and its tests. |
 | #374 | cubic-dev-ai[bot] | Accept | Fourth round on the same state: a single optional latch tracks one cancellation, so two axis changes with two fingers down let the later one overwrite the earlier, and the first press released as a tap after all. The latch is now a set keyed by header |
 | #374 | cubic-dev-ai[bot] | Accept | The other ordering the suite had not composed: with another header's drag live, a cancelled press's release left through the `releasing.itemId == itemId` guard without spending its latch, so the leftover swallowed that header's next press. `release` now resolves the cancellation before any live drag, and the two orderings are pinned by tests |
 | #374 | cubic-dev-ai[bot] | Accept | Running Totals overstated greptile's Miss by one: the #374 rows carry 3 Accept and one `Miss (×2)`, so 311 + 2 = 313, not 314 |
 | #374 | cubic-dev-ai[bot] | Accept | Same arithmetic slip for its own row — 224 + 1 = 225, not 226. Both were introduced by the third-round totals update, where only Accept rows were added but Miss was incremented too |
 | #374 | greptile-apps[bot] | Accept | Third round, and the exact counterpart of cubic's finding below: a panel-wide cancellation flag is consumed by whichever release arrives first, so with two headers held through an axis change, the second finger lifting first spends the flag and lets the cancelled press select after all — reopening the very bug the second round closed. Keying the latch by frame id makes only the cancelled gesture's own release consume it |
 | #374 | cubic-dev-ai[bot] | Accept | The other half of the same boolean's failure: a drag whose own frame is removed leaves the latch set, because the ruler stays mounted and no `onDisappear` or release ever arrives to clear it, so the next unrelated tap is swallowed. `axisChanged` now declines to hold a latch for a header that is not on the axis, and drops one whose header has left it |
-| #374 | coderabbitai[bot] | Miss (×2) | Missed both halves of the panel-wide-flag failure accepted from greptile and cubic |
 | #374 | greptile-apps[bot] | Accept | Second round on the same branch: judging the release by final travel closed only the common case, since a finger that crossed the threshold and returned within 4pt before an axis change cancelled the drag still measured as a tap — and that tap moves the drawing target *and* commits a pending Floating Selection. The cancellation is now recorded when it happens and consumed by the release; the flag also stops the cancelled press from reopening a drag whose `baseIndex` would come from the new axis while its translation still measured from touch-down. The first round's fix was accepted with this residual explicitly judged harmless — it was not |
 | #374 | cubic-dev-ai[bot] | Accept | Same returned-drag-becomes-selection residual (duplicate of greptile); asked for the same sticky threshold-crossed tracking |
-| #374 | coderabbitai[bot] | Miss | Approved the first round's fix without flagging the returned-drag residual accepted from greptile and cubic |
 | #374 | greptile-apps[bot] | Accept | The ruler header's `onEnded` reached its tap branch whenever no drag was live, conflating a press that never became a drag with one whose drag an axis change had cancelled out from under it — so a second finger adding a frame, or ⌘Z, turned the release into an Active Frame switch and silently moved the drawing target. The branch now selects only below the drag threshold. The layer sidebar never had the path: its `onEnded` has no tap role to fall through to |
 | #374 | cubic-dev-ai[bot] | Accept | Same cancelled-drag-becomes-selection defect (duplicate of greptile); same threshold guard on the tap branch |
 | #374 | cubic-dev-ai[bot] | Accept | A single-frame document still opened a drag preview once the press crossed 4pt: the offset clamped to zero so nothing moved, but the header took the dragging fill and both scrollers locked. `canReorderFrames` now gates the drag where the sidebar disables its row handle outright — a ruler header cannot be disabled without losing its select role |
@@ -157,12 +187,13 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #372 | cubic-dev-ai[bot] | Miss | Missed the stroke-path occupancy rescan accepted from coderabbit, having flagged only the cheaper frame-switch case of the same root |
 | #372 | coderabbitai[bot] | Miss | Missed the positional-specifier catalog key accepted from cubic |
 | #371 | cubic-dev-ai[bot] | Reject | Wanted `parse_frame_id`/`parse_layer_id` merged behind a kind-parameterized parser; the two ids have different validity domains (the frame axis legitimately holds `Uuid::nil()` as `Frame::INITIAL`, layer ids never do), so the likeliest shared guard — nil rejection — would be correct for layers and a bug for frames. The `Uuid::parse_str` + `AppleError::Document` mapping is already common, and a `kind: &str` would trade a compiler-checked distinction for a stringly-typed one |
+| #370 | coderabbitai[bot] | Miss | [e81ae0f](https://github.com/ddoramgee/dotorixel/pull/370#issuecomment-5302191886) — Missed unchecked output-size arithmetic in export.rs. |
 | #370 | greptile-apps[bot] | Accept | Round 3: the post-drop active-pointer remap predicate still raw-string-compared what the hydration parser matches case-insensitively, so a drop paired with a case-variant pointer at a non-topmost Pixel Layer silently moved the active layer to the topmost one; now parses UUIDs like the collision guard |
-| #370 | cubic-dev-ai[bot] | Miss | Round 3: re-reviewed with no findings and missed the remap predicate's casing gap accepted from greptile. coderabbit did not re-review this round — no participation, no Miss |
+| #370 | cubic-dev-ai[bot] | Miss | Round 3: re-reviewed with no findings and missed the remap predicate's casing gap accepted from greptile. |
 | #370 | greptile-apps[bot] | Accept | Round 2: the round-1 collision guard compared raw id strings while the hydration parser ignores hex casing, so a case-variant collision still failed hydration as a duplicate id and cost the session; the guard now compares parsed UUID values |
 | #370 | cubic-dev-ai[bot] | Accept | Same case-variant collision bypass (duplicate of greptile); same parsed-value comparison |
 | #370 | cubic-dev-ai[bot] | Accept | Round 2: the decode bound trusted the decoder's `usize` output-size arithmetic, which can wrap on 32-bit targets under a hostile header; the size now comes from checked u64 math over the header dimensions (the `encode_spritesheet_png` defense) |
-| #370 | greptile-apps[bot] | Miss | Round 2: flagged the casing bypass but missed the unchecked output-size arithmetic accepted from cubic. coderabbit did not re-review this round — no participation, no Miss |
+| #370 | greptile-apps[bot] | Miss | Round 2: flagged the casing bypass but missed the unchecked output-size arithmetic accepted from cubic. |
 | #370 | greptile-apps[bot] | Accept | A stored reference reusing a Pixel Layer's UUID passed the boundary screen and failed combined-stack hydration on the duplicate id, costing the whole session; the collision now drops the reference and the post-drop active-pointer remap covers any pointer left outside the Pixel stack |
 | #370 | cubic-dev-ai[bot] | Accept | Same reference-id collision finding (duplicate of greptile); same boundary drop |
 | #370 | greptile-apps[bot] | Accept | `decode_rgba_png` allocated the header-derived output buffer before any payload validation, so a corrupt blob declaring huge dimensions could abort launch on allocation failure; the codec now takes a caller-owned byte bound checked pre-allocation (Apple passes the import boundary's 64 MiB cap) |
@@ -188,7 +219,7 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #368 | coderabbitai[bot] | Accept | Same Korean terminology divergence reported independently |
 | #368 | greptile-apps[bot] | Reject | A drag resumed after a pinch commits a second entry only when the user actually scaled and then actually moved — two completed gestures under this issue's Edit contract. A resumed drag that does not move reopens with a fresh baseline, so its zero delta leaves the document unchanged and the Edit Baseline records nothing |
 | #368 | greptile-apps[bot] | Miss (×3) | Missed the ownership-key defect, the VoiceOver floor bypass, and the Korean terminology divergence |
-| #368 | coderabbitai[bot] | Miss (×2) | Missed the ownership-key defect and the VoiceOver floor bypass |
+| #368 | coderabbitai[bot] | Miss | Missed the VoiceOver floor bypass |
 | #368 | greptile-apps[bot] | Accept | A pinch ending before its underlying drag released the shared drag latch, so the still-live drag reopened and replayed its whole accumulated translation onto the just-committed placement |
 | #368 | coderabbitai[bot] | Accept | Same latch defect, plus the second failure mode it enabled: a grip pressed during a body drag fed that drag its own translation. Gesture ownership is now one role value the interaction enforces |
 | #368 | cubic-dev-ai[bot] | Accept | Same latch defect reported independently |
@@ -205,7 +236,7 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #367 | greptile-apps[bot] | Accept | Any nonzero Pixel alpha bypassed the visible Reference instead of matching the renderer's source-over blend; batched samples now compose translucent Pixel artwork over the underlay |
 | #367 | cubic-dev-ai[bot] | Reject | Reference opacity below 1 is unreachable in the Apple shell: import, rendering, and the available UI all fix it at full opacity until a future opacity feature lands |
 | #367 | cubic-dev-ai[bot] | Miss | Missed the translucent-Pixel source-over mismatch accepted from Greptile |
-| #367 | coderabbitai[bot] | Miss | Re-reviewed the follow-up with no actionable findings and missed the translucent-Pixel source-over mismatch |
+| #367 | coderabbitai[bot] | Miss | Missed the nonzero-alpha bypass already present in the initial SampleGrid review |
 | #367 | cubic-dev-ai[bot] | Accept | Reference-aware Loupe sampling crossed UniFFI and acquired the Document mutex up to 81 times per pointer event; neighborhood reads now use one ordered batch |
 | #367 | cubic-dev-ai[bot] | Accept | The Selection/Marquee note claimed Web and Apple complete while Core/Web remained marked partial; all three completed columns now agree with the feature status |
 | #367 | greptile-apps[bot] | Accept | Sampling required the Reference Layer to stay active even though the underlay remains visible after switching to Pixel; visible Reference fallback is now independent of Layer activity |
@@ -264,7 +295,6 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #362 | coderabbitai[bot] | Miss (×3) | Missed the pending-recovery Copy and Cut boundary failures and duplicated pixel helper accepted from cubic |
 | #361 | greptile-apps[bot] | Accept | macOS selection-key admission relied only on AppKit first responder, so VoiceOver accessibility focus and Quick Nav could still lose Arrow/Delete/Escape; selection editing keys now pass through whenever VoiceOver is active |
 | #361 | cubic-dev-ai[bot] | Miss | Re-reviewed the latest commit with zero findings but missed the VoiceOver accessibility-focus key capture accepted from greptile |
-| #361 | coderabbitai[bot] | Miss | Re-reviewed the latest commit with no actionable comments but missed the VoiceOver accessibility-focus key capture accepted from greptile |
 | #361 | cubic-dev-ai[bot] | Reject | Proposed an Apple shell editability guard before Marquee pixel clear, but the Rust Document already no-ops on Reference Layers and the Core Edit Baseline deliberately remains the single authority on whether the command changed anything |
 | #361 | cubic-dev-ai[bot] | Reject | Proposed filtering modified Delete/Escape only on Apple without a concrete conflicting command; the task explicitly preserves Web parity, and canvas first-responder scoping already prevents capture in other controls and presented surfaces |
 | #361 | cubic-dev-ai[bot] | Accept | Floating Delete had no direct regression for committing the nudge before clearing the translated Marquee as a distinct History entry; added the full two-Undo round trip |
@@ -279,7 +309,6 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #360 | greptile-apps[bot] | Miss (×2) | No-finding follow-up review missed the live-Floating PNG export hole and the misleading undocumented region contract in the lifecycle fake |
 | #360 | cubic-dev-ai[bot] | Miss | Flagged the live-Floating export hole but missed the fake's region-contract gap accepted from CodeRabbit |
 | #360 | cubic-dev-ai[bot] | Accept | A degraded Floating Selection cancel could discard its pre-lift persistence projection, mark the live source-Layer hole dirty, and overwrite recoverable stored pixels |
-| #360 | coderabbitai[bot] | Miss | Missed degraded cancel persisting the lifted-pixel hole (accepted from cubic) |
 | #360 | greptile-apps[bot] | Miss | Missed degraded cancel persisting the lifted-pixel hole (accepted from cubic) |
 | #360 | coderabbitai[bot] | Accept | Partial: cancel could retain an unresolvable Floating Selection after a source-Layer mismatch or restore failure; cancellation now always releases the transient owner, independently restores safe portions, and reports degraded recovery for canvas/dirty handling. Invalid projection was not a cancel wedge because `moveTo` rejects it and cancel does not project |
 | #360 | coderabbitai[bot] | Accept | `try!` in the Metal render update could terminate the app if the Floating patch FFI invariant broke; debug builds now assert while release builds fall back to the current live document composite |
@@ -292,9 +321,11 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #360 | greptile-apps[bot] | Miss (×7) | Reviewed 5/5 safe to merge without flagging the seven accepted findings: cancel escape, render fallback, lift/move contracts, routed cancel coverage, cancel rationale, test-width derivation, and cross-platform status wording |
 | #360 | cubic-dev-ai[bot] | Miss (×5) | Missed the five findings accepted from CodeRabbit: cancel escape, render fallback, lift/move contracts, routed cancel coverage, and cancel rationale |
 | #360 | coderabbitai[bot] | Miss (×2) | Missed both findings accepted from cubic: test-width derivation and cross-platform status wording |
+| #359 | greptile-apps[bot] | Miss | [467b9f4](https://github.com/ddoramgee/dotorixel/pull/359#issuecomment-5229859766) — Missed the extreme-coordinate translation overflow. |
+| #359 | greptile-apps[bot] | Miss | [51ec28d](https://github.com/ddoramgee/dotorixel/pull/359#issuecomment-5229859766) — Missed the weighted totals drift. |
 | #359 | cubic-dev-ai[bot] | Accept | Running-Totals Miss values had drifted from the weighted log before this PR: a full recount confirmed cubic at 205 but corrected greptile from 269 to 262 and coderabbit from 217 to 214 |
 | #359 | cubic-dev-ai[bot] | Accept | Anchored resize translated an FFI-valid off-canvas Marquee origin with `i32` addition before clipping, panicking at the coordinate limits in debug builds; resize now combines translation and clipping in `i64`, with minimum/maximum X/Y regression cases |
-| #359 | coderabbitai[bot] | Miss | APPROVED the anchored-resize commit without flagging the extreme-coordinate translation overflow later accepted from cubic; greptile did not review this commit, so no Miss |
+| #359 | coderabbitai[bot] | Miss | APPROVED the anchored-resize commit without flagging the extreme-coordinate translation overflow later accepted from cubic. |
 | #359 | cubic-dev-ai[bot] | Reject | Asked to rewrite the point-in-time `What to build` specification with the final per-tool capability design; repository convention preserves the original brief and accumulates implementation changes in Results / Key Decisions, where the explicit opt-in policy is already recorded |
 | #359 | greptile-apps[bot] | Accept | Same non-TopLeft resize finding (duplicate of cubic/coderabbit): clipping the Marquee at its stale coordinates detached it from anchored pixel content; core resize now translates it by the same content offset before clipping |
 | #359 | coderabbitai[bot] | Accept | Same non-TopLeft resize finding (duplicate of cubic/greptile): clipping the Marquee at its stale coordinates detached it from anchored pixel content; core resize now translates it by the same content offset before clipping |
@@ -307,13 +338,14 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #359 | greptile-apps[bot] | Accept | A Marquee left fully outside the canvas after a shrink made every clipped drawing tool a no-op; shared core resize now clips the Marquee to the new canvas or clears it when no overlap survives for both Web and Apple, while Apple's resize remains one undoable edit |
 | #359 | cubic-dev-ai[bot] | Accept | Same stale-Marquee-after-resize finding (duplicate of greptile); same shared core resize invariant for both shells |
 | #359 | coderabbitai[bot] | Miss | APPROVED without flagging the stale Marquee that could disable every clipped drawing tool after a canvas shrink (accepted from greptile/cubic) |
-| #357 | cubic-dev-ai[bot] | Accept | Round 2 (P3): the constrained-define tests only drove dx/dy ≥ 0, leaving `boundedSquareEnd`'s negative-direction branches (room = the anchor coordinate itself) unexecuted — an off-by-one hiding spot; an up-left drag bounding against the top edge now pins them. coderabbit/greptile did not re-review this round — no participation, no Miss |
+| #357 | coderabbitai[bot] | Miss | [5ce9eb2](https://github.com/ddoramgee/dotorixel/pull/357#issuecomment-5222803271) — Missed the negative-direction coverage gap in ConstrainStrokeTests.swift. |
+| #357 | cubic-dev-ai[bot] | Accept | Round 2 (P3): the constrained-define tests only drove dx/dy ≥ 0, leaving `boundedSquareEnd`'s negative-direction branches (room = the anchor coordinate itself) unexecuted — an off-by-one hiding spot; an up-left drag bounding against the top edge now pins them. |
 | #357 | cubic-dev-ai[bot] | Accept | The constrained define reused the shape tools' unbounded `constrainSquare` (P1): the canvas clip cut the square into a rectangle at the edge, a fully-off-canvas drag squared its long side into the canvas and selected pixels, and an outside anchor went unclamped; ported the web `squareMarqueeFromDrag` (raw-intersection guard → anchor clamp → side bounded to the canvas), pinned by three regression tests |
-| #357 | coderabbitai[bot] | Miss | APPROVED without flagging the unbounded constrained define (accepted from cubic). greptile did not review this PR — no participation, no Miss |
+| #357 | coderabbitai[bot] | Miss | APPROVED without flagging the unbounded constrained define (accepted from cubic). |
 | #355 | cubic-dev-ai[bot] | Accept | The ants overlay wasn't clipped to the canvas area — SwiftUI `.overlay` content is unclipped by default, so a Marquee panned past the visible area drew over neighboring chrome; fixed with a canvas-area frame + `.clipped()` (web parity: the canvas container's `overflow: hidden`) and a rendered snapshot baseline. Triage slip: flagged in round 1, processed a round late |
 | #355 | cubic-dev-ai[bot] | Reject | Re-review asked for a snapshot/UI test of the Reduce Motion gating; a single-frame snapshot captures dash phase 0 whether the guard works or not, `accessibilityReduceMotion` is get-only (not injectable), and XCUITest is the README's documented deferred alternative |
 | #355 | greptile-apps[bot] | Miss | Missed the overlay clipping gap (accepted from cubic) |
-| #355 | coderabbitai[bot] | Miss | Missed the overlay clipping gap, including in the round-2 APPROVED re-review (accepted from cubic) |
+| #355 | coderabbitai[bot] | Miss | Missed the overlay clipping gap in the initial review (accepted from cubic) |
 | #355 | coderabbitai[bot] | Accept | The marching-ants `repeatForever` was gated on Reduce Motion only at `onAppear`, so a live settings toggle left the ants running (or static) while the overlay stayed mounted; fixed with an `.id(reduceMotion)` identity reset that re-runs the appearance guard in both directions |
 | #355 | cubic-dev-ai[bot] | Accept | Same Reduce Motion live-toggle gap (P2, duplicate of coderabbit); same identity-reset fix |
 | #355 | cubic-dev-ai[bot] | Reject | Claimed the fully-off-canvas drag's live nil preview (Marquee blanked until end/cancel restore) is unintentional flicker; it mirrors the web `selection-tool.ts` exactly — null previews live, initial Marquee restored only at resolution — so diverging would split cross-shell behavior |
@@ -322,8 +354,8 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #354 | cubic-dev-ai[bot] | Accept | The four transform labels' catalog comments said "right panel's Canvas section" (prefix copied from the Clear entry) while the buttons live in the new Transform section — translator-facing metadata now names the Transform section |
 | #354 | coderabbitai[bot] | Miss | APPROVED without flagging the catalog comment section reference (accepted from cubic) |
 | #354 | greptile-apps[bot] | Miss | 5/5 no-findings summary; missed the catalog comment section reference (accepted from cubic) |
+| #353 | greptile-apps[bot] | Miss | [2b9b61a](https://github.com/ddoramgee/dotorixel/pull/353#issuecomment-5203415586) — Missed the span rejection contract for mutation APIs. |
 | #353 | cubic-dev-ai[bot] | Accept | Re-review: the round-1 span-cap validation wasn't reflected in the `setMarquee`/`floodFillBounded` API docs — `floodFillBounded`'s named only the degenerate branch — so the generated Swift contract omitted why an in-range-looking record throws; both now state all three rejection branches |
-| #353 | coderabbitai[bot] | Miss | Re-review APPROVED without flagging the doc-contract gap (accepted from cubic). greptile did not re-review this round — no participation, no Miss |
 | #353 | greptile-apps[bot] | Accept | A field-wise record with `width ≈ u32::MAX` passed `to_core`'s far-corner check yet overflowed `from_drag`'s i32 span arithmetic on reconstruction (debug panic / release wrong geometry), and `appleMarqueeFromDrag` exposed the same overflow for wide corners; `to_core` now bounds width/height to `i32::MAX` and the helper validates the span in i64 |
 | #353 | coderabbitai[bot] | Accept | Partial: same `from_drag` span overflow (duplicate of greptile) with the checked-constructor remedy — Apple-boundary validation + oversized-record and full-i32-span tests adopted; the requested core checked constructor and wasm propagation declined (issue 267 is expand-only, and core/wasm `from_drag` inputs are shell-internal canvas coordinates, not arbitrary external input) |
 | #353 | coderabbitai[bot] | Accept | `composite_buffer_at`'s expected-length `usize` multiplication could overflow before the length comparison, validating a short buffer; now checked u64 arithmetic mirroring the core's `region_buffer_len` pattern |
@@ -332,12 +364,14 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #353 | cubic-dev-ai[bot] | Accept | Query helpers (`contains`/`clip_to`) silently absorb i32-overflow records too, but their docs named only the degenerate case — an undocumented contract branch beside the erroring mutation methods; docs now cover every invalid-record branch |
 | #353 | greptile-apps[bot] | Miss (×2) | Flagged only the span overflow; missed the buffer-length checked arithmetic and the query-helper doc contract gap |
 | #353 | coderabbitai[bot] | Miss | Did not flag the query-helper doc contract gap (accepted from cubic) |
+| #352 | greptile-apps[bot] | Miss (×2) | [6d29163](https://github.com/ddoramgee/dotorixel/pull/352#issuecomment-5190320797) — Missed the stale kept record and immediate-close browser recheck. |
+| #352 | greptile-apps[bot] | Miss | [152422b](https://github.com/ddoramgee/dotorixel/pull/352#issuecomment-5190320797) — Missed the delete-before-flush ordering issue. |
 | #352 | cubic-dev-ai[bot] | Accept | Partial (re-review): `confirmDelete` deleted the record before the trailing flush — a failed flush left the stored tab order referencing a missing record, discarding the whole session on restore; reordered to close → flush-stuck → delete, a failure deferring deletion to the closed-tab cleanup. The generalized handle/retry of trailing flush results declined: AutoSave's restored-dirty state + next debounce/scenePhase flush is the established retry model (#351 verdict), worst case a resurrected tab |
-| #352 | coderabbitai[bot] | Miss | Re-reviewed the flush-gating commit without flagging the delete-before-flush ordering hole (partial-accepted from cubic) |
+| #352 | coderabbitai[bot] | Miss | Missed deletion before the trailing flush already present in the hardening review at `6d29163` |
 | #352 | cubic-dev-ai[bot] | Accept | Re-review: the keep path could mark a stale record saved — a failed pre-save flush leaves an older record that `saveDocumentAs` marks kept, closing the tab with the latest edits lost; flush now reports whether the write stuck and the close paths gate on it |
 | #352 | cubic-dev-ai[bot] | Accept | Re-review: the immediate-close branches skipped the post-await browser re-check the dialog branch has — an in-flight close could mutate tabs under the presented browser sheet; `closeTab` re-verifies before the mutation |
 | #352 | coderabbitai[bot] | Reject | Re-review: claimed the metrics log's reject rows dropped the Reviewer cell (three cells at lines 34–37); the committed rows carry all four cells, verified against the raw blob (5 pipes per row) |
-| #352 | coderabbitai[bot] | Miss (×2) | Re-reviewed the hardening commit; missed both accepted re-review findings (stale-record keep on failed flush, immediate-close browser re-check). greptile did not re-review this round — no participation, no Miss |
+| #352 | coderabbitai[bot] | Miss (×2) | Re-reviewed the hardening commit; missed both accepted re-review findings (stale-record keep on failed flush, immediate-close browser re-check). |
 | #352 | greptile-apps[bot] | Accept | `confirmSave` swallowed a failed explicit save and closed the tab anyway — the closed-tab cleanup then deletes the unsaved record, losing work the user chose to keep; the close is now gated on the saved flag having stuck |
 | #352 | cubic-dev-ai[bot] | Accept | Same failed-save-closes-tab finding (duplicate of greptile) |
 | #352 | coderabbitai[bot] | Accept | Close paths flushed only before `closeTab`, leaving the stored tab order referencing the closed tab (relaunch resurrects it) — and the delete path referencing a deleted record, which fails the whole session's restore; every close now re-flushes after |
@@ -357,6 +391,7 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #352 | cubic-dev-ai[bot] | Reject | Wanted summaries to avoid per-open full hydration; mirrors the web's identical work, small collections, runs off-main on the ModelActor — premature |
 | #352 | greptile-apps[bot] | Miss (×10) | Flagged only the failed-save path; missed the other ten accepted findings (stale tab order, index race, select re-check, delete-on-failure, fitted-set reopen, touch targets, 30-day date fallback, adaptive frame, sheet exclusion, platform-status note) |
 | #352 | coderabbitai[bot] | Miss (×10) | Flagged only the stale tab order; missed the other ten accepted findings (failed-save path, index race, select re-check, delete-on-failure, fitted-set reopen, touch targets, 30-day date fallback, adaptive frame, sheet exclusion, platform-status note) |
+| #351 | greptile-apps[bot] | Miss | [5c2815c](https://github.com/ddoramgee/dotorixel/pull/351#issuecomment-5162438593) — Missed the restore validation contract gap. |
 | #351 | cubic-dev-ai[bot] | Accept | Partial (re-review): corrupt zero/>256 dimensions pass the `UInt32(exactly:)` guard and defer failure to `Workspace(restoring:)` instead of `restore()`'s nil — range-check duplication declined (dimension bounds are the core hydration constructor's single authority; the deferred path lands on the same fresh-session fallback without a crash), but the exposed doc gap was real: `restore()` now states the two-layer fallback explicitly |
 | #351 | coderabbitai[bot] | Miss | Re-reviewed the hardening commit without flagging the restore-contract layering gap (accepted in part from cubic) |
 | #351 | greptile-apps[bot] | Accept | Direct `UInt32(record.width)`-style conversions in the restore path trap on a corrupt negative/oversized stored Int — a fatal error the `do`/`catch` can't turn into the documented fresh-session fallback; `UInt32(exactly:)` now fails the restore normally |
@@ -454,15 +489,14 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #340 | coderabbitai[bot] | Accept | Same resize-stale Hover Point, asked to revalidate/clear after resize + add a regression test (duplicate of greptile); same `resizeCanvas` clear, test added |
 | #340 | cubic-dev-ai[bot] | Accept | Same out-of-bounds Hover Point persisting after resize (duplicate); same clear |
 | #340 | cubic-dev-ai[bot] | Reject | Viewport pan/zoom "tracks the wrong cell" — `hoverPoint` is stored in canvas coords and the overlay recomputes its rect from the live viewport each render, so the highlight stays glued to the same canvas cell (the PRD 251 acceptance criterion); the pencil-tip re-target-after-pan question is a hardware-UX call folded into the 255 device pass |
+| #339 | greptile-apps[bot] | Miss | [7100de9](https://github.com/ddoramgee/dotorixel/pull/339#issuecomment-5035850631) — Missed the in-flight gesture swallowing Pencil input. |
 | #339 | cubic-dev-ai[bot] | Accept | Round 2: a pencil landing during an already-recognized pinch/pan could be swallowed by `cancelsTouchesInView` before reaching `touchesBegan`, so the prior commit's cancel-on-pencil-begin never fired; fixed by restricting both recognizers to `.direct` touch types (P1, confidence 7) |
-| #339 | coderabbitai[bot] | Miss | Round 2 (APPROVED): did not flag the pencil-swallowed-before-cancel gap in the in-flight gesture cancellation (accepted from cubic) |
 | #339 | coderabbitai[bot] | Accept | `gestureRecognizerShouldBegin` only gates the `.possible → .began` transition, so a pinch/pan already active when the pencil lands over a resting palm kept moving the canvas under the stroke; the view now cancels in-flight viewport recognizers (isEnabled toggle) on pencil begin |
 | #339 | cubic-dev-ai[bot] | Accept | Same already-active viewport gesture surviving pencil begin (duplicate of coderabbit, P1); same isEnabled-toggle cancel |
 | #339 | cubic-dev-ai[bot] | Accept | Partial: platform-status Apple Pencil row marked ✅ while its note said "Hover preview pending" — inconsistent; declined `🔧` (row tracks pencil input routing — draw + palm rejection — which is done) and removed the stale note instead (hover gets its own row when 253 lands) |
 | #339 | coderabbitai[bot] | Miss | Did not flag the platform-status Apple Pencil marker/note inconsistency (accepted from cubic) |
 | #339 | greptile-apps[bot] | Miss (×2) | Reviewed 5/5 "safe to merge"; flagged neither the in-flight viewport gesture surviving pencil begin nor the platform-status marker/note inconsistency |
 | #338 | greptile-apps[bot] | Accept | Round 2: claimed the allTouches snapshot's phase whitelist drops recognizer-claimed touches if they report `.cancelled` in a later event, re-opening the third-finger gap; the mechanism-as-stated contradicts the touch lifecycle, but accepted as zero-cost hardening — exclude-list filter (only lifts + hovers drop) holds the gate under both undocumented readings |
-| #338 | coderabbitai[bot] | Miss | Round 2 (APPROVED): did not flag the phase-whitelist fragility in the allTouches snapshot (accepted from greptile) |
 | #338 | cubic-dev-ai[bot] | Miss | Round 2 (APPROVED): did not flag the phase-whitelist fragility in the allTouches snapshot (accepted from greptile) |
 | #338 | greptile-apps[bot] | Accept | Recognizer-claimed touches left the router's down-count via `touchesCancelled`, so a third finger mid-pinch could draw (the PR-body-disclosed known limitation, re-raised as P1); accepted — begin-boundary `event.allTouches` sync now keeps claimed-but-down fingers blocking |
 | #338 | cubic-dev-ai[bot] | Accept | Same recognizer-claimed down-count staleness (duplicate of greptile), with the `event.allTouches` reconciliation remedy; same begin-boundary sync fix |
@@ -535,9 +569,9 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #327 | coderabbitai[bot] | Accept | Tests README re-record steps pointed only at the DockedRegionSnapshotTests snapshot directory after LoupeViewSnapshotTests was added; path made suite-generic |
 | #327 | cubic-dev-ai[bot] | Accept | Loupe observable reads sat in ContentView's body, so pointer-rate loupe updates re-invalidated the Metal canvas view and its texture upload; reads isolated in a child overlay view |
 | #327 | cubic-dev-ai[bot] | Accept | Partially transparent samples rendered blended while the web loupe shows `a > 0` cells as opaque RGB; cells + chip swatch now render full-opacity RGB, snapshot pins a semi-transparent pixel |
-| #327 | coderabbitai[bot] | Miss | Did not flag the loupe overlay re-render coupling or the partial-alpha blend mismatch (×2) |
+| #327 | coderabbitai[bot] | Miss (×2) | Did not flag the loupe overlay re-render coupling or the partial-alpha blend mismatch |
 | #327 | cubic-dev-ai[bot] | Miss | Did not flag the suite-specific snapshot re-record path in the tests README |
-| #327 | greptile-apps[bot] | Miss | Reviewed with 5/5 "safe to merge", flagging none of the three accepted findings (×3) |
+| #327 | greptile-apps[bot] | Miss (×3) | Reviewed with 5/5 "safe to merge", flagging none of the three accepted findings |
 | #326 | cubic-dev-ai[bot] | Accept | Test file/struct `EyedropperSessionTests` used the CONTEXT.md-banned term "eyedropper session" (eyedropper is a tool, not a session); renamed to `EyedropperStrokeSessionTests` after the class under test rather than the bot's `Sampling*` suggestions — Apple has no Sampling Session until 235 |
 | #326 | coderabbitai[bot] | Miss | Did not flag the banned "eyedropper session" term in the test name (APPROVED, no actionable comments) |
 | #326 | greptile-apps[bot] | Miss | Did not flag the banned "eyedropper session" term in the test name (5/5 "safe to merge", no findings) |
@@ -551,8 +585,8 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #323 | cubic-dev-ai[bot] | Accept | CONTEXT.md wrote `(issue 244)` as bare text while the file links `[issue NNN](issues/NNN-slug.md)`; linked |
 | #323 | cubic-dev-ai[bot] | Accept | 243 glossary pointer named the removed **Stroke Baseline** headword (duplicate of coderabbit); same retarget |
 | #323 | cubic-dev-ai[bot] | Accept | `can_undo` consequence overstated in the ADR (duplicate of coderabbit); same qualification |
-| #323 | greptile-apps[bot] | Miss | Reviewed and reported 5/5 "safe to merge", flagging none of the six accepted findings (×6) |
-| #323 | coderabbitai[bot] | Miss | Did not flag the stale "undo snapshot" vocabulary, the wasm verdict left untested, or the unlinked issue 244 reference (×3) |
+| #323 | greptile-apps[bot] | Miss (×6) | Reviewed and reported 5/5 "safe to merge", flagging none of the six accepted findings |
+| #323 | coderabbitai[bot] | Miss (×3) | Did not flag the stale "undo snapshot" vocabulary, the wasm verdict left untested, or the unlinked issue 244 reference |
 | #323 | cubic-dev-ai[bot] | Miss | Did not flag the last-layer/last-frame id validation gap |
 | #322 | coderabbitai[bot] | Accept | Checked criterion claimed the zero-delta-move no-op holds "on both shells" while Apple has no move tool (deferred to 236); criterion scoped to Web-only for move |
 | #322 | cubic-dev-ai[bot] | Accept | Same move-scope overclaim in the checked criterion (duplicate of coderabbit); same scoping |
@@ -634,10 +668,10 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #313 | coderabbitai[bot] | Miss | Did not flag issue 226's incomplete XcodeGen wiring instruction |
 | #313 | coderabbitai[bot] | Miss | Did not flag issue 226 overclaiming leaf snapshots close the width→tier chain |
 | #313 | coderabbitai[bot] | Miss | Did not flag the unenforced macOS compact-clamp guarantee |
+| #309 | greptile-apps[bot] | Miss | [67f6ccf](https://github.com/ddoramgee/dotorixel/pull/309#issuecomment-4886096748) — Missed the patch-size overflow reported by both other reviewers. |
+| #309 | greptile-apps[bot] | Miss (×2) | [8c7ebfe](https://github.com/ddoramgee/dotorixel/pull/309#issuecomment-4886096748) — Missed the new error documentation and carried-over percentage. |
 | #309 | cubic-dev-ai[bot] | Accept | `composite_with_layer_patch`'s `# Errors` docs omitted the newly added `PatchDimensionsOverflow` variant; added the bullet so the public error contract is complete (round 2) |
 | #309 | cubic-dev-ai[bot] | Accept | cubic's own Accept% cell carried over 76% where 117/155 rounds to 75%; corrected — recomputed to 119/157 = 76% after this round's two accepts (round 2) |
-| #309 | coderabbitai[bot] | Miss | Did not flag the `# Errors` doc omission of `PatchDimensionsOverflow` (APPROVED the updated diff) |
-| #309 | coderabbitai[bot] | Miss | Did not flag the carried-over cubic Accept% rounding in the metrics table |
 | #309 | coderabbitai[bot] | Accept | `composite_with_layer_patch` sized `patch.len()` against `patch_width*patch_height*4` computed in u32 (overflow → debug panic / release-unsound validation) and `apply_layer_patch` narrowed coords to i32; switched the boundary to checked-usize sizing (new `PatchDimensionsOverflow`) + i64 clipping, mirroring `selection::region_buffer_len`/`composite_region` |
 | #309 | cubic-dev-ai[bot] | Accept | Same u32 patch-size overflow bypassing the size check / risking a panic (duplicate); fixed by the checked-usize sizing guard |
 | #309 | cubic-dev-ai[bot] | Reject | NaN layer opacity survives `clamp` and yields transparent-black; pre-existing behavior faithfully preserved by this bit-identical refactor (original `blend_pixel_canvas_over` had the same clamp+NaN flow, suites pass unmodified), and non-finite opacity belongs normalized where opacity enters the system, not in the innermost stateless blend primitive — out of scope |
@@ -694,6 +728,7 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #294 | greptile-apps[bot] | Miss | Did not flag the Play/Pause `aria-pressed` conflicting-toggle pattern |
 | #294 | greptile-apps[bot] | Miss | Did not flag the ▾/▼ playhead-glyph doc inconsistency |
 | #294 | coderabbitai[bot] | Miss | Did not flag the ▾/▼ playhead-glyph doc inconsistency |
+| #293 | greptile-apps[bot] | Miss | [e3d478c](https://github.com/ddoramgee/dotorixel/pull/293#issuecomment-4809997387) — Missed the scheduler cancellation assertion in the replacement tests. |
 | #293 | coderabbitai[bot] | Accept | New openDocument/openSnapshot playback tests asserted only `isPlaying`, not scheduled-frame cleanup; added `expect(manual.hasScheduled).toBe(false)` to match adjacent tests and verify the outgoing tab's rAF was cancelled (round 2) |
 | #293 | cubic-dev-ai[bot] | Accept | Same missing scheduler-cancellation assertion in the new openDocument/openSnapshot tests (duplicate, round 2); fixed |
 | #293 | coderabbitai[bot] | Accept | fake-frame-scheduler silently overwrote a pending callback, masking a double-schedule bug; throw on a second schedule to enforce the controller's single-pending-frame invariant in tests |
@@ -775,6 +810,7 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #274 | cubic-dev-ai[bot] | Accept | rotate_active_marquee cleared only the source region; source-over composite left stale (transparent cells) / blended (semi-transparent) pixels in the destination when the rotated H×W footprint exceeded the source. Added clear_region(rotated_region) + regression test |
 | #274 | coderabbitai[bot] | Miss | Did not flag the rotate destination region not being cleared (APPROVED, no actionable comments) |
 | #274 | greptile-apps[bot] | Miss | Did not flag the rotate destination region not being cleared (5/5 confidence, "no logic errors found") |
+| #273 | greptile-apps[bot] | Miss | [743e144](https://github.com/ddoramgee/dotorixel/pull/273#issuecomment-4699245627) — Missed the missing flipVertical undo assertion. |
 | #273 | coderabbitai[bot] | Reject | Claimed the running totals weren't updated for the #273 log rows; they were updated in the same commit (84c52b2), and the proposed 112/91 & 212/62/117 double-count this PR's verdicts |
 | #273 | cubic-dev-ai[bot] | Accept | flipVertical test asserted only the forward transform; added undo-restore assertions to mirror the flipHorizontal coverage |
 | #273 | coderabbitai[bot] | Reject | Doc comments on the editor-controller flip handlers — declined; the controller has 37 thin delegation handlers with 0 doc comments and the names already state the delegation contract |
@@ -914,7 +950,6 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #242 | cubic-dev-ai[bot] | Miss | Did not flag query-style pixel helper naming |
 | #242 | cubic-dev-ai[bot] | Reject | Floating Selection cursor does not persist after pointer-up in this PR |
 | #241 | cubic-dev-ai[bot] | Accept | Clamp tooltip position using computed dynamic width |
-| #241 | coderabbitai[bot] | Miss | Did not flag fixed-width tooltip positioning after dynamic width |
 | #241 | greptile-apps[bot] | Miss | Did not flag fixed-width tooltip positioning after dynamic width |
 | #241 | cubic-dev-ai[bot] | Accept | Clamp drag-aid guide coordinates to viewport bounds |
 | #241 | cubic-dev-ai[bot] | Accept | Format drag tooltip dimensions as integer pixel counts |
@@ -1150,6 +1185,7 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #142 | coderabbitai[bot] | Accept | Use `paths:` + YAML list per Anthropic docs, not `globs:` comma-separated |
 | #142 | coderabbitai[bot] | Reject | Tagline "A pixel art editor." too minimal — user-intentional simplification, Future Directions covers positioning |
 | #142 | coderabbitai[bot] | Miss | Did not flag "Floating Panel" naming ambiguity |
+| #144 | greptile-apps[bot] | Miss | [4fd2ae9](https://github.com/ddoramgee/dotorixel/pull/144#issuecomment-4235264601) — Missed the weak preset assertion (32). The 24×24 assertion was reported separately. |
 | #144 | greptile-apps[bot] | Accept | Weak canvas size assertion — `toContainText('24')` passes for partial resize |
 | #144 | greptile-apps[bot] | Accept | Stale comment says "change color via palette" but code switches tools |
 | #144 | greptile-apps[bot] | Reject | Hardcoded y=10 scan row — art area always starts below row 10 in current renderer |
@@ -1178,7 +1214,6 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #146 | cubic-dev-ai[bot] | Miss | Did not flag `bun install --frozen-lockfile` |
 | #146 | cubic-dev-ai[bot] | Miss | Did not flag missing dependency caching |
 | #146 | greptile-apps[bot] | Accept | `wasm/target` cache path wrong — workspace target is at repo root |
-| #146 | coderabbitai[bot] | Miss | Did not flag `wasm/target` workspace path error |
 | #146 | cubic-dev-ai[bot] | Miss | Did not flag `wasm/target` workspace path error |
 | #148 | coderabbitai[bot] | Accept | Landing row "responsive at 600px" understates 600/1024 breakpoints |
 | #148 | coderabbitai[bot] | Reject | Deeper per-locale E2E assertions (H3, alt) — couples tests to copy; Paraglide compile-time prevents key miss |
@@ -1240,7 +1275,6 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #157 | greptile-apps[bot] | Reject | `toCss` helper duplication — rule of three, defer until third PP test |
 | #157 | greptile-apps[bot] | Reject | Missing pre-paint sanity assertion — contrast assertions already trap silent failure, pencil test has no such guard |
 | #157 | greptile-apps[bot] | Miss | Did not flag AC/Key Decisions ambiguity from Korean wording |
-| #157 | coderabbitai[bot] | Miss | Did not flag AC/Key Decisions ambiguity (rate-limited review) |
 | #158 | greptile-apps[bot] | Accept | `aria-disabled="false"` rendered on enabled PP button — suppress with `\|\| undefined` (TopBar) |
 | #158 | greptile-apps[bot] | Accept | `aria-disabled="false"` rendered on enabled PP button (AppBar, same finding as TopBar) |
 | #158 | cubic-dev-ai[bot] | Accept | PP button remains clickable when aria-disabled — add component-level click guard |
@@ -1251,6 +1285,8 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #158 | cubic-dev-ai[bot] | Miss | Did not flag `aria-disabled="false"` noise on enabled PP button |
 | #158 | coderabbitai[bot] | Miss | Did not flag `aria-disabled="false"` noise on enabled PP button |
 | #158 | coderabbitai[bot] | Miss | Did not flag platform-status.md "session-persisted" misdocumentation |
+| #161 | coderabbitai[bot] | Miss | [d2f1066](https://github.com/ddoramgee/dotorixel/pull/161#issuecomment-4275806653) — Missed the non-exhaustive drawStart switch. |
+| #161 | greptile-apps[bot] | Miss (×2) | [d2f1066](https://github.com/ddoramgee/dotorixel/pull/161#issuecomment-4275809369) — Missed the fake pixel buffer mismatch and vacuous snapshot restore assertion. |
 | #161 | greptile-apps[bot] | Accept | Missing exhaustive `default` in drawStart switch — null-deref risk if new DrawTool kind added |
 | #161 | greptile-apps[bot] | Accept | `ToolContext` rebuilt per draw call in dragTransform (inconsistent with continuous opener) |
 | #161 | coderabbitai[bot] | Accept | `FakePixelCanvas.get_pixel` hardcoded `{0,0,0,0}` — inconsistent with `pixels()`/`restore_pixels` state buffer |
@@ -1279,6 +1315,7 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #163 | coderabbitai[bot] | Miss | Did not flag `customTool` spec parameter shadowing |
 | #163 | cubic-dev-ai[bot] | Miss | Did not flag `customTool` spec parameter shadowing |
 | #163 | cubic-dev-ai[bot] | Miss | Did not flag ToolContext lifecycle wording in issue 076 |
+| #164 | cubic-dev-ai[bot] | Miss | [0246c1c](https://github.com/ddoramgee/dotorixel/pull/164#pullrequestreview-4155098776) — Missed the redundant notification masking closeTab behavior. |
 | #164 | greptile-apps[bot] | Accept | `activeTabIndex` not bounds-checked on Workspace hydration — corrupt snapshot yields `undefined` activeTab |
 | #164 | coderabbitai[bot] | Accept | session.test.ts explicit `notifyTabClosed` after `closeTab` masks auto-notifier regression |
 | #164 | coderabbitai[bot] | Reject | `closeTab` index validation — internal API, project trusts internal callers per CLAUDE.md |
@@ -1352,6 +1389,7 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #172 | coderabbitai[bot] | Accept | Min-size floor breaks for zero/negative proposed dims (duplicate of greptile) |
 | #172 | coderabbitai[bot] | Accept | `touch-action: none` on `.title-bar` (duplicate of greptile) |
 | #172 | coderabbitai[bot] | Miss | Did not flag missing pointercancel/lostpointercapture handlers |
+| #173 | coderabbitai[bot] | Miss | [06470e5](https://github.com/ddoramgee/dotorixel/pull/173#issuecomment-4327796327) — Missed the adjacent conditional blocks in ReferenceWindow. |
 | #173 | coderabbitai[bot] | Accept | Test-count off-by-three in 058 Results table (5 → 8) |
 | #173 | coderabbitai[bot] | Accept | Add regression test asserting dblclick on title-bar buttons doesn't toggle minimize (`closest('button')` guard) |
 | #173 | greptile-apps[bot] | Accept | Merge two adjacent `{#if !minimized}` blocks in ReferenceWindow.svelte |
@@ -1366,6 +1404,8 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #174 | greptile-apps[bot] | Miss | Did not flag missing regression test for displayed-card raise path |
 | #174 | cubic-dev-ai[bot] | Miss | Did not flag inaccurate "idempotent" show() wording (APPROVED review) |
 | #174 | cubic-dev-ai[bot] | Miss | Did not flag missing regression test for displayed-card raise path |
+| #175 | coderabbitai[bot] | Miss | [4297aa4](https://github.com/ddoramgee/dotorixel/pull/175#issuecomment-4335238597) — Missed the full-image allocation during single-pixel sampling. |
+| #175 | greptile-apps[bot] | Miss | [4297aa4](https://github.com/ddoramgee/dotorixel/pull/175#issuecomment-4335240162) — Missed the missing coordinate helper contract. |
 | #175 | greptile-apps[bot] | Accept | sampler.ts full-image getImageData allocates ~48 MB for 12 MP — use (x,y,1,1) for 4 bytes |
 | #175 | greptile-apps[bot] | Miss | Did not flag `.resolves.toBeDefined()` with sync-feeling fireEvent.pointerDown |
 | #175 | cubic-dev-ai[bot] | Accept | sampler.ts memory efficiency (duplicate of greptile) |
@@ -1417,6 +1457,7 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #179 | coderabbitai[bot] | Reject | Fast-click pending-commit uses down-coord not last-move-coord — consistent with canvas Eyedropper, sub-pixel impact after integer floor |
 | #179 | greptile-apps[bot] | Miss | Did not flag stale `#refSampleSeq` race-handling note in platform-status.md |
 | #179 | cubic-dev-ai[bot] | Miss | Did not flag stale `#refSampleSeq` race-handling note in platform-status.md |
+| #180 | greptile-apps[bot] | Miss (×2) | [d60a77a](https://github.com/ddoramgee/dotorixel/pull/180#issuecomment-4358669833) — Missed the sampling race and missing triage disclaimer. |
 | #180 | coderabbitai[bot] | Accept | Cancel previous reference sampling session before async decode — race during decode gap let move()/end() touch stale grid |
 | #180 | cubic-dev-ai[bot] | Accept | Cancel previous session before await (duplicate of coderabbit) |
 | #180 | cubic-dev-ai[bot] | Accept | Add mandatory AI-triage disclaimer to agent brief template per SKILL.md contract |
@@ -1431,6 +1472,7 @@ only Miss rows may be grouped, with an explicit (×N) count.
 | #181 | coderabbitai[bot] | Accept | commitResize dominant-axis comparison wrong on shrink drags — pure single-axis shrink silently no-ops |
 | #181 | cubic-dev-ai[bot] | Accept | commitResize dominant-axis on shrink drags (duplicate of coderabbit) |
 | #181 | greptile-apps[bot] | Miss | Did not flag commitResize dominant-axis bug on shrink drags |
+| #182 | greptile-apps[bot] | Miss | [e32a56b](https://github.com/ddoramgee/dotorixel/pull/182#issuecomment-4359597499) — Missed the zero-viewport guard on the refit follow-up. |
 | #182 | coderabbitai[bot] | Accept | Refit `$effect` runs against stale default `tab.viewportSize` `{512, 512}` after openSession swap — would irreversibly shrink restored windows >512px before live DOM measurement; fix moved `refitAll` into `initTabViewport` (proposed gating-on-canvasContainerEl diff would have dropped browser-resize trigger) |
 | #182 | greptile-apps[bot] | Miss | Did not flag refit-on-stale-default race (Confidence 4/5 — "safe to merge") |
 | #182 | cubic-dev-ai[bot] | Miss | Did not flag refit-on-stale-default race (commented-only review) |
