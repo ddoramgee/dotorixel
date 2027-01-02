@@ -54,6 +54,9 @@ targets:
     supportedDestinations: [macOS, iOS]
     sources:
       - path: DotorixelTests
+      - path: ../fixtures/document-exchange/b2-0.2
+        type: folder
+        buildPhase: resources
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

@@ -1,3 +1,5 @@
+mod b2;
+
 use std::sync::{Arc, Mutex};
 
 use dotorixel_core::canvas::PixelCanvas;
