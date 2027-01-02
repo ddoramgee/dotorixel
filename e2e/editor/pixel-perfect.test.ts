@@ -240,7 +240,7 @@ test.describe('Pixel Perfect', () => {
 		await page.getByRole('button', { name: 'Pixel Perfect: On' }).click();
 		await expect(page.getByRole('button', { name: 'Pixel Perfect: Off' })).toBeVisible();
 
-		await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({
+		await expect.poll(() => readStoredSession(page)).toMatchObject({
 			pixelPerfect: false
 		});
 
@@ -411,11 +411,11 @@ test('grouped freehand turns match separate moves and remain one undoable stroke
 }) => {
 	async function restoreSessionWithTranslucentForeground() {
 		await canvas.clickCanvas();
-		await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({ pixelPerfect: true });
+		await expect.poll(() => readStoredSession(page)).toMatchObject({ pixelPerfect: true });
 		await page.goto('/robots.txt');
 		await page.evaluate(async () => {
 			const db = await new Promise<IDBDatabase>((resolve, reject) => {
-				const request = indexedDB.open('dotorixel');
+				const request = indexedDB.open('dotorixel-studio');
 				request.onsuccess = () => resolve(request.result);
 				request.onerror = () => reject(request.error);
 			});
@@ -495,7 +495,7 @@ test('grouped freehand turns match separate moves and remain one undoable stroke
 		expect(await shot()).toBe(expected);
 		if (tool === 'Pencil') {
 			await expect.poll(async () => {
-				const session = await page.evaluate(readStoredSession);
+				const session = await readStoredSession(page);
 				return session?.frames[0].paintedPixels?.some(({ a }) => a === 128);
 			}).toBe(true);
 		}

@@ -139,7 +139,7 @@ interface EditorPage {
 	history: HistoryHelpers;
 }
 
-function createCanvasHelpers(page: Page): CanvasHelpers {
+export function createCanvasHelpers(page: Page): CanvasHelpers {
 	const canvasLocator = page.getByRole('application', { name: 'Pixel art canvas' });
 
 	async function getArtCenter() {
@@ -248,11 +248,11 @@ export async function holdCompletion(page: Page, target: 'write' | 'delete' = 'w
 	await page.evaluate((target) => {
 		let deletion: IDBTransaction | undefined;
 		if (target === 'delete') {
-			const remove = IDBObjectStore.prototype.delete;
-			IDBObjectStore.prototype.delete = function (...args) {
-				if (this.name === 'documents') {
+			const remove = IDBObjectStore.prototype.add;
+			IDBObjectStore.prototype.add = function (...args) {
+				if (this.name === 'retired') {
 					deletion = this.transaction;
-					IDBObjectStore.prototype.delete = remove;
+					IDBObjectStore.prototype.add = remove;
 				}
 				return remove.apply(this, args);
 			};

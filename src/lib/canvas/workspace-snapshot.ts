@@ -7,7 +7,7 @@ import type { ReferenceWindowState } from '$lib/reference-images/reference-windo
 import type {
 	FrameRecord,
 	MarqueeRecord,
-	PixelLayerRecordV6,
+	CelLayer,
 	ReferenceLayerRecord
 } from '$lib/session/session-storage-types';
 
@@ -15,10 +15,7 @@ export interface ReferenceLayerSnapshot extends ReferenceLayerRecord {
 	readonly sourceRgba: Uint8Array;
 }
 
-// A Pixel Layer snapshot carries one Cel per frame; the Reference Layer is
-// frame-independent. This mirrors the V6 document record so SessionPersistence
-// maps the two with minimal translation.
-export type LayerSnapshot = PixelLayerRecordV6 | ReferenceLayerSnapshot;
+export type LayerSnapshot = CelLayer | ReferenceLayerSnapshot;
 
 export interface SharedStateSnapshot {
 	readonly activeTool: string;

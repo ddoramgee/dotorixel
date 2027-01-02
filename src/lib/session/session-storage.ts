@@ -1,377 +1,731 @@
-import { openDB, type IDBPDatabase, type IDBPTransaction } from 'idb';
-import type {
-	DocumentContentRecord,
-	DocumentRecord,
-	SavedDocumentSummary,
-	StoredDocument,
-	WorkspaceRecord
-} from './session-storage-types';
+import type { IDBPDatabase } from 'idb';
 import {
 	compositeForExportSummary,
-	migrateDocumentToV2,
-	migrateV2ToV3,
-	migrateV3ToV4,
-	migrateV4ToV5,
-	migrateV5ToV6,
-	migrateV6ToV7
+	type DocumentContentRecord,
+	type DocumentRecord,
+	type WorkspaceRecord
 } from './session-storage-types';
+import {
+	abort,
+	catalog,
+	compact,
+	enqueue,
+	expiredPins,
+	holdWriter,
+	writerId,
+	openDatabase,
+	pin,
+	stores,
+	uuid,
+	workspace,
+	writeLayout,
+	mediaOf,
+	type Media,
+	type Action,
+	type Catalog,
+	type Opening,
+	type Read,
+	type Tx,
+	type Version
+} from './version-store';
+import {
+	copyDrawingBuffers,
+	capture,
+	isBlank,
+	readDrawing,
+	sameDrawing,
+	matchesImportDraft,
+	type Baseline,
+	type PendingReference
+} from './drawing-records';
+export type { PendingReference } from './drawing-records';
 
-type StoredContent = StoredDocument & { externalRetention?: true };
-
-interface DotorixelDB {
-	documents: {
-		key: string;
-		value: StoredContent;
-		indexes: { updatedAt: Date };
-	};
-	workspace: {
-		key: string | [string];
-		value: WorkspaceRecord | RetentionRecord;
-	};
+export type Unavailable = { name: string; token: string };
+export interface RecoveryItem {
+	token: string;
+	peer?: string;
+	life: string;
+	reason: string;
+	deferred: boolean;
+	other: DocumentRecord;
+	accepted?: DocumentRecord;
+	damaged: boolean;
 }
-
-const DB_NAME = 'dotorixel';
-const DB_VERSION = 7;
-
-function normalizeToV7(stored: StoredDocument): DocumentRecord {
-	if ('schemaVersion' in stored) {
-		if (stored.schemaVersion === 7) return stored;
-		if (stored.schemaVersion === 6) return migrateV6ToV7(stored);
-		// V5 still routes through migrateV4ToV5 to re-normalize legacy Reference
-		// Layer order (single bottom-most underlay) before gaining the frame axis.
-		if (stored.schemaVersion === 5) return migrateV6ToV7(migrateV5ToV6(migrateV4ToV5(stored)));
-		if (stored.schemaVersion === 4) return migrateV6ToV7(migrateV5ToV6(migrateV4ToV5(stored)));
-		if (stored.schemaVersion === 3)
-			return migrateV6ToV7(migrateV5ToV6(migrateV4ToV5(migrateV3ToV4(stored))));
-		if (stored.schemaVersion === 2)
-			return migrateV6ToV7(migrateV5ToV6(migrateV4ToV5(migrateV3ToV4(migrateV2ToV3(stored)))));
-		throw new Error(
-			`Unsupported document schemaVersion: ${(stored as { schemaVersion: number }).schemaVersion}`
-		);
-	}
-	return migrateV6ToV7(
-		migrateV5ToV6(migrateV4ToV5(migrateV3ToV4(migrateV2ToV3(migrateDocumentToV2(stored)))))
-	);
+// Independent drawings may reuse a public ID, but never a lifetime.
+interface Binding {
+	life: string;
+	acknowledgedSequence: number;
+	acknowledgedToken?: string;
+	baseline?: Baseline;
 }
-
-type DocumentRetention = Pick<DocumentRecord, 'saved' | 'createdAt'>;
-
-// The existing keyPath is "id". Array keys are disjoint from the string
-// workspace key, so V7 databases need no upgrade or rewrite. Explicit saves
-// and the first read of an inline-only save establish this record. Auto-save
-// can replace pixels without overwriting a concurrent decision to keep them.
-interface RetentionRecord extends DocumentRetention {
-	id: [string];
-}
-
-const SESSION_STORES = ['documents', 'workspace'] as const;
-type SessionTransaction<Mode extends 'readonly' | 'readwrite' = 'readonly' | 'readwrite'> =
-	IDBPTransaction<DotorixelDB, typeof SESSION_STORES, Mode>;
-
-async function currentWorkspace(tx: SessionTransaction): Promise<WorkspaceRecord | undefined> {
-	const record = await tx.objectStore('workspace').get('current');
-	return record && 'tabOrder' in record ? record : undefined;
-}
-
-function withRetention(stored: StoredContent, retention?: RetentionRecord): DocumentRecord {
-	const { externalRetention, ...content } = stored;
-	const doc = normalizeToV7(content);
-	if (retention) return { ...doc, saved: retention.saved, createdAt: retention.createdAt };
-	if (externalRetention) return restoreUnsavedAfterDeletion(doc);
-	return doc;
-}
-
-function restoreUnsavedAfterDeletion(doc: DocumentRecord): DocumentRecord {
-	return { ...doc, saved: false, createdAt: doc.updatedAt };
-}
-
-async function readDocument(tx: SessionTransaction, id: string) {
-	const [stored, retention] = await Promise.all([
-		tx.objectStore('documents').get(id),
-		tx.objectStore('workspace').get([id])
-	]);
-	if (!stored) return undefined;
-	const metadata = retention && 'saved' in retention ? retention : undefined;
-	const record = withRetention(stored, metadata);
-	return { record, hasRetention: !!metadata };
-}
-
-function isReadableAndUnsaved(tx: SessionTransaction, id: string): Promise<boolean> {
-	return readDocument(tx, id).then(
-		(doc) => doc?.record.saved === false,
-		() => false
-	);
-}
-
-function ensureLegacySaveRetention(
-	tx: SessionTransaction<'readwrite'>,
-	record: DocumentRecord,
-	hasRetention: boolean
-): boolean {
-	if (hasRetention || !record.saved) return hasRetention;
-	writeRetention(tx, record);
-	return true;
-}
-
-function writeDocument(tx: SessionTransaction<'readwrite'>, doc: DocumentRecord): void {
-	reportThroughTransaction(tx.objectStore('documents').put(doc));
-	writeRetention(tx, doc);
-}
-
-function writeRetention(tx: SessionTransaction<'readwrite'>, doc: DocumentRecord): void {
-	const retention: RetentionRecord = { id: [doc.id], saved: doc.saved, createdAt: doc.createdAt };
-	reportThroughTransaction(tx.objectStore('workspace').put(retention));
-}
-
-function removeDocument(tx: SessionTransaction<'readwrite'>, id: string): void {
-	reportThroughTransaction(tx.objectStore('documents').delete(id));
-	reportThroughTransaction(tx.objectStore('workspace').delete([id]));
-}
-
-/** A failed write aborts its transaction, so `tx.done` is the one place that reports it. */
-function reportThroughTransaction(write: Promise<unknown>): void {
-	write.catch(() => {});
-}
-
-function abortQuietly(tx: { abort(): void; readonly done: Promise<void> }): void {
-	tx.done.catch(() => {});
-	try {
-		tx.abort();
-	} catch {
-		// It has already finished or aborted itself.
-	}
+interface Submission extends Version {
+	snapshot: Baseline;
+	done: Promise<void>;
 }
 
 export class SessionStorage {
-	#db: IDBPDatabase<DotorixelDB>;
-	#knownRetention = new Map<string, DocumentRetention & { externalRetention?: true }>();
-
-	private constructor(db: IDBPDatabase<DotorixelDB>) {
+	onChange?: () => void;
+	onInvalid?: (reason: 'upgrade' | 'terminated') => void;
+	#writer = writerId();
+	#bindings = new Map<string, Binding>();
+	#open: Opening[] = [];
+	#active?: string;
+	#sequence = 0;
+	#layoutAt = 0;
+	#media: Media = { galleries: new Map() };
+	#pendingMedia = new Map<number, Media>();
+	#pendingLayouts = new Map<number, Opening[]>();
+	#pendingRows = new Map<number, Submission[]>();
+	#closing = new Set<string>();
+	#listed = new Map<string, Version>();
+	#select = false;
+	#closed = false;
+	#collector?: Tx;
+	#expired: [string, string][] = [];
+	#verified = new Set<string>();
+	#parked = new Set<string>();
+	#pinnedLives = new Set<string>();
+	#release = () => {};
+	#db: IDBPDatabase;
+	private constructor(db: IDBPDatabase) {
 		this.#db = db;
 	}
+	static async open(onBlocked?: (blocked: boolean) => void) {
+		let storage: SessionStorage;
+		const db = await openDatabase(onBlocked, (reason) => {
+			if (!storage || storage.#closed) return;
+			storage.#interruptCollection();
+			try {
+				storage.onInvalid?.(reason);
+			} finally {
+				storage.#closed = true;
+				storage.#release();
+			}
+		});
+		storage = new SessionStorage(db);
+		try {
+			storage.#release = await holdWriter(storage.#writer);
+			storage.assertOpen();
+			storage.#expired = await expiredPins(db, storage.#writer);
+			storage.assertOpen();
+			return storage;
+		} catch (e) {
+			if (storage.#closed) storage.#release();
+			else storage.close();
+			throw e;
+		}
+	}
+	assertOpen() {
+		if (this.#closed) throw Error('Storage disconnected during startup');
+	}
+	#interruptCollection() {
+		if (this.#collector) abort(this.#collector);
+		this.#collector = undefined;
+	}
+	async #collect(acknowledged: Version[] = []) {
+		if (this.#closed) return;
+		this.#interruptCollection();
+		let tx: Tx | undefined;
+		try {
+			tx = this.#collector = this.#db.transaction(stores, 'readwrite');
+			await compact(tx, this.#expired, this.#writer, acknowledged, async (tx, row, blank) => {
+				const snapshot = await readDrawing(tx, row);
+				if (blank && !isBlank(snapshot.content)) throw Error('Changed blank');
+				if (snapshot.manifest.key && !this.#verified.has(row.token))
+					throw Error('Reference not verified in this editor');
+			});
+			this.#expired = [];
+		} catch (error) {
+			if (tx === this.#collector) console.warn('Could not reclaim older drawing versions', error);
+		} finally {
+			if (tx === this.#collector) this.#collector = undefined;
+		}
+	}
+	#bind(id: string) {
+		let binding = this.#bindings.get(id);
+		if (!binding) {
+			binding = { life: uuid(), acknowledgedSequence: 0 };
+			this.#bindings.set(id, binding);
+		}
+		return binding;
+	}
+	#adopt(row: Version, baseline: Baseline) {
+		const { activeLayerId, activeFrameId, timelinePanelCollapsed } = baseline.content;
+		this.#selections.set(row.life, {
+			token: row.token,
+			activeLayerId,
+			activeFrameId,
+			timelinePanelCollapsed
+		});
+		this.#bindings.set(row.id, {
+			life: row.life,
+			acknowledgedToken: row.token,
+			acknowledgedSequence: this.#sequence,
+			baseline: { ...baseline, content: copyDrawingBuffers(baseline.content) }
+		});
+	}
+	trackTab(id: string) {
+		this.#bind(id);
+	}
+	select() {
+		this.#select = true;
+	}
+	hasOpen() {
+		return this.#open.length > 0;
+	}
+	#pending(life: string, after: number) {
+		return [...this.#pendingRows].flatMap(([seq, rows]) =>
+			seq > after ? rows.filter((row) => row.life === life) : []
+		);
+	}
+	#record(tx: Tx, w: WorkspaceRecord, seq: number) {
+		const lives = w.tabOrder.map((id) => this.#bind(id).life);
+		// Exit cannot wait for pending transactions.
+		const possibleLayouts = [this.#open, ...this.#pendingLayouts.values()];
+		const possibleOpenings = new Set(possibleLayouts.flat());
+		const next = lives.map(
+			(life) => [...possibleOpenings].find((o) => o.life === life) ?? { life, opening: uuid() }
+		);
+		const add = (action: Action) => enqueue(tx.objectStore('actions').add(action));
+		for (const o of possibleOpenings)
+			if (!next.includes(o)) {
+				const observed = [...this.#bindings.values()].find((b) => b.life === o.life)?.acknowledgedToken;
+				add({ close: o.opening, observed });
+			}
+		for (const o of next) if (possibleLayouts.some((strip) => !strip.includes(o))) add({ open: o });
+		const selected = next[w.activeTabIndex]?.opening;
+		if (selected && (selected !== this.#active || this.#select || this.#pendingLayouts.size))
+			add({ select: selected });
+		const media = writeLayout(tx, w, lives, this.#selections, [
+			this.#media,
+			...this.#pendingMedia.values()
+		]);
+		this.#pendingMedia.set(seq, media);
+		this.#pendingLayouts.set(seq, next);
+		return () => {
+			if (seq <= this.#layoutAt) return;
+			this.#layoutAt = seq;
+			this.#media = media;
+			this.#open = next;
+			this.#active = selected;
 
-	static async open(onUpgradeBlockedChange?: (blocked: boolean) => void): Promise<SessionStorage> {
-		const db = await openDB<DotorixelDB>(DB_NAME, DB_VERSION, {
-			blocked: () => onUpgradeBlockedChange?.(true),
-			async upgrade(db, oldVersion, _newVersion, tx) {
-				onUpgradeBlockedChange?.(false);
-				if (oldVersion < 1) {
-					const docStore = db.createObjectStore('documents', { keyPath: 'id' });
-					docStore.createIndex('updatedAt', 'updatedAt');
-					db.createObjectStore('workspace', { keyPath: 'id' });
+			this.#select = false;
+		};
+	}
+
+	#selections = new Map<
+		string,
+		{ token: string; activeLayerId: string; activeFrameId: string; timelinePanelCollapsed: boolean }
+	>();
+	#beforeImport = new WeakMap<PendingReference, Baseline>();
+	async writeSession(
+		w: WorkspaceRecord,
+		docs: readonly DocumentContentRecord[],
+		now: Date,
+		pending?: PendingReference
+	) {
+		this.#interruptCollection();
+		if (docs.some((d) => this.#closing.has(d.id))) throw Error('Discard in progress');
+		const seq = ++this.#sequence;
+		const tx = this.#db.transaction(stores, 'readwrite');
+		const rows: Submission[] = [];
+		const shared: Promise<void>[] = [];
+		const initial = pending?.choice;
+		try {
+			for (const d of docs) {
+				const binding = this.#bind(d.id);
+				const { life, acknowledgedToken, baseline } = binding;
+				const outstanding = this.#pending(life, binding.acknowledgedSequence);
+				const latest = outstanding.at(-1);
+				const candidate = pending?.documentId === d.id ? pending : undefined;
+				if (candidate && !candidate.choice && baseline) this.#beforeImport.set(candidate, baseline);
+
+				const preImportBase = candidate && this.#beforeImport.get(candidate);
+				const submitted = latest?.snapshot ?? baseline;
+				const canReuseImport =
+					candidate?.choice &&
+					candidate.eligible() &&
+					!latest?.snapshot.manifest.conditional &&
+					(baseline?.manifest.conditional
+						? baseline.manifest.conditional.key === candidate.choice.key &&
+							sameDrawing(baseline.content, d)
+						: preImportBase &&
+							submitted?.manifest.key === candidate.choice.key &&
+							sameDrawing(preImportBase.content, d) &&
+							matchesImportDraft(submitted.content, d));
+				if (canReuseImport) continue;
+
+				const canSharePendingExit =
+					candidate &&
+					candidate.eligible() &&
+					latest?.snapshot.manifest.conditional &&
+					sameDrawing(latest.snapshot.content, d);
+				if (canSharePendingExit) {
+					shared.push(latest.done);
+					continue;
 				}
-				// normalizeToV7 already *is* the version chain expressed once —
-				// including the V5 re-normalization quirk — so migrating the store is
-				// one pass through it, no per-version blocks. Skip-on-error is uniform:
-				// an unmigratable record at any version is left untouched, never fatal.
-				if (oldVersion >= 1 && oldVersion < DB_VERSION) {
-					const store = tx.objectStore('documents');
-					let cursor = await store.openCursor();
-					while (cursor) {
-						try {
-							const record = normalizeToV7(cursor.value);
-							if (record !== cursor.value) await cursor.update(record);
-						} catch (error) {
-							console.warn(`Skipping unmigratable document ${cursor.value.id}`, error);
-						}
-						cursor = await cursor.continue();
+
+				// Undo can match a conditional snapshot byte for byte while reversing the import.
+				const isSelectionOnly =
+					!latest &&
+					!candidate &&
+					baseline &&
+					!baseline.manifest.conditional &&
+					sameDrawing(baseline.content, d);
+				if (isSelectionOnly) {
+					this.#selections.set(life, {
+						token: baseline.manifest.token,
+						activeLayerId: d.activeLayerId,
+						activeFrameId: d.activeFrameId,
+						timelinePanelCollapsed: d.timelinePanelCollapsed
+					});
+					continue;
+				}
+				this.#selections.delete(life);
+
+				// Collection may reclaim pre-import Cels after the first acknowledged conditional exit.
+				const canCopyPreImportCels = candidate?.choice && !baseline?.manifest.conditional;
+				const pinnedBase = canCopyPreImportCels ? (preImportBase ?? baseline) : baseline;
+				const snapshot = capture(tx, d, life, now, pinnedBase, candidate);
+				const version: Version = {
+					life,
+					id: d.id,
+					token: snapshot.manifest.token,
+					base: latest?.token ?? acknowledgedToken,
+					conditionalKey: snapshot.manifest.conditional?.key,
+					blank: !latest && !acknowledgedToken && !candidate && isBlank(d)
+				};
+				if (latest) {
+					version.prior = outstanding
+						.slice(0, -1)
+						.reverse()
+						.map((row) => row.token);
+					if (acknowledgedToken) version.prior.push(acknowledgedToken);
+				}
+				enqueue(tx.objectStore('versions').add(version));
+				// Another exit can precede acknowledgement of this submission.
+				this.#pinnedLives.add(life);
+				const tokensToProtect = [
+					...(acknowledgedToken ? [acknowledgedToken] : []),
+					...outstanding.map((r) => r.token),
+					version.token
+				];
+				pin(tx, this.#writer, life, tokensToProtect);
+				rows.push({ ...version, snapshot, done: tx.done });
+			}
+			const accept = this.#record(tx, w, seq);
+			this.#pendingRows.set(seq, rows);
+			tx.commit();
+			await tx.done;
+			accept();
+			for (const row of rows) {
+				const b = this.#bindings.get(row.id);
+				if (!b || b.life !== row.life || seq <= b.acknowledgedSequence) continue;
+				b.acknowledgedSequence = seq;
+				b.acknowledgedToken = row.token;
+				b.baseline = row.snapshot;
+				this.#verified.add(row.token);
+			}
+		} catch (error) {
+			abort(tx);
+			if (pending && !initial) pending.choice = undefined;
+			throw error;
+		} finally {
+			this.#pendingRows.delete(seq);
+			this.#pendingLayouts.delete(seq);
+			this.#pendingMedia.delete(seq);
+		}
+		if (shared.length) await Promise.all(shared);
+		// A recovery scan queued behind collection would block the next exit even on cancellation.
+		void this.#collect(rows.filter((row) => row.id !== pending?.documentId)).then(() => {
+			if (!this.#closed && this.#sequence === seq) this.onChange?.();
+		});
+	}
+	async getWorkspace() {
+		const tx = this.#db.transaction(stores, 'readonly');
+		return workspace(tx, await catalog(tx));
+	}
+	park(id: string) {
+		const binding = this.#bindings.get(id);
+		if (!binding?.acknowledgedToken) return;
+		this.#parked.add(binding.acknowledgedToken);
+		this.#open = this.#open.filter((o) => o.life !== binding.life);
+	}
+	verified(id: string) {
+		const token = this.#bindings.get(id)?.acknowledgedToken;
+		if (token) this.#verified.add(token);
+	}
+	async restore(isolate = false) {
+		const tx = this.#db.transaction(stores, 'readwrite');
+		try {
+			const v = await catalog(tx);
+			const layout = await workspace(tx, v);
+			const docs = new Map<string, DocumentRecord>();
+			const opened = new Map<Version, Baseline>();
+			for (const { life } of v.strip) {
+				const version = v.heads.get(life)!;
+				let snapshot: Awaited<ReturnType<typeof readDrawing>>;
+				try {
+					if (v.ambiguous.has(version.id)) throw Error('Ambiguous drawing identity');
+					snapshot = await readDrawing(tx, version);
+				} catch (error) {
+					if (!isolate || error instanceof DOMException) throw error;
+					this.#parked.add(version.token);
+					continue;
+				}
+				docs.set(version.id, snapshot.content);
+				opened.set(version, snapshot);
+				this.#pinnedLives.add(life);
+				pin(tx, this.#writer, life, [version.token]);
+			}
+			await tx.done;
+			for (const [row, snapshot] of opened) this.#adopt(row, snapshot);
+			if (layout && 'format' in layout)
+				this.#media = mediaOf(
+					layout,
+					v.strip.map((o) => o.life)
+				);
+			this.#open = v.strip.filter((o) => opened.has(v.heads.get(o.life)!));
+			this.#active = v.selected;
+			return { workspace: layout, docs };
+		} catch (e) {
+			abort(tx);
+			throw e;
+		}
+	}
+	async getDocument(id: string, adopt = false) {
+		const tx = adopt
+			? this.#db.transaction(stores, 'readwrite')
+			: this.#db.transaction(stores, 'readonly');
+		const row = (await catalog(tx)).byId.get(id);
+		if (!row) return;
+		const snapshot = await readDrawing(tx, row);
+		if (adopt) {
+			this.#pinnedLives.add(row.life);
+			pin(tx as Tx, this.#writer, row.life, [row.token]);
+			await tx.done;
+			this.#adopt(row, snapshot);
+		}
+		return snapshot.content;
+	}
+	async readForRecovery(id: string) {
+		const tx = this.#db.transaction(stores, 'readonly');
+		const row = (await catalog(tx)).byId.get(id);
+		if (row) return (await readDrawing(tx, row, 'pixels')).content;
+	}
+	async isTabSaved(id: string) {
+		const binding = this.#bindings.get(id);
+		return !!binding && !!(await this.#db.getKey('keep', binding.life));
+	}
+	async getAllSavedDocuments() {
+		const tx = this.#db.transaction(stores, 'readonly');
+		const v = await catalog(tx);
+		const listed = new Map<string, Version>();
+		const result = [];
+		for (const key of await tx.objectStore('keep').getAllKeys()) {
+			const row = v.heads.get(String(key));
+			if (!row || v.ambiguous.has(row.id) || this.#parked.has(row.token)) continue;
+			try {
+				const { content: doc } = await readDrawing(tx, row, 'thumbnail');
+				const { id, name, untitledNumber, width, height, updatedAt } = doc;
+				result.push({
+					id,
+					name,
+					untitledNumber,
+					width,
+					height,
+					updatedAt,
+					pixels: compositeForExportSummary(doc)
+				});
+				listed.set(id, row);
+			} catch (error) {
+				console.warn('Could not read saved drawing', row.id, error);
+			}
+		}
+		this.#listed = listed;
+		return result.sort((a, b) => +b.updatedAt - +a.updatedAt);
+	}
+	async updateDocument(id: string, update: (doc: DocumentRecord) => DocumentRecord) {
+		const binding = this.#bindings.get(id);
+		const tx = this.#db.transaction(stores, 'readwrite');
+		try {
+			const head = (await catalog(tx)).byId.get(id);
+			if (!head || head.life !== binding?.life || head.token !== binding.acknowledgedToken)
+				throw Error('Drawing changed before save');
+			const { content } = await readDrawing(tx, head);
+			const next = update(content);
+			enqueue(
+				tx.objectStore('keep').put({
+					life: head.life,
+					createdAt: content.createdAt,
+					name: next.untitledNumber === undefined ? next.name : undefined
+				})
+			);
+			await tx.done;
+		} catch (e) {
+			abort(tx);
+			throw e;
+		}
+	}
+	async deleteDocument(id: string, w?: WorkspaceRecord) {
+		if (this.#closing.has(id) || w?.tabOrder.includes(id)) throw Error('Invalid discard target');
+		const binding = this.#bindings.get(id);
+		const listed = this.#listed.get(id);
+		if (!binding && (w || !listed)) throw Error('Absent drawing');
+		if (binding && this.#pending(binding.life, 0).length) throw Error('Save still pending');
+		const seq = ++this.#sequence;
+		const tx = this.#db.transaction(stores, 'readwrite');
+		this.#closing.add(id);
+		try {
+			const v = await catalog(tx);
+			const target = w ? binding : (listed ?? binding);
+			if (!target || binding !== this.#bindings.get(id)) throw Error('Absent drawing');
+			const life = target.life;
+			const head = v.heads.get(life);
+			const kept = await tx.objectStore('keep').get(life);
+			if (w && kept) throw Error('Drawing was kept before discard');
+			const expected = target === binding ? binding.acknowledgedToken : listed?.token;
+			const localOnly =
+				target === binding &&
+				!expected &&
+				!v.versions.some((d) => d.life === life) &&
+				!kept &&
+				!v.retired.has(life);
+			if (!localOnly && (!head || head.id !== id || head.token !== expected))
+				throw Error('Head changed before delete');
+			enqueue(tx.objectStore('retired').add({ life, token: expected }));
+			enqueue(tx.objectStore('pins').delete([life, this.#writer]));
+			if (head) enqueue(tx.objectStore('keep').delete(life));
+			const accept = w && this.#record(tx, w, seq);
+			tx.commit();
+			try {
+				await tx.done;
+				accept?.();
+			} catch (error) {
+				if (
+					!localOnly ||
+					!w ||
+					!(error instanceof DOMException) ||
+					error.name !== 'QuotaExceededError'
+				)
+					throw error;
+			}
+			if (this.#bindings.get(id) === binding) this.#bindings.delete(id);
+			this.#listed.delete(id);
+			this.#selections.delete(life);
+		} catch (e) {
+			abort(tx);
+			throw e;
+		} finally {
+			this.#closing.delete(id);
+			this.#pendingLayouts.delete(seq);
+			this.#pendingMedia.delete(seq);
+		}
+		void this.#collect();
+	}
+	async #items(tx: Read, v: Catalog, onlyToken?: string, unavailable: Unavailable[] = []) {
+		const items: RecoveryItem[] = [];
+		const list = async (row: Version, reason: string, peer?: Version) => {
+			if (onlyToken && row.token !== onlyToken) return;
+			const decision = await tx.objectStore('decisions').get(row.token);
+			if (decision?.destination && decision.verified) return;
+			let damaged = this.#parked.has(row.token);
+			let other: DocumentRecord;
+			try {
+				other = (await readDrawing(tx, row, damaged ? 'pixels' : 'full')).content;
+			} catch {
+				damaged = true;
+				try {
+					other = (await readDrawing(tx, row, 'pixels')).content;
+				} catch {
+					const doc = await tx.objectStore('documents').get(row.token);
+					unavailable.push({ token: row.token, name: doc?.name ?? row.id });
+					return;
+				}
+			}
+			if (damaged && !other.layers.length) {
+				unavailable.push({ token: row.token, name: other.name });
+				return;
+			}
+			let accepted: DocumentRecord | undefined;
+			if (peer) {
+				try {
+					accepted = (await readDrawing(tx, peer)).content;
+				} catch {
+					/* Peer damage does not invalidate this version. */
+				}
+			}
+			if (v.retired.has(row.life)) other.createdAt = other.updatedAt;
+			items.push({
+				token: row.token,
+				peer: peer?.token,
+				life: row.life,
+				reason: damaged ? 'Reference Layer missing' : reason,
+				other,
+				accepted,
+				damaged,
+				deferred: !!decision && !decision.destination
+			});
+		};
+		for (const row of v.branches.values()) {
+			const head = v.heads.get(row.life);
+			await list(row, head ? 'Different version' : 'The original was deleted', head);
+		}
+		const kept = new Set(await tx.objectStore('keep').getAllKeys());
+		for (const row of v.heads.values()) {
+			if (onlyToken && row.token !== onlyToken) continue;
+			if (
+				v.ambiguous.has(row.id) ||
+				this.#parked.has(row.token) ||
+				(!v.closedBlank.has(row.token) &&
+					!v.strip.some((o) => o.life === row.life) &&
+					!kept.has(row.life))
+			)
+				await list(row, 'Unlisted drawing');
+		}
+		return items;
+	}
+
+	/** Check each unverified head independently. Decode outside the IDB transaction. */
+	async inventory(verify?: (doc: DocumentRecord) => Promise<unknown>) {
+		const v = await catalog(this.#db.transaction(stores, 'readonly'));
+		const retained = new Set(v.versions.map((row) => row.token));
+		for (const token of this.#verified) if (!retained.has(token)) this.#verified.delete(token);
+		for (const row of v.heads.values()) {
+			if (this.#verified.has(row.token) || this.#parked.has(row.token)) continue;
+			try {
+				const { content } = await readDrawing(this.#db.transaction(stores, 'readonly'), row);
+				if (verify) await verify(content);
+				this.#verified.add(row.token);
+			} catch (error) {
+				if (
+					error instanceof DOMException &&
+					!['InvalidStateError', 'EncodingError'].includes(error.name)
+				)
+					throw error;
+				this.#parked.add(row.token);
+			}
+		}
+		const unavailable: Unavailable[] = [];
+		const tx = this.#db.transaction(stores, 'readonly');
+		const items = await this.#items(tx, await catalog(tx), undefined, unavailable);
+		for (const item of items) {
+			if (!verify) continue;
+			for (const doc of [item.other, item.accepted]) {
+				if (!doc) continue;
+				try {
+					await verify(doc);
+				} catch {
+					doc.layers = doc.layers.filter((l) => l.kind === 'pixel');
+					if (doc === item.other) {
+						item.damaged = true;
+						item.reason = 'Reference Layer missing';
 					}
 				}
 			}
-		});
-		return new SessionStorage(db);
+		}
+		return { items, unavailable };
 	}
-
-	/** Unlike a normal open, recovery must not backfill legacy save metadata. */
-	async readForRecovery(id: string): Promise<DocumentRecord | undefined> {
-		const tx = this.#db.transaction(SESSION_STORES, 'readonly');
-		return (await readDocument(tx, id))?.record;
+	async review() {
+		return (await this.inventory()).items;
 	}
-
-	/** Read a document, normalizing any historical version to the current schema. */
-	async getDocument(id: string): Promise<DocumentRecord | undefined> {
-		const tx = this.#db.transaction(SESSION_STORES, 'readwrite');
+	isOwn(item: RecoveryItem) {
+		return this.#bindings.get(item.other.id)?.acknowledgedToken === item.token;
+	}
+	async defer(token: string) {
+		const tx = this.#db.transaction('decisions', 'readwrite');
+		if (!(await tx.store.get(token))) await tx.store.add({ token });
+		await tx.done;
+	}
+	async recover(
+		item: RecoveryItem,
+		name: string,
+		verify?: (doc: DocumentRecord) => Promise<unknown>
+	) {
+		if (item.damaged) throw Error('Changed');
+		if (verify) await verify(item.other);
+		const tx = this.#db.transaction(stores, 'readwrite');
 		try {
-			const found = await readDocument(tx, id);
-			if (!found) return undefined;
-			const { record, hasRetention } = found;
-			const hasStoredRetention = ensureLegacySaveRetention(tx, record, hasRetention);
-			await tx.done;
-			this.#remember(record, hasStoredRetention);
-			return record;
-		} catch (error) {
-			abortQuietly(tx);
-			throw error;
-		}
-	}
-
-	async putDocument(doc: DocumentRecord): Promise<void> {
-		const tx = this.#db.transaction(SESSION_STORES, 'readwrite');
-		try {
-			writeDocument(tx, doc);
-			await tx.done;
-			this.#remember(doc, true);
-		} catch (error) {
-			abortQuietly(tx);
-			throw error;
-		}
-	}
-
-	/** Returns saved documents sorted by most recently modified first. */
-	async getAllSavedDocuments(): Promise<SavedDocumentSummary[]> {
-		const tx = this.#db.transaction(SESSION_STORES);
-		const [all, metadata] = await Promise.all([
-			tx.objectStore('documents').index('updatedAt').getAll(),
-			tx.objectStore('workspace').getAll(IDBKeyRange.lowerBound([]))
-		]);
-		const retention = new Map<string, RetentionRecord>();
-		for (const record of metadata) {
-			if ('saved' in record) retention.set(record.id[0], record);
-		}
-		const saved: SavedDocumentSummary[] = [];
-		for (const doc of all) {
-			try {
-				const record = withRetention(doc, retention.get(doc.id));
-				if (!record.saved) continue;
-				saved.push({
-					id: record.id,
-					name: record.name,
-					untitledNumber: record.untitledNumber,
-					width: record.width,
-					height: record.height,
-					pixels: compositeForExportSummary(record),
-					updatedAt: record.updatedAt
-				});
-			} catch (error) {
-				// One unreadable record must not break the whole saved-work browser;
-				// skip it and keep listing the rest (mirrors restore()'s fallback).
-				console.warn(`Skipping unreadable saved document ${doc.id}`, error);
+			const v = await catalog(tx);
+			const done = await tx.objectStore('decisions').get(item.token);
+			const [current] = await this.#items(tx, v, item.token);
+			if (!current || current.damaged || item.peer !== current.peer || item.reason !== current.reason)
+				throw Error('Changed');
+			let version: Version, open: Opening;
+			const destinationHead = done?.destination && v.heads.get(done.destination);
+			const canResumeCopy = destinationHead && destinationHead.token === done.destinationToken;
+			if (canResumeCopy) {
+				version = destinationHead;
+				open = v.strip.find((o) => o.life === version.life) ?? { life: version.life, opening: uuid() };
+			} else {
+				const life = uuid(),
+					id = 'doc-' + uuid(),
+					now = new Date();
+				const doc = {
+					...current.other,
+					id,
+					name,
+					untitledNumber: undefined,
+					createdAt: now,
+					updatedAt: now,
+					saved: true
+				};
+				const snapshot = capture(tx, doc, life, now);
+				version = { life, id, token: snapshot.manifest.token };
+				open = { life, opening: uuid() };
+				enqueue(tx.objectStore('versions').add(version));
+				enqueue(tx.objectStore('keep').add({ life, name, createdAt: now }));
+				enqueue(
+					tx.objectStore('decisions').put({
+						token: item.token,
+						destination: life,
+						destinationToken: version.token,
+						verified: false
+					})
+				);
 			}
-		}
-		saved.reverse();
-		return saved;
-	}
-
-	async deleteDocument(id: string, remaining?: WorkspaceRecord): Promise<void> {
-		const tx = this.#db.transaction(SESSION_STORES, 'readwrite');
-		try {
-			if (remaining) reportThroughTransaction(tx.objectStore('workspace').put(remaining));
-			removeDocument(tx, id);
+			this.#pinnedLives.add(version.life);
+			pin(tx, this.#writer, version.life, [version.token]);
+			enqueue(tx.objectStore('actions').add({ open, select: open.opening }));
 			tx.commit();
 			await tx.done;
-			this.#knownRetention.delete(id);
-		} catch (error) {
-			abortQuietly(tx);
-			// A full origin can reject even a smaller workspace put. A delete-only
-			// transaction frees space; restore skips the stale tab in that case.
-			if (remaining && error instanceof DOMException && error.name === 'QuotaExceededError') {
-				return this.deleteDocument(id);
-			}
-			throw error;
+			const snapshot = await readDrawing(this.#db.transaction(stores, 'readonly'), version);
+			await verify?.(snapshot.content);
+			const confirm = this.#db.transaction(stores, 'readwrite');
+			const decision = await confirm.objectStore('decisions').get(item.token);
+			if (
+				decision?.destination !== version.life ||
+				decision.destinationToken !== version.token ||
+				(await catalog(confirm)).heads.get(version.life)?.token !== version.token
+			)
+				throw Error('Changed');
+			await confirm.objectStore('decisions').put({ ...decision, verified: true });
+			await confirm.done;
+			this.#verified.add(version.token);
+			if (!this.#open.some((o) => o.life === open.life)) this.#open.push(open);
+			this.#active = open.opening;
+			this.#adopt(version, snapshot);
+			return {
+				...snapshot.content,
+				saved: true,
+				createdAt: snapshot.manifest.createdAt,
+				updatedAt: snapshot.manifest.updatedAt
+			};
+		} catch (e) {
+			abort(tx);
+			throw e;
 		}
 	}
-
-	async getWorkspace(): Promise<WorkspaceRecord | undefined> {
-		return currentWorkspace(this.#db.transaction(SESSION_STORES));
-	}
-
-	async putWorkspace(ws: WorkspaceRecord): Promise<void> {
-		await this.#db.put('workspace', ws);
-	}
-
-	/**
-	 * Submit the workspace and selected document bodies in one transaction
-	 * before yielding. Each body gets updatedAt = now. Explicit saves keep
-	 * saved and createdAt separately, taking precedence over inline values.
-	 *
-	 * After commit, each previously open document dropped from this workspace
-	 * gets a separate cleanup transaction. It checks the latest workspace and
-	 * saved state before deletion. Cleanup can fail after the main write commits.
-	 */
-	async writeSession(
-		workspace: WorkspaceRecord,
-		documents: readonly DocumentContentRecord[],
-		now: Date,
-		cleanupCandidates?: ReadonlySet<string>
-	): Promise<void> {
-		const tx = this.#db.transaction(SESSION_STORES, 'readwrite');
-		const documentStore = tx.objectStore('documents');
-		const workspaceStore = tx.objectStore('workspace');
-		let previous: WorkspaceRecord | undefined;
+	close() {
+		if (this.#closed) return;
+		this.#closed = true;
 		try {
-			const read = currentWorkspace(tx);
-			read.catch(() => {});
-			for (const doc of documents) {
-				const retention = this.#getOrInitializeRetention(doc.id, now);
-				reportThroughTransaction(documentStore.put({ ...doc, ...retention, updatedAt: now }));
-			}
-			reportThroughTransaction(workspaceStore.put(workspace));
-			tx.commit();
-			await tx.done;
-			previous = await read;
-		} catch (error) {
-			abortQuietly(tx);
-			throw error;
+			const tx = this.#db.transaction('pins', 'readwrite');
+			for (const life of this.#pinnedLives) enqueue(tx.store.delete([life, this.#writer]));
+			enqueue(tx.done);
+		} finally {
+			this.#release();
+			this.#db.close();
 		}
-
-		const openIds = new Set(workspace.tabOrder);
-		for (const id of previous?.tabOrder ?? []) {
-			if (cleanupCandidates && !cleanupCandidates.has(id)) continue;
-			if (!openIds.has(id)) await this.#deleteIfClosedAndUnsaved(id);
-		}
-	}
-
-	#getOrInitializeRetention(id: string, now: Date) {
-		const known = this.#knownRetention.get(id);
-		if (known) return known;
-		const initial = { saved: false, createdAt: now };
-		this.#knownRetention.set(id, initial);
-		return initial;
-	}
-
-	async #deleteIfClosedAndUnsaved(id: string): Promise<void> {
-		// A different connection may have reopened the document between
-		// replacement and cleanup. Hold both stores until the delete commits.
-		const tx = this.#db.transaction(SESSION_STORES, 'readwrite');
-		try {
-			const workspace = await currentWorkspace(tx);
-			const closed = workspace && !workspace.tabOrder.includes(id);
-			const shouldDelete = closed && await isReadableAndUnsaved(tx, id);
-			if (shouldDelete) removeDocument(tx, id);
-			await tx.done;
-			if (shouldDelete) this.#knownRetention.delete(id);
-		} catch (error) {
-			abortQuietly(tx);
-			throw error;
-		}
-	}
-
-	#remember({ id, saved, createdAt }: DocumentRecord, hasRetention: boolean): void {
-		this.#knownRetention.set(
-			id,
-			hasRetention ? { saved, createdAt, externalRetention: true } : { saved, createdAt }
-		);
-	}
-
-	/** Rewrites one document in a single transaction. No-op when it does not exist. */
-	async updateDocument(
-		id: string,
-		update: (doc: DocumentRecord) => DocumentRecord
-	): Promise<void> {
-		const tx = this.#db.transaction(SESSION_STORES, 'readwrite');
-		try {
-			const stored = await readDocument(tx, id);
-			const updated = stored && update(stored.record);
-			if (updated) writeDocument(tx, updated);
-			await tx.done;
-			if (updated) this.#remember(updated, true);
-		} catch (error) {
-			abortQuietly(tx);
-			throw error;
-		}
-	}
-
-	close(): void {
-		this.#db.close();
 	}
 }

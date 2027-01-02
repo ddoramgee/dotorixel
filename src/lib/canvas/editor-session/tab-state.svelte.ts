@@ -25,7 +25,7 @@ import {
 	singleLayerDocument,
 	viewportOps
 } from '../wasm-backend';
-import { isBlankCanvas } from '../blank-detection';
+import { isBlankCanvas, DEFAULT_CANVAS_DIMENSION } from '../blank-detection';
 import type { ViewportData, ViewportSize } from '../viewport';
 import type { CenterGuideAxes } from '../center-guides';
 import type { NavigationBounds } from '../navigation-bounds';
@@ -140,7 +140,7 @@ export interface TabStateDeps extends AutomaticNames {
 	readonly frameScheduler?: FrameScheduler;
 }
 
-const DEFAULT_CANVAS_DIMENSION = 16;
+
 const DEFAULT_VIEWPORT_SIZE: ViewportSize = { width: 512, height: 512 };
 
 // Shared empty projection so the off/playback/no-neighbor branches return a
@@ -739,6 +739,23 @@ export class TabState {
 		this.#applyEffects(this.referenceSamplingSession.end());
 	};
 
+	referenceRevision = 0;
+
+	#applyHistory(direction: 'undo' | 'redo') {
+		const readReferenceMetadata = () =>
+			this.document.layers_metadata().find((layer) => layer.kind === 'reference');
+		const before = readReferenceMetadata();
+		this.#documentChangeJournal[direction]();
+		const after = readReferenceMetadata();
+		if (
+			before?.id !== after?.id ||
+			before?.placement?.x !== after?.placement?.x ||
+			before?.placement?.y !== after?.placement?.y ||
+			before?.placement?.scale !== after?.placement?.scale ||
+			before?.placement?.rotation !== after?.placement?.rotation
+		) this.referenceRevision++;
+	}
+
 	undo = (): void => {
 		this.#playback.stop();
 		if (this.isDrawing) return;
@@ -746,14 +763,14 @@ export class TabState {
 			this.#stopPlaybackAndRecordPreviewIfChanged(this.#floatingSelection.cancel());
 			return;
 		}
-		this.#documentChangeJournal.undo();
+		this.#applyHistory('undo');
 	};
 
 	redo = (): void => {
 		this.#playback.stop();
 		if (this.isDrawing) return;
 		if (this.#floatingSelection.isActive) return;
-		this.#documentChangeJournal.redo();
+		this.#applyHistory('redo');
 	};
 
 	clear = (): void => {
@@ -924,6 +941,7 @@ export class TabState {
 		if (!result.changed || !result.layerId) {
 			throw new Error('Reference Layer change did not produce a layer id');
 		}
+		this.referenceRevision++;
 		if (automatic) this.#automaticLayerNameHistory.set(result.layerId, automatic);
 		return result.layerId;
 	};
@@ -940,7 +958,8 @@ export class TabState {
 	removeLayer = (id: string): void => {
 		// Mid-stroke seal: never move or destroy the stroke's target while drawing.
 		if (this.isDrawing) return;
-		this.#mutate({ type: 'remove-layer', id });
+		const reference = this.layerProjection.referenceLayer?.id;
+		if (this.#mutate({ type: 'remove-layer', id }).changed && reference === id) this.referenceRevision++;
 	};
 
 	setActiveLayer = (id: string): void => {
@@ -990,7 +1009,8 @@ export class TabState {
 	 * tab dirty. Throws when `id` does not exist or is not a Reference Layer.
 	 */
 	setReferencePlacement = (id: string, placement: ReferencePlacement): void => {
-		this.#mutate({ type: 'set-reference-placement', id, placement });
+		if (this.#mutate({ type: 'set-reference-placement', id, placement }).changed)
+			this.referenceRevision++;
 	};
 
 	fitReferenceLayerToCanvas = (id: string): void => {

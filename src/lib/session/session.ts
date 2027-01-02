@@ -6,13 +6,20 @@ import { createEditorSession } from '$lib/canvas/editor-session/create-editor-se
 import type { InputPipeline } from '$lib/canvas/editor-session/input-pipeline.svelte';
 import type { Workspace } from '$lib/canvas/editor-session/workspace.svelte';
 import { recoverDrawings, SessionRecoveryError } from './session-recovery';
-import { SessionStorage } from './session-storage';
-import { SessionPersistence } from './session-persistence';
+import { SessionStorage, type RecoveryItem } from './session-storage';
+import { SessionPersistence, recordToTabSnapshot, DEFAULT_VIEWPORT } from './session-persistence';
 import { AutoSave, type SaveProblem } from './auto-save';
 import type { SavedDocumentSummary } from './session-storage-types';
 
 /** Handle for controlling session persistence (auto-save, flush, cleanup). */
 export interface SessionHandle {
+	review(): ReturnType<SessionStorage['inventory']>;
+	defer(token: string): Promise<void>;
+	recover(item: RecoveryItem, name: string): Promise<TabSnapshot>;
+	isOwn(item: RecoveryItem): boolean;
+	hasOpen(): boolean;
+	generation(id: string): number;
+	selectTab(index: number): void;
 	/**
 	 * Mark a document as needing save. Under normal use the Workspace
 	 * auto-emits this on every persistable mutation; direct callers are
@@ -54,10 +61,13 @@ export interface SessionHandle {
 }
 
 export interface OpenSessionOptions {
+	isolate?: boolean;
 	foregroundColor?: Color;
 	gridColor?: string;
 	debounceMs?: number;
+	onInvalid?: (result: 'saving' | 'reload' | 'unsaved') => void;
 	onUpgradeBlockedChange?: (blocked: boolean) => void;
+	onStorageChange?: () => void;
 	onSaveProblemChange?: (problem: SaveProblem | null) => void;
 }
 
@@ -71,8 +81,10 @@ export async function openSession(
 ): Promise<{ workspace: Workspace; input: InputPipeline; session: SessionHandle }> {
 	const storage = await SessionStorage.open(options.onUpgradeBlockedChange);
 	try {
+		storage.onChange = options.onStorageChange;
 		const persistence = new SessionPersistence(storage);
-		const restored = await persistence.restore();
+		const restored = await persistence.restore(options.isolate);
+		storage.assertOpen();
 
 		let workspaceRef: Workspace | null = null;
 		const autoSave = new AutoSave(
@@ -93,35 +105,66 @@ export async function openSession(
 			restored: restored ?? undefined
 		});
 		workspaceRef = workspace;
+		storage.onInvalid = reason => {
+			storage.onChange = undefined;
+			options.onInvalid?.('saving');
+			autoSave.dispose();
+			if (reason === 'terminated') {
+				options.onInvalid?.('unsaved');
+				return;
+			}
+			// Start this transaction inside versionchange, before the connection closes.
+			void autoSave.flush('exit').then(
+				() => options.onInvalid?.('reload'),
+				() => options.onInvalid?.('unsaved')
+			);
+		};
 
 		const session: SessionHandle = {
+			review: () => storage.inventory(doc => recordToTabSnapshot(doc, DEFAULT_VIEWPORT)),
+			defer: (token) => storage.defer(token),
+			recover: async (item, name) => {
+				let tab: TabSnapshot | undefined;
+				await storage.recover(item, name, async doc => { tab = await recordToTabSnapshot(doc, DEFAULT_VIEWPORT); });
+				return tab!;
+			},
+			isOwn: (item) => storage.isOwn(item),
+			hasOpen: () => storage.hasOpen(),
+			generation: id => autoSave.generation(id),
+			selectTab: (index) => {
+				storage.select();
+				workspace.setActiveTab(index);
+			},
 			markDirty: (docId) => autoSave.markDirty(docId),
 			notifyTabClosed: (docId) => autoSave.notifyTabRemoved(docId),
 			flush: (reason) => autoSave.flush(reason),
-			importReferenceLayer: (tab, source) => autoSave.saveCandidate(() => {
-				if (!workspace.tabs.includes(tab)) throw new Error('Reference target was closed');
-				const previousId = tab.layerProjection.referenceLayer?.id;
-				const snapshot = tab.prepareReferenceLayer(source);
+			importReferenceLayer: (tab, source) =>
+				autoSave.saveCandidate(() => {
+					if (!workspace.tabs.includes(tab)) throw new Error('Reference target was closed');
+					const previousId = tab.layerProjection.referenceLayer?.id;
+					const revision = tab.referenceRevision;
+					const eligible = () => workspace.tabs.includes(tab) && tab.referenceRevision === revision;
+					const snapshot = tab.prepareReferenceLayer(source);
 
-				function publishOrScheduleLiveTabRecovery() {
-					try {
-						if (tab.layerProjection.referenceLayer?.id !== previousId) {
-							throw new Error('Reference target changed while saving');
+					function publishOrScheduleLiveTabRecovery() {
+						try {
+							if (!eligible() || tab.layerProjection.referenceLayer?.id !== previousId) {
+								throw new Error('Reference target changed while saving');
+							}
+							tab.setReferenceLayer(source, snapshot.activeLayerId);
+						} catch (error) {
+							autoSave.markDirty(tab.documentId);
+							throw error;
 						}
-						tab.setReferenceLayer(source, snapshot.activeLayerId);
-					} catch (error) {
-						autoSave.markDirty(tab.documentId);
-						throw error;
 					}
-				}
 
-				async function commitAfterStrokeEnds() {
-					while (workspace.tabs.includes(tab) && tab.isDrawing) await tab.whenStrokeEnds();
-					if (workspace.tabs.includes(tab)) publishOrScheduleLiveTabRecovery();
-				}
+					async function commitAfterStrokeEnds() {
+						while (workspace.tabs.includes(tab) && tab.isDrawing) await tab.whenStrokeEnds();
+						if (workspace.tabs.includes(tab)) publishOrScheduleLiveTabRecovery();
+					}
 
-				return { snapshot, commit: commitAfterStrokeEnds };
-			}),
+					return { snapshot, previousId, eligible, commit: commitAfterStrokeEnds };
+				}),
 			isDocumentSaved: (docId) => persistence.isDocumentSaved(docId),
 			saveDocumentAs: (docId, name) => persistence.saveDocumentAs(docId, name),
 			discardTab: (docId, closeTab) => autoSave.discardTab(docId, closeTab),
@@ -132,6 +175,7 @@ export async function openSession(
 			getAllSavedDocuments: () => persistence.getAllSavedDocuments(),
 			getSavedDocumentSnapshot: (docId) => persistence.getSavedDocumentSnapshot(docId),
 			dispose: () => {
+				storage.onChange = undefined;
 				autoSave.dispose();
 				void autoSave.whenIdle().then(() => storage.close());
 			}
@@ -141,7 +185,7 @@ export async function openSession(
 	} catch (error) {
 		try {
 			const drawings = await recoverDrawings(storage);
-			if (drawings.length) throw new SessionRecoveryError(error, drawings);
+			if (drawings.length || (await storage.getWorkspace())?.tabOrder.length) throw new SessionRecoveryError(error, drawings);
 			throw error;
 		} finally {
 			storage.close();

@@ -1,3 +1,4 @@
+import { readDatabase } from './read-database';
 import type { Page } from '@playwright/test';
 import { test, expect, holdCompletion, readArtGeometry, waitForSessionRestored } from './fixtures';
 
@@ -9,36 +10,29 @@ interface StoredActiveDocument {
 	updatedAt: number;
 }
 
-function readStoredActiveDocument(): Promise<StoredActiveDocument | null> {
-	return new Promise((resolve, reject) => {
-		const request = indexedDB.open('dotorixel');
-		request.onerror = () => reject(request.error);
-		request.onsuccess = () => {
-			const db = request.result;
-			const tx = db.transaction(['documents', 'workspace'], 'readonly');
-			const documents = tx.objectStore('documents').getAll();
-			const workspace = tx.objectStore('workspace').get('current');
-			tx.onabort = () => reject(tx.error);
-			tx.oncomplete = () => {
-				db.close();
-				const activeId = workspace.result?.tabOrder[workspace.result.activeTabIndex];
-				const doc = documents.result.find(({ id }) => id === activeId);
-				if (!doc) return resolve(null);
-				const pixels: Uint8Array = doc.layers[0].cels[0].pixels;
-				resolve({
-					tabCount: workspace.result.tabOrder.length,
-					paintedPixelCount: pixels.filter((value, i) => i % 4 === 3 && value > 0).length,
-					updatedAt: doc.updatedAt.getTime()
-				});
-			};
-		};
-	});
+async function readStoredActiveDocument(page: Page): Promise<StoredActiveDocument | null> {
+	const stored = await page.evaluate(readDatabase);
+	if (!stored) return null;
+	const { workspace, docs } = stored;
+	const doc = docs.find(({ id }) => id === workspace.tabOrder[workspace.activeTabIndex]);
+	if (!doc) return null;
+	if (doc.layers[0].kind !== 'pixel') throw Error('Missing paint layer');
+	return {
+		tabCount: workspace.tabOrder.length,
+		paintedPixelCount: doc.layers[0].cels[0].pixels.filter((value, i) => i % 4 === 3 && value > 0).length,
+		updatedAt: doc.updatedAt.getTime()
+	};
 }
 
 async function countIndexedDBPuts(page: Page): Promise<() => Promise<number>> {
 	await page.evaluate(() => {
 		const counter = window as unknown as { indexedDBPutCount: number };
 		counter.indexedDBPutCount = 0;
+		const add = IDBObjectStore.prototype.add;
+		IDBObjectStore.prototype.add = function (...args) {
+			counter.indexedDBPutCount++;
+			return add.apply(this, args);
+		};
 		const put = IDBObjectStore.prototype.put;
 		IDBObjectStore.prototype.put = function (...args) {
 			counter.indexedDBPutCount++;
@@ -60,7 +54,7 @@ test.describe('Stroke auto-save', () => {
 
 		await canvas.clickCanvas();
 		await expect
-			.poll(() => page.evaluate(readStoredActiveDocument), { timeout: AUTO_SAVE_DEBOUNCE_MS / 2 })
+			.poll(() => readStoredActiveDocument(page), { timeout: AUTO_SAVE_DEBOUNCE_MS / 2 })
 			.toMatchObject({ tabCount: 2, paintedPixelCount: 1 });
 
 		await page.reload();
@@ -76,7 +70,7 @@ test.describe('Stroke auto-save', () => {
 		editorPage
 	}) => {
 		const { canvas, page, history } = editorPage;
-		const stored = () => page.evaluate(readStoredActiveDocument);
+		const stored = () => readStoredActiveDocument(page);
 		await canvas.clickCanvas();
 		await expect.poll(stored).toMatchObject({ tabCount: 1, paintedPixelCount: 1 });
 		await page.getByRole('button', { name: 'New tab' }).click();
@@ -126,14 +120,14 @@ test.describe('Stroke auto-save', () => {
 		}
 		await page.reload();
 		await waitForSessionRestored(page);
-		expect(await page.evaluate(readStoredActiveDocument)).toMatchObject({ paintedPixelCount: 3 });
+		expect(await readStoredActiveDocument(page)).toMatchObject({ paintedPixelCount: 3 });
 	});
 
 	test('pointer moves make no IndexedDB put calls until the stroke ends', async ({ editorPage }) => {
 		const { canvas, page } = editorPage;
 		await canvas.clickCanvas();
 		await expect
-			.poll(async () => (await page.evaluate(readStoredActiveDocument))?.paintedPixelCount)
+			.poll(async () => (await readStoredActiveDocument(page))?.paintedPixelCount)
 			.toBe(1);
 		const indexedDBPutCount = await countIndexedDBPuts(page);
 		const box = (await canvas.canvasLocator.boundingBox())!;
@@ -146,7 +140,7 @@ test.describe('Stroke auto-save', () => {
 
 		await page.mouse.up();
 		await expect
-			.poll(async () => (await page.evaluate(readStoredActiveDocument))?.paintedPixelCount)
+			.poll(async () => (await readStoredActiveDocument(page))?.paintedPixelCount)
 			.toBeGreaterThan(1);
 	});
 
@@ -167,7 +161,7 @@ test.describe('Stroke auto-save', () => {
 		await page.mouse.down();
 		await page.reload();
 		await waitForSessionRestored(page);
-		expect((await page.evaluate(readStoredActiveDocument))?.paintedPixelCount).toBe(2);
+		expect((await readStoredActiveDocument(page))?.paintedPixelCount).toBe(2);
 	});
 
 	test('one exit signal stores undo while the stroke completion is held', async ({ editorPage }) => {
@@ -175,11 +169,11 @@ test.describe('Stroke auto-save', () => {
 		await holdCompletion(page);
 		await canvas.clickCanvas();
 		await page.waitForFunction(() => document.documentElement.dataset.writeHeld === 'yes');
-		expect((await page.evaluate(readStoredActiveDocument))?.paintedPixelCount).toBe(1);
+		expect((await readStoredActiveDocument(page))?.paintedPixelCount).toBe(1);
 
 		await history.undo();
 		await page.evaluate(() => window.dispatchEvent(new Event('beforeunload')));
-		expect((await page.evaluate(readStoredActiveDocument))?.paintedPixelCount).toBe(0);
+		expect((await readStoredActiveDocument(page))?.paintedPixelCount).toBe(0);
 		await page.evaluate(() => window.dispatchEvent(new Event('release-write')));
 	});
 
@@ -187,9 +181,9 @@ test.describe('Stroke auto-save', () => {
 		const { canvas, page, tools } = editorPage;
 		await canvas.clickCanvas();
 		await expect
-			.poll(async () => (await page.evaluate(readStoredActiveDocument))?.paintedPixelCount)
+			.poll(async () => (await readStoredActiveDocument(page))?.paintedPixelCount)
 			.toBe(1);
-		const before = await page.evaluate(readStoredActiveDocument);
+		const before = await readStoredActiveDocument(page);
 		await tools.selectTool('Line');
 		const indexedDBPutCount = await countIndexedDBPuts(page);
 		const box = (await canvas.canvasLocator.boundingBox())!;
@@ -201,6 +195,56 @@ test.describe('Stroke auto-save', () => {
 		await page.mouse.up();
 
 		await expect.poll(indexedDBPutCount, { timeout: AUTO_SAVE_DEBOUNCE_MS * 2 }).toBeGreaterThan(0);
-		expect(await page.evaluate(readStoredActiveDocument)).toEqual(before);
+		expect(await readStoredActiveDocument(page)).toEqual(before);
 	});
 });
+
+for (const action of ['second stroke', 'undo']) {
+	test(`close during collection preserves the ${action} after the first stroke commits`, async ({ editorPage }) => {
+		const { page, canvas, history } = editorPage;
+		const context = page.context();
+		const art = await page.evaluate(readArtGeometry);
+		const box = (await canvas.canvasLocator.boundingBox())!;
+		const cellSize = (art.artRight - art.artLeft + 1) / 16;
+		const click = (column: number) => page.mouse.click(
+			box.x + (art.artLeft + (column + 0.5) * cellSize) * art.cssWidth / art.canvasWidth,
+			box.y + (art.artTop + 6.5 * cellSize) * art.cssHeight / art.canvasHeight
+		);
+		await page.evaluate(() => {
+			const getAll = IDBObjectStore.prototype.getAll;
+			IDBObjectStore.prototype.getAll = function (...args) {
+				const result = getAll.apply(this, args);
+				if (this.name !== 'versions' || this.transaction.mode !== 'readwrite') return result;
+				IDBObjectStore.prototype.getAll = getAll;
+				const deadline = performance.now() + 5000;
+				const hold = () => {
+					if (performance.now() < deadline) this.get(0).onsuccess = hold;
+				};
+				hold();
+				document.documentElement.dataset.collecting = 'yes';
+				return result;
+			};
+		});
+		await click(8);
+		await page.waitForFunction(() => document.documentElement.dataset.collecting === 'yes');
+		if (action === 'undo') await history.undo();
+		else await click(10);
+		const closed = page.waitForEvent('close');
+		await page.close({ runBeforeUnload: true });
+		await closed;
+		const reopened = await context.newPage();
+		await reopened.goto('/robots.txt');
+		const stored = (await reopened.evaluate(readDatabase))!;
+		const layer = stored.docs[0].layers[0];
+		if (layer.kind !== 'pixel') throw Error('Missing paint layer');
+		const expected = new Uint8Array(16 * 16 * 4);
+		if (action === 'second stroke') {
+			expected[(6 * 16 + 8) * 4 + 3] = 255;
+			expected[(6 * 16 + 10) * 4 + 3] = 255;
+		}
+		expect(layer.cels[0].pixels).toEqual(expected);
+		await reopened.goto('/editor');
+		await waitForSessionRestored(reopened);
+		expect(await reopened.evaluate(readDatabase)).toEqual(stored);
+	});
+}

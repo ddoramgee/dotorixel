@@ -1,15 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { documentFromLayerSource } from '../canvas/wasm-backend';
-import { compositeV3, type DocumentSchemaV3 } from './session-storage-types';
+import { compositeLayers, type FlatLayer } from './session-storage-types';
 
-/**
- * `compositeV3` is a deliberate WASM-free parallel to the Rust core composite,
- * kept so the saved-work browser (landing route) can build thumbnails without
- * shipping the wasm bundle. These tests pin the two implementations together:
- * they share one source-over formula, so any output difference is confined to
- * Rust `f32` vs JS `f64` rounding (≤ 1 per channel). A real formula drift moves
- * a channel by far more than 1 and trips the tolerance.
- */
+// WASM-free thumbnails may differ from Rust by one channel unit due to f64 vs f32 rounding.
+const MAX_CHANNEL_ROUNDING_ERROR = 1;
 
 interface LayerSpec {
 	readonly pixels: number[];
@@ -17,7 +11,20 @@ interface LayerSpec {
 	readonly opacity?: number;
 }
 
-function v3Schema(width: number, height: number, layers: readonly LayerSpec[]): DocumentSchemaV3 {
+type LayerStack = {
+	id: string;
+	name: string;
+	width: number;
+	height: number;
+	layers: FlatLayer[];
+	activeLayerId: string;
+	nextLayerNumber: number;
+	timelinePanelCollapsed: boolean;
+	saved: boolean;
+	createdAt: Date;
+	updatedAt: Date;
+};
+function layerStack(width: number, height: number, layers: readonly LayerSpec[]): LayerStack {
 	const records = layers.map((layer) => ({
 		id: crypto.randomUUID(),
 		name: 'Layer',
@@ -26,7 +33,6 @@ function v3Schema(width: number, height: number, layers: readonly LayerSpec[]): 
 		opacity: layer.opacity ?? 1
 	}));
 	return {
-		schemaVersion: 3,
 		id: 'parity-doc',
 		name: 'Parity',
 		width,
@@ -41,17 +47,16 @@ function v3Schema(width: number, height: number, layers: readonly LayerSpec[]): 
 	};
 }
 
-/** The Rust core composite (f32) for the same layer stack `compositeV3` sees. */
-function coreComposite(schema: DocumentSchemaV3): Uint8Array {
+function compositeWithRust(schema: LayerStack): Uint8Array {
 	return documentFromLayerSource(schema).composite();
 }
 
-describe('compositeV3 parity with the core composite', () => {
+describe('compositeLayers parity with the core composite', () => {
 	it('matches the core exactly when every blend is integer-exact', () => {
 		// Fully opaque layers at full opacity: a top pixel is either kept (alpha
 		// 255) or fully transparent (alpha 0), so no fractional division happens
 		// and f32 and f64 must agree byte-for-byte.
-		const schema = v3Schema(2, 2, [
+		const schema = layerStack(2, 2, [
 			{
 				pixels: [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 128, 128, 128, 255]
 			},
@@ -60,13 +65,13 @@ describe('compositeV3 parity with the core composite', () => {
 			}
 		]);
 
-		expect(coreComposite(schema)).toEqual(compositeV3(schema));
+		expect(compositeWithRust(schema)).toEqual(compositeLayers(schema));
 	});
 
 	it('stays within one per channel across semi-transparent layers and opacities', () => {
 		// Fractional source alpha and a fractional layer opacity make the two
 		// implementations round independently; parity holds to ≤ 1 per channel.
-		const schema = v3Schema(2, 2, [
+		const schema = layerStack(2, 2, [
 			{
 				pixels: [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]
 			},
@@ -76,21 +81,21 @@ describe('compositeV3 parity with the core composite', () => {
 			}
 		]);
 
-		const core = coreComposite(schema);
-		const thumb = compositeV3(schema);
+		const core = compositeWithRust(schema);
+		const thumb = compositeLayers(schema);
 
 		expect(core.length).toBe(thumb.length);
 		for (let i = 0; i < core.length; i++) {
-			expect(Math.abs(core[i] - thumb[i])).toBeLessThanOrEqual(1);
+			expect(Math.abs(core[i] - thumb[i])).toBeLessThanOrEqual(MAX_CHANNEL_ROUNDING_ERROR);
 		}
 	});
 
 	it('agrees on a stack that skips a hidden layer', () => {
-		const schema = v3Schema(1, 2, [
+		const schema = layerStack(1, 2, [
 			{ pixels: [255, 0, 0, 255, 0, 255, 0, 255] },
 			{ pixels: [0, 0, 255, 255, 0, 0, 255, 255], visible: false }
 		]);
 
-		expect(coreComposite(schema)).toEqual(compositeV3(schema));
+		expect(compositeWithRust(schema)).toEqual(compositeLayers(schema));
 	});
 });

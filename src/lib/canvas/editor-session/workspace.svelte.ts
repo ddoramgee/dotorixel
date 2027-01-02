@@ -219,7 +219,7 @@ export class Workspace {
 	closeTab(index: number): void {
 		if (this.tabs.length <= 1) return;
 		const removed = this.tabs[index];
-		this.#finishTabInteraction(removed);
+		this.finishTabInteraction(removed);
 		this.tabs.splice(index, 1);
 		if (index === this.activeIndex) {
 			this.activeIndex = Math.min(index, this.tabs.length - 1);
@@ -230,15 +230,16 @@ export class Workspace {
 	}
 
 	setActiveTab(index: number): void {
+		this.#notifier.markWorkspaceDirty();
 		this.#finishOutgoingInteraction(index);
 		this.activeIndex = index;
 	}
 
 	#finishOutgoingInteraction(nextIndex: number): void {
-		if (nextIndex !== this.activeIndex) this.#finishTabInteraction(this.activeTab);
+		if (nextIndex !== this.activeIndex) this.finishTabInteraction(this.activeTab);
 	}
 
-	#finishTabInteraction(tab: TabState): void {
+	finishTabInteraction(tab: TabState): void {
 		if (tab.isDrawing) {
 			tab.drawEnd();
 			this.#onStrokeEnded?.(tab.documentId);

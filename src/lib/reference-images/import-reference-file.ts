@@ -1,3 +1,4 @@
+import { openReferenceBitmap } from './image-bounds';
 import type { ReferenceImage } from './reference-image-types';
 import { validateFile, type ValidationResult } from './import-validator';
 import { computeThumbnailDimensions } from './thumbnail';
@@ -31,7 +32,7 @@ export async function importReferenceFile(file: File): Promise<ImportFileResult>
 
 	let bitmap: ImageBitmap;
 	try {
-		bitmap = await createImageBitmap(file);
+		bitmap = await openReferenceBitmap(file);
 	} catch {
 		return { ok: false, error: { kind: 'decode-failed' } };
 	}

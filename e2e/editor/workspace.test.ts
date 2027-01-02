@@ -1,3 +1,4 @@
+import { readSavedUpdatedAt } from './read-database';
 import { test, expect } from './fixtures';
 
 test.describe('Workspace (Tabs)', () => {
@@ -173,28 +174,6 @@ test.describe('Workspace (Tabs)', () => {
 	}) => {
 		const { canvas, page } = editorPage;
 		const dialog = page.getByRole('dialog');
-		const readSavedUpdatedAt = () =>
-			page.evaluate(
-				() =>
-					new Promise<Record<string, number>>((resolve, reject) => {
-						const req = indexedDB.open('dotorixel');
-						req.onerror = () => reject(req.error);
-						req.onsuccess = () => {
-							const db = req.result;
-							const getAll = db.transaction('documents', 'readonly').objectStore('documents').getAll();
-							getAll.onsuccess = () => {
-								db.close();
-								const docs = getAll.result as { name: string; saved: boolean; updatedAt: Date }[];
-								resolve(
-									Object.fromEntries(
-										docs.filter((doc) => doc.saved).map((doc) => [doc.name, doc.updatedAt.getTime()])
-									)
-								);
-							};
-							getAll.onerror = () => reject(getAll.error);
-						};
-					})
-			);
 		const flushAutosaveByOpeningSavedWorks = async () => {
 			await page.getByRole('button', { name: 'Saved Works' }).click();
 			await expect(dialog).toBeVisible();
@@ -216,7 +195,7 @@ test.describe('Workspace (Tabs)', () => {
 		await page.getByRole('button', { name: 'New tab' }).click();
 		await saveOnClose('Untitled 2', 'Newer');
 
-		const beforeReopen = await readSavedUpdatedAt();
+		const beforeReopen = await readSavedUpdatedAt(page);
 		expect(Object.keys(beforeReopen).sort()).toEqual(['Newer', 'Older']);
 		expect(beforeReopen.Older).toBeLessThan(beforeReopen.Newer);
 
@@ -226,7 +205,7 @@ test.describe('Workspace (Tabs)', () => {
 
 		await flushAutosaveByOpeningSavedWorks();
 
-		expect(await readSavedUpdatedAt()).toEqual(beforeReopen);
+		expect(await readSavedUpdatedAt(page)).toEqual(beforeReopen);
 	});
 
 	test('save dialog — Cancel keeps tab open', async ({ editorPage }) => {

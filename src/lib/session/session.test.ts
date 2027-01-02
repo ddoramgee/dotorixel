@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { openSession, type SessionHandle } from './session';
+import { corruptHead } from './storage-fixtures';
 import { SessionRecoveryError } from './session-recovery';
 import { SessionStorage } from './session-storage';
 import type { Color } from '$lib/canvas/color';
@@ -20,7 +21,7 @@ function setPixel(tab: TabState, x: number, y: number, color: Color) {
 
 describe('openSession', () => {
 	afterEach(() => {
-		indexedDB.deleteDatabase('dotorixel');
+		indexedDB.deleteDatabase('dotorixel-studio');
 	});
 
 	it('returns a workspace with one default tab when no prior session exists', async () => {
@@ -34,11 +35,15 @@ describe('openSession', () => {
 		session.dispose();
 	});
 
-	it('keeps the warning after a failed deletion until the delete actually commits', async () => {
+	it.each(['first write', 'existing'])('keeps the warning after a failed deletion until the delete actually commits (%s)', async state => {
 		const notify = vi.fn();
 		const { workspace, session } = await openSession({ onSaveProblemChange: notify });
 		try {
 			const id = workspace.addTab().documentId;
+			if (state === 'existing') {
+				await session.flush();
+				session.markDirty(id);
+			}
 			const error = new DOMException('Storage full', 'QuotaExceededError');
 			vi.spyOn(SessionStorage.prototype, 'writeSession').mockRejectedValueOnce(error);
 			await expect(session.flush()).rejects.toBe(error);
@@ -111,12 +116,16 @@ describe('openSession', () => {
 		}
 	});
 
-	it('discard leaves the other failed tab pending until its own save succeeds', async () => {
+	it.each(['first write', 'existing'])('discard leaves the other failed tab pending until its own save succeeds (%s)', async state => {
 		const notify = vi.fn();
 		const { workspace, session } = await openSession({ onSaveProblemChange: notify });
 		try {
 			const firstId = workspace.activeTab.documentId;
 			const secondId = workspace.addTab().documentId;
+			if (state === 'existing') {
+				await session.flush();
+				session.markDirty(secondId);
+			}
 			session.markDirty(firstId);
 			const quota = new DOMException('Storage full', 'QuotaExceededError');
 			const writes = vi.spyOn(SessionStorage.prototype, 'writeSession')
@@ -970,14 +979,19 @@ describe('openSession', () => {
 
 		const storage = await SessionStorage.open();
 		try {
-			await storage.updateDocument(broken, doc => ({ ...doc, layers: [] }));
+			await corruptHead(broken, { layers: [] });
+			await expect(storage.getDocument(broken)).rejects.toThrow('Invalid drawing structure');
 			const before = await storage.getWorkspace();
-			const failure = await openSession({}).catch((error: unknown) => error);
+			const failure = await openSession({}).then(({ workspace, session }) => {
+				session.dispose();
+				throw Error('Unexpected editable session with ' + workspace.tabs.length + ' tabs');
+			}, (error: unknown) => error);
+			if (failure instanceof Error && !(failure instanceof SessionRecoveryError)) throw failure;
 			if (!(failure instanceof SessionRecoveryError)) throw new Error('Expected read-only recovery');
 			expect(failure.drawings.map(drawing => drawing.name)).toEqual([healthy.name]);
 			expect([...failure.drawings[0].pixels.slice(0, 4)]).toEqual([255, 138, 101, 255]);
 			expect(await storage.getWorkspace()).toEqual(before);
-			expect((await storage.getDocument(broken))?.layers).toEqual([]);
+			await expect(storage.getDocument(broken)).rejects.toThrow('Invalid drawing structure');
 		} finally {
 			storage.close();
 		}

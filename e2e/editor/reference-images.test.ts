@@ -195,7 +195,7 @@ test.describe('Reference images — round-trip persistence', () => {
 			x: (element as HTMLElement).offsetLeft,
 			y: (element as HTMLElement).offsetTop
 		}));
-		await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({
+		await expect.poll(() => readStoredSession(page)).toMatchObject({
 			windows: [{ filename: 'restored.png', ...position }]
 		});
 
@@ -242,11 +242,12 @@ test.describe('Reference images — tab isolation', () => {
 
 async function abortNextDocumentDeletion(page: Page) {
 	await page.evaluate(() => {
-		const remove = IDBObjectStore.prototype.delete;
-		IDBObjectStore.prototype.delete = function (...args) {
+		const remove = IDBObjectStore.prototype.add;
+		IDBObjectStore.prototype.add = function (...args) {
 			const request = remove.apply(this, args);
-			if (this.name === 'documents') {
-				IDBObjectStore.prototype.delete = remove;
+			if (this.name === 'retired') {
+				document.documentElement.dataset.retireAttempt = 'yes';
+				IDBObjectStore.prototype.add = remove;
 				this.transaction.commit = () => this.transaction.abort();
 			}
 			return request;
@@ -280,12 +281,12 @@ test('after a failed deletion, cancel keeps both works editable and restores the
 	editorPage
 }) => {
 	const { page, canvas } = editorPage;
-	const paintedPixels = async () => (await page.evaluate(readStoredSession))?.frames[0].paintedPixels;
+	const paintedPixels = async () => (await readStoredSession(page))?.frames[0].paintedPixels;
 	await canvas.clickCanvas();
 	await expect.poll(paintedPixels).toHaveLength(1);
 	await addTabWithReference(page);
 	await canvas.clickCanvas();
-	await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({
+	await expect.poll(() => readStoredSession(page)).toMatchObject({
 		windows: [{ filename: 'pose.png' }]
 	});
 
@@ -329,35 +330,56 @@ test('failed deletion after a quota failure still allows a named save', async ({
 	await expect.poll(() => canvas.readPixelAtCenter()).toEqual({ r: 0, g: 0, b: 0, a: 255 });
 });
 
-test('a deletion retry blocks duplicate actions and exits cannot rewrite the discarded work', async ({
-	editorPage
-}) => {
-	const { page, canvas } = editorPage;
-	const cdp = await page.context().newCDPSession(page);
-	const origin = new URL(page.url()).origin;
-	await addTabWithReference(page);
-	await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 1 });
-	await canvas.clickCanvas();
-	await expect(page.getByRole('alert')).toContainText('Storage is full');
-	const dialog = await failDeletionFromCloseDialog(page);
-	await cdp.send('Storage.overrideQuotaForOrigin', { origin });
-	await holdCompletion(page, 'delete');
-	await dialog.getByRole('button', { name: 'Delete' }).click();
-	await page.waitForFunction(() => document.documentElement.dataset.writeHeld === 'yes');
-	for (const button of await dialog.getByRole('button').all()) await expect(button).toBeDisabled();
-	await page.keyboard.press('Escape');
-	await page.keyboard.press('Enter');
-	await page.mouse.click(5, 5);
-	await expect(dialog).toBeVisible();
-	await page.evaluate(() => window.dispatchEvent(new Event('beforeunload')));
-	expect((await page.evaluate(readStoredSession))?.frames[0].paintedPixels ?? []).toEqual([]);
-	await page.evaluate(() => window.dispatchEvent(new Event('release-write')));
-	await expect(page.getByRole('tab')).toHaveCount(1);
-	await expect(page.locator(REFERENCE_WINDOW_SELECTOR)).toHaveCount(0);
-	await expect(page.getByRole('alert')).toHaveCount(0);
-	await page.reload();
-	await waitForSessionRestored(page);
-	await expect(page.getByRole('tab')).toHaveCount(1);
-	await expect(page.locator(REFERENCE_WINDOW_SELECTOR)).toHaveCount(0);
-	expect((await page.evaluate(readStoredSession))?.frames[0].paintedPixels).toEqual([]);
-});
+for (const state of ['first write', 'existing']) {
+	test(`a deletion retry blocks duplicate actions and exits cannot rewrite the discarded work (${state})`, async ({
+		editorPage
+	}) => {
+		const { page, canvas } = editorPage;
+		const cdp = await page.context().newCDPSession(page);
+		const origin = new URL(page.url()).origin;
+		await addTabWithReference(page);
+		if (state === 'first write') {
+			await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 1 });
+		} else {
+			// Chromium may grant an already-open database space after the override.
+			await page.getByRole('button', { name: 'Saved Works' }).click();
+			await expect(page.getByRole('dialog', { name: 'My Works', exact: true })).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect.poll(() => readStoredSession(page)).toMatchObject({ windows: [{ filename: 'pose.png' }] });
+			await page.evaluate(function failNextDocumentCommit() {
+				const commit = IDBTransaction.prototype.commit;
+				IDBTransaction.prototype.commit = function () {
+					if (!this.objectStoreNames.contains('documents')) return commit.call(this);
+					IDBTransaction.prototype.commit = commit;
+					throw new DOMException('Storage full', 'QuotaExceededError');
+				};
+			});
+		}
+		await canvas.clickCanvas();
+		await expect(page.getByRole('alert')).toContainText('Storage is full');
+		const dialog = await failDeletionFromCloseDialog(page);
+		if (state === 'first write') await cdp.send('Storage.overrideQuotaForOrigin', { origin });
+		const attempted = await page.evaluate(() => document.documentElement.dataset.retireAttempt === 'yes');
+		console.info('First retirement attempted', state, attempted, 'stored', !!(await readStoredSession(page)));
+		if (state === 'existing') expect(attempted).toBe(true);
+		await holdCompletion(page, 'delete');
+		await dialog.getByRole('button', { name: 'Delete' }).click();
+		await page.waitForFunction(() => document.documentElement.dataset.writeHeld === 'yes');
+		for (const button of await dialog.getByRole('button').all()) await expect(button).toBeDisabled();
+		await page.keyboard.press('Escape');
+		await page.keyboard.press('Enter');
+		await page.mouse.click(5, 5);
+		await expect(dialog).toBeVisible();
+		await page.evaluate(() => window.dispatchEvent(new Event('beforeunload')));
+		expect((await readStoredSession(page))?.frames[0].paintedPixels ?? []).toEqual([]);
+		await page.evaluate(() => window.dispatchEvent(new Event('release-write')));
+		await expect(page.getByRole('tab')).toHaveCount(1);
+		await expect(page.locator(REFERENCE_WINDOW_SELECTOR)).toHaveCount(0);
+		await expect(page.getByRole('alert')).toHaveCount(0);
+		await page.reload();
+		await waitForSessionRestored(page);
+		await expect(page.getByRole('tab')).toHaveCount(1);
+		await expect(page.locator(REFERENCE_WINDOW_SELECTOR)).toHaveCount(0);
+		expect((await readStoredSession(page))?.frames[0].paintedPixels).toEqual([]);
+	});
+}

@@ -9,7 +9,7 @@ test('a failed workspace read blocks editing until retry restores both drawings'
 	await page.getByRole('button', { name: 'New tab' }).click();
 	await page.getByRole('button', { name: '#FF8A65' }).click();
 	await canvas.clickCanvas();
-	await expect.poll(() => page.evaluate(readStoredSession)).toMatchObject({
+	await expect.poll(() => readStoredSession(page)).toMatchObject({
 		frames: [{ paintedPixels: [{ r: 255, g: 138, b: 101, a: 255 }] }]
 	});
 
@@ -17,7 +17,7 @@ test('a failed workspace read blocks editing until retry restores both drawings'
 		if (sessionStorage.getItem('failed-once')) return;
 		const get = IDBObjectStore.prototype.get;
 		IDBObjectStore.prototype.get = function (key) {
-			if (this.name === 'workspace' && key === 'current') {
+			if (this.name === 'workspace') {
 				sessionStorage.setItem('failed-once', 'yes');
 				IDBObjectStore.prototype.get = get;
 				throw new DOMException('Read failed', 'UnknownError');

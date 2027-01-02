@@ -106,7 +106,7 @@ test.describe('Layer panel — Reference Layer import', () => {
 		editorPage
 	}) => {
 		const { page, canvas, history } = editorPage;
-		const storedPixels = async () => (await page.evaluate(readStoredSession))?.frames[0].paintedPixels;
+		const storedPixels = async () => (await readStoredSession(page))?.frames[0].paintedPixels;
 		await canvas.clickCanvas();
 		const drawn = await canvas.readPixelAtCenter();
 		await expect.poll(storedPixels).toHaveLength(1);

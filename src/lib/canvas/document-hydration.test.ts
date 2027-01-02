@@ -2,12 +2,24 @@
 import { describe, expect, it } from 'vitest';
 import { createDocumentHistory, documentFromLayerSource } from './wasm-backend';
 import { DEFAULT_FRAME_DURATION_MS } from '$lib/session/session-storage-types';
-import type { DocumentSchemaV3 } from '$lib/session/session-storage-types';
+import type { FlatLayer } from '$lib/session/session-storage-types';
 
-function makeSchema(overrides: Partial<DocumentSchemaV3> = {}): DocumentSchemaV3 {
+type LayerStack = {
+	id: string;
+	name: string;
+	width: number;
+	height: number;
+	layers: FlatLayer[];
+	activeLayerId: string;
+	nextLayerNumber: number;
+	timelinePanelCollapsed: boolean;
+	saved: boolean;
+	createdAt: Date;
+	updatedAt: Date;
+};
+function makeSchema(overrides: Partial<LayerStack> = {}): LayerStack {
 	const layerId = crypto.randomUUID();
 	return {
-		schemaVersion: 3,
 		id: 'doc-1',
 		name: 'doc',
 		width: 2,
@@ -78,10 +90,7 @@ describe('documentFromLayerSource', () => {
 		const pixels = new Uint8Array(2 * 2 * 4);
 		pixels[0] = 255;
 		pixels[3] = 255;
-		const sourceRgba = new Uint8Array([
-			10, 20, 30, 255,
-			40, 50, 60, 255
-		]);
+		const sourceRgba = new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]);
 		const sourceBlob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' });
 
 		const doc = documentFromLayerSource({
@@ -277,6 +286,17 @@ describe('documentFromLayerSource — multi-frame', () => {
 		});
 
 		expect(doc.frames_metadata().map((frame) => frame.duration_ms)).toEqual([250, 500]);
+	});
+
+	it('refuses an unsupported duration before the WASM setter can clamp it', () => {
+		const frameId = crypto.randomUUID();
+		const layerId = crypto.randomUUID();
+		expect(() => documentFromLayerSource({
+			width: 2, height: 2, frames: [{ id: frameId, durationMs: 65535 }], activeFrameId: frameId,
+			layers: [{ kind: 'pixel', id: layerId, name: 'Paint', visible: true, opacity: 1,
+				cels: [{ frameId, pixels: fill2x2(0, 255, 0) }] }],
+			activeLayerId: layerId, nextLayerNumber: 2, timelinePanelCollapsed: false
+		})).toThrow('duration');
 	});
 
 	it('applies the lone frame’s duration when the source has a single frame', () => {

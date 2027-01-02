@@ -10,14 +10,38 @@ only Miss rows may be grouped, with an explicit (×N) count.
 
 | Reviewer | Total | Accept | Reject | Miss | Accept % | Recall |
 |----------|-------|--------|--------|------|----------|--------|
-| greptile-apps[bot] | 235 | 179 | 56 | 341 | 76% | 34% |
-| cubic-dev-ai[bot] | 397 | 313 | 84 | 226 | 79% | 58% |
-| coderabbitai[bot] | 345 | 248 | 97 | 281 | 72% | 47% |
+| greptile-apps[bot] | 238 | 181 | 57 | 356 | 76% | 34% |
+| cubic-dev-ai[bot] | 415 | 328 | 87 | 228 | 79% | 59% |
+| coderabbitai[bot] | 345 | 248 | 97 | 298 | 72% | 45% |
 
 ## Log
 
 | PR | Reviewer | Verdict | Summary |
 |----|----------|---------|---------|
+| #412 | cubic-dev-ai[bot] | Accept | [5118644852](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644852) Validate every Cel key before IndexedDB access so one malformed part cannot abort isolated restore. |
+| #412 | cubic-dev-ai[bot] | Accept | [5118644853](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644853) Require a binding or listed version for deletion. A public ID alone could retire a peer. |
+| #412 | cubic-dev-ai[bot] | Accept | [5118644855](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644855) Track reference placement edits and their undo and redo so a pending replacement cannot overwrite them. |
+| #412 | cubic-dev-ai[bot] | Reject | [5118644859](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644859) Strict restore already fails. Explicit Open readable drawings must isolate incompatible non-reference tabs too. |
+| #412 | cubic-dev-ai[bot] | Accept | [5118644864](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644864) Partial acceptance. Identify untracked writers and require reliable lock evidence for cleanup. A time limit could evict a suspended editor. |
+| #412 | cubic-dev-ai[bot] | Accept | [5118644872](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644872) Check the competing offset pixel in the selected Independent copy after restart. |
+| #412 | cubic-dev-ai[bot] | Accept | [5118644876](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644876) Ignore a rejected preview decode after its canvas is destroyed so the next comparison stays usable. |
+| #412 | cubic-dev-ai[bot] | Accept | [5118644878](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644878) Keep the reference toggle label stable and report visibility through its pressed state. |
+| #412 | cubic-dev-ai[bot] | Accept | [5118644881](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644881) Record WEB-015 acceptance criteria separately from the results. |
+| #412 | cubic-dev-ai[bot] | Accept | [5118644886](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644886) Suppress a previous delete failure after a newer request takes ownership of the alert. |
+| #412 | cubic-dev-ai[bot] | Reject | [5118644890](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644890) Chromium captured the exact transaction completion on the database before target listeners ran. |
+| #412 | cubic-dev-ai[bot] | Reject | [5118644892](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644892) The Pixel Layer stayed active while publication was held. A real drag painted before close and two pixels survived. |
+| #412 | cubic-dev-ai[bot] | Accept | [5118644896](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644896) Verify present Cel checksums in the independent reader to catch same-length substitutions. |
+| #412 | cubic-dev-ai[bot] | Accept | [5118644902](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644902) Check source lifetime and layer identities against import receipts and surviving witnesses in the independent reader. |
+| #412 | cubic-dev-ai[bot] | Accept | [5118644906](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644906) Share metadata and checksum work across simultaneous and repeated decodes of one immutable Blob. |
+| #412 | cubic-dev-ai[bot] | Accept | [5118644911](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644911) Use the established Korean term 참조 레이어 in both Recovery messages. |
+| #412 | cubic-dev-ai[bot] | Accept | [5118644916](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644916) Describe unlisted drawings accurately in Japanese. A drawing can be absent from the list without being closed. |
+| #412 | cubic-dev-ai[bot] | Accept | [5118644929](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118644929) Qualify the byte substitution guarantee for Cel records carrying checksums. |
+| #412 | greptile-apps[bot] | Accept | [5118649026](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118649026) Allow a new checked copy after deletion of an unconfirmed destination. Only the original version token permits reuse. |
+| #412 | greptile-apps[bot] | Accept | [5118649029](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118649029) Partial acceptance. Closing removed gallery rows while a peer still relied on cached IDs. Preserve pinned rows. Explicit reopening could rewrite the bytes. |
+| #412 | greptile-apps[bot] | Reject | [5118649035](https://github.com/ddoramgee/dotorixel/pull/412#discussion_r5118649035) Back destroys the comparison. The previous canvas disconnected and the next selection rendered its own pixels. |
+| #412 | cubic-dev-ai[bot] | Miss (×2) | [Reviewed the PR](https://github.com/ddoramgee/dotorixel/pull/412#pullrequestreview-6585772315) without flagging the interrupted copy retry and pinned gallery findings accepted from Greptile. |
+| #412 | greptile-apps[bot] | Miss (×15) | [Reviewed the PR](https://github.com/ddoramgee/dotorixel/pull/412#issuecomment-8289804687) without flagging the 15 findings accepted from cubic. |
+| #412 | coderabbitai[bot] | Miss (×17) | [Posted a skip notice](https://github.com/ddoramgee/dotorixel/pull/412#issuecomment-8289702648) without flagging the 17 distinct findings accepted from cubic and Greptile. |
 | #410 | cubic-dev-ai[bot] | Accept | Clarify that the current axes imply 65,536 pixels and leave a [separate canvas area cap](https://github.com/ddoramgee/dotorixel/pull/410#discussion_r5097996683) open for review. |
 | #410 | greptile-apps[bot] | Miss | [Reviewed the PR](https://github.com/ddoramgee/dotorixel/pull/410#issuecomment-8220863870) without flagging the undefined canvas area cap. |
 | #410 | coderabbitai[bot] | Miss | [Posted a skip notice](https://github.com/ddoramgee/dotorixel/pull/410#issuecomment-8220822657) without flagging the undefined canvas area cap. |
