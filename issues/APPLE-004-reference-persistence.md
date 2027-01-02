@@ -57,14 +57,30 @@ The test extracts the PNG at its signature with the manifest length and checks b
 
 ### Reproduction
 
-Baseline ca4855d, arm64 macOS 27.2.1, Xcode 27.2 (27B52). Follow [APPLE-003](APPLE-003-b2-reader.md#reproduction) to prepare bindings and the corpus symlink. Read-only corpus check verified 180 files (43 valid, 137 errors). Earth is optional in regular test builds. Use a temporary copy of apple/project.yml in apple/ with an additional DotorixelTests sources entry for `build/earth.b2` using `buildPhase: resources`. Set schemes.Dotorixel.test.environmentVariables.CFFIXED_USER_HOME to an absolute fresh directory for the macOS host only. Confirmed its default.store under that directory, separate from the probes. Use the simulator container on iPad.
+Baseline ca4855d, arm64 macOS 27.2.1, Xcode 27.2 (27B52). From the repository root, follow [APPLE-003](APPLE-003-b2-reader.md#reproduction) through binding generation and the corpus symlink. Read-only corpus check verified 180 files (43 valid, 137 errors). Earth is optional in regular builds. Generate two temporary specs with the same Earth resource. Only the macOS spec redirects the host default.store. Run the commands in one shell.
 
 ```sh
-python3 -B fixtures/document-exchange/b2-0.2/verify.py apple/build/b2-corpus
-cp apple/build/b2-corpus/earth.b2 apple/build/earth.b2
-(cd apple && xcodegen generate --spec build-probe.yml)
+set -e
 export CARGO_PROFILE_RELEASE_STRIP=none
 d=$(mktemp -d)
+mkdir "$d/home"
+python3 -B fixtures/document-exchange/b2-0.2/verify.py apple/build/b2-corpus
+cp apple/build/b2-corpus/earth.b2 "$d/earth.b2"
+awk -v earth="$d/earth.b2" '
+  { print }
+  /^      - path: DotorixelTests$/ {
+    print "      - path: " earth
+    print "        buildPhase: resources"
+  }
+' apple/project.yml > "$d/ipad.yml"
+awk -v home="$d/home" '
+  { print }
+  /^    test:$/ {
+    print "      environmentVariables:"
+    print "        CFFIXED_USER_HOME: " home
+  }
+' "$d/ipad.yml" > "$d/mac.yml"
+xcodegen generate --project-root apple --project apple --spec "$d/mac.yml"
 xcodebuild -project apple/Dotorixel.xcodeproj -scheme Dotorixel -derivedDataPath "$d/dd" -destination 'platform=macOS,arch=arm64' 'EXCLUDED_SOURCE_FILE_NAMES=DockedRegionSnapshotTests.swift LoupeViewSnapshotTests.swift MarqueeOverlaySnapshotTests.swift SaveSurfacesSnapshotTests.swift SelectionActionBarSnapshotTests.swift' build-for-testing
 products="$d/dd/Build/Products"
 xcodebuild test-without-building -xctestrun "$products"/Dotorixel_macosx*.xctestrun -destination 'platform=macOS,arch=arm64'
@@ -75,8 +91,11 @@ for phase in write read; do
   plutil -insert DotorixelTests.EnvironmentVariables.B2_PROBE_PHASE -string "$phase" "$file"
   xcodebuild test-without-building -xctestrun "$file" -destination 'platform=macOS,arch=arm64' -only-testing:DotorixelTests/B2PersistenceTests
 done
-# Regenerate without the macOS host environment for the simulator.
-xcodebuild test -project apple/Dotorixel.xcodeproj -scheme Dotorixel -derivedDataPath "$d/dd" -destination 'platform=iOS Simulator,name=iPad Pro 11-inch (M5),OS=26.4' -only-testing:DotorixelTests/B2PersistenceTests -only-testing:DotorixelTests/B2ReaderTests -only-testing:DotorixelTests/SessionPersistenceTests -only-testing:DotorixelTests/ReferenceImageImportTests
+xcodegen generate --project-root apple --project apple --spec "$d/ipad.yml"
+sim=$(xcrun simctl create "APPLE-004-$(uuidgen)" com.apple.CoreSimulator.SimDeviceType.iPad-Pro-11-inch-M5-12GB com.apple.CoreSimulator.SimRuntime.iOS-26-4)
+xcodebuild test -project apple/Dotorixel.xcodeproj -scheme Dotorixel -derivedDataPath "$d/dd" -destination "platform=iOS Simulator,id=$sim" -only-testing:DotorixelTests/B2PersistenceTests -only-testing:DotorixelTests/B2ReaderTests -only-testing:DotorixelTests/SessionPersistenceTests -only-testing:DotorixelTests/ReferenceImageImportTests -only-testing:DotorixelTests/AutoSaveTests -only-testing:DotorixelTests/SaveFlowCloseDecisionTests -only-testing:DotorixelTests/SaveFlowDialogResolutionTests -only-testing:DotorixelTests/SaveFlowBrowserTests
+xcrun simctl delete "$sim"
+(cd apple && xcodegen generate)
 ```
 
 macOS passed 797 tests in 141 suites including the full reader corpus, excluding the five iOS-only snapshot sources as in APPLE-003. Separate macOS test hosts wrote (PID 13255) and reopened then resaved (13294) the same three stores. The reader reran for comparison only in the second process. Independent read-only SQLite extraction of ZDOCUMENTRECORD.ZSOURCEPNG and FFmpeg RGBA decode confirmed the final hashes and direct byte comparisons. An initial method filter selected zero tests and was discarded. Use the suite selector above.

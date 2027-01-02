@@ -41,8 +41,7 @@ struct B2PersistenceTests {
         return rows[0].reference
     }
 
-    // Test-only bridge. Neither the original PNG nor a stored record enters the workspace.
-    private func workspace(_ candidate: B2Candidate) throws -> WorkspaceSnapshot {
+    private func makeWorkspaceCapturingDocument(from candidate: B2Candidate) throws -> WorkspaceSnapshot {
         var document = DocumentSnapshot.capture(candidate.document)
         document.automaticNames = candidate.origins.compactMapValues(\.automaticName)
         return try Workspace(restoring: wrap(document, title: candidate.name)).toSnapshot()
@@ -135,7 +134,7 @@ struct B2PersistenceTests {
         #expect(ref.placement.y == placement["y"]?.floatValue)
         #expect(ref.placement.scale == placement["scale"]?.floatValue)
         #expect(ref.placement.rotation == placement["rotation"]?.uint8Value)
-        let snapshot = try workspace(candidate)
+        let snapshot = try makeWorkspaceCapturingDocument(from: candidate)
         func check(_ document: DocumentSnapshot) {
             #expect(document.reference == ref)
             #expect((document.automaticNames[ref.id] == .reference) == automatic)
@@ -156,8 +155,9 @@ struct B2PersistenceTests {
         print("APPLE-004 \(name) resave=\(second.sourcePng.count) \(digest(second.sourcePng)) original=\(second.sourcePng == original)")
     }
 
-    // Test-only mutations for controls without a corresponding tab command.
-    private func replacing(_ snapshot: WorkspaceSnapshot, with ref: AppleReferenceLayerSnapshot) -> WorkspaceSnapshot {
+    private func replacingFirstTabReference(
+        in snapshot: WorkspaceSnapshot, with ref: AppleReferenceLayerSnapshot
+    ) -> WorkspaceSnapshot {
         let tab = snapshot.tabs[0]
         let d = tab.document
         return wrap(DocumentSnapshot(
@@ -173,7 +173,7 @@ struct B2PersistenceTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appending(path: "edit.store")
         let candidate = try await B2Reader.shared.read(pack.appending(path: "samples/blink.b2"), workingBytes: .max)
-        let seed = try workspace(candidate)
+        let seed = try makeWorkspaceCapturingDocument(from: candidate)
         var ref = try #require(seed.tabs[0].document.reference)
         func persist(_ snapshot: WorkspaceSnapshot) async throws -> Data {
             try await save(snapshot, to: url)
@@ -190,10 +190,10 @@ struct B2PersistenceTests {
         let moved = try await persist(live.toSnapshot())
         #expect(moved == baseline)
         ref.name = "New"
-        let renamed = try await persist(replacing(live.toSnapshot(), with: ref))
+        let renamed = try await persist(replacingFirstTabReference(in: live.toSnapshot(), with: ref))
         #expect(renamed == baseline)
         ref.sourceRgba[0] ^= 255
-        let replaced = try await persist(replacing(live.toSnapshot(), with: ref))
+        let replaced = try await persist(replacingFirstTabReference(in: live.toSnapshot(), with: ref))
         #expect(replaced != baseline)
         print("APPLE-004 moved/renamed=\(baseline.count) \(digest(baseline)) replacement=\(replaced.count) \(digest(replaced)) rgba=\(digest(ref.sourceRgba))")
 
@@ -224,12 +224,12 @@ struct B2PersistenceTests {
         let url = dir.appending(path: "failure.store")
         let store = try SessionPersistence(modelContainer: container(url))
         let candidate = try await B2Reader.shared.read(pack.appending(path: "samples/blink.b2"), workingBytes: .max)
-        let valid = try workspace(candidate)
+        let valid = try makeWorkspaceCapturingDocument(from: candidate)
         try candidate.document.setPixel(x: 2, y: 3, color: Color(r: 255, g: 255, b: 255, a: 255))
-        let edited = try workspace(candidate)
+        let edited = try makeWorkspaceCapturingDocument(from: candidate)
         var bad = try #require(edited.tabs[0].document.reference)
         bad.sourceRgba.removeLast()
-        let invalid = replacing(edited, with: bad)
+        let invalid = replacingFirstTabReference(in: edited, with: bad)
         await #expect(throws: AppleError.self) {
             try await store.save(invalid, dirtyDocIds: [])
         }
@@ -287,12 +287,10 @@ struct B2PersistenceTests {
         #expect(current?.tabs.last?.document.reference == valid.tabs[0].document.reference)
         #expect(await store.documentUpdatedAt(id: extra.id) == nil)
 
-        // Reuse the actor. A workspace-only save must not flush rejected writes
-        // or encode the invalid reference in a clean, already stored document.
-        let clean = WorkspaceSnapshot(
+        let workspaceOnlySave = WorkspaceSnapshot(
             tabs: [first, invalid.tabs[0]], activeTabIndex: 0, sharedState: valid.sharedState
         )
-        try await store.save(clean, dirtyDocIds: [])
+        try await store.save(workspaceOnlySave, dirtyDocIds: [])
         try checkDisk()
     }
 
@@ -303,15 +301,15 @@ struct B2PersistenceTests {
         let url = dir.appending(path: "retry.store")
         let store = try SessionPersistence(modelContainer: container(url))
         let candidate = try await B2Reader.shared.read(pack.appending(path: "samples/blink.b2"), workingBytes: .max)
-        let baseline = try workspace(candidate)
+        let baseline = try makeWorkspaceCapturingDocument(from: candidate)
         try await store.save(baseline, dirtyDocIds: nil)
         let before = try #require(try storedReference(url))
         var corrected = try #require(baseline.tabs[0].document.reference)
         corrected.sourceRgba[0] ^= 255
         var broken = corrected
         broken.sourceRgba.removeLast()
-        let retry = replacing(baseline, with: corrected)
-        var pending = replacing(baseline, with: broken)
+        let retry = replacingFirstTabReference(in: baseline, with: corrected)
+        var pending = replacingFirstTabReference(in: baseline, with: broken)
         let autoSave = AutoSave(
             save: { try await store.save($0, dirtyDocIds: $1) },
             getSnapshot: { pending }

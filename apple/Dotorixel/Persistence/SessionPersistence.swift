@@ -13,23 +13,9 @@ actor SessionPersistence {
     /// The workspace record (tab order, active tab, shared state, viewports)
     /// is always rewritten, and documents no longer in any tab are deleted
     /// unless the user explicitly saved them.
-    /// Throws before changing any records if a required reference cannot be encoded.
     func save(_ snapshot: WorkspaceSnapshot, dirtyDocIds: Set<String>?) throws {
         let previousDocIds = Set(try fetchWorkspace()?.tabOrder ?? [])
-        // This actor reuses its context. A later encoding error must not leave
-        // earlier writes pending for an unrelated workspace-only save.
-        var writes: [(tab: TabSnapshot, existing: DocumentRecord?, reference: StoredReference?)] = []
-        for tab in snapshot.tabs {
-            let existing = try fetchDocument(id: tab.id)
-            // A tab with no stored record is written regardless of the dirty
-            // set — skipping it would persist a tab order referencing a
-            // document that was never stored, and restore discards the whole
-            // session over the missing record.
-            let shouldWrite = existing == nil || (dirtyDocIds?.contains(tab.id) ?? true)
-            guard shouldWrite else { continue }
-            writes.append((tab, existing, try storedReference(tab.document)))
-        }
-
+        let writes = try prepareWrites(snapshot.tabs, dirtyDocIds: dirtyDocIds)
         let now = Date()
         for (tab, existing, reference) in writes {
             if let existing {
@@ -187,6 +173,23 @@ actor SessionPersistence {
     }
 
     // MARK: - Snapshot → stored
+
+    private typealias PreparedWrite = (tab: TabSnapshot, existing: DocumentRecord?, reference: StoredReference?)
+
+    private func prepareWrites(_ tabs: [TabSnapshot], dirtyDocIds: Set<String>?) throws -> [PreparedWrite] {
+        var writes: [PreparedWrite] = []
+        for tab in tabs {
+            let existing = try fetchDocument(id: tab.id)
+            // A tab with no stored record is written regardless of the dirty
+            // set — skipping it would persist a tab order referencing a
+            // document that was never stored, and restore discards the whole
+            // session over the missing record.
+            let shouldWrite = existing == nil || (dirtyDocIds?.contains(tab.id) ?? true)
+            guard shouldWrite else { continue }
+            writes.append((tab, existing, try storedReference(tab.document)))
+        }
+        return writes
+    }
 
     private func makeRecord(
         from tab: TabSnapshot, reference: StoredReference?, at now: Date
