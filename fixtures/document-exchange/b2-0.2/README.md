@@ -4,7 +4,7 @@ Web owns this experimental pack for Rust, Web and Apple. Use one byte corpus and
 
 ## Materialize and verify
 
-The [manifest](manifest.json) pins each file's length and SHA-256 and records the expected Document or error family. A small [sample set](samples/) is checked in for immediate use. Generate the full set into a temporary directory. This keeps the large PNG, incompressible files and their boundary mutations outside Git.
+The [manifest](manifest.json) pins each file's length and SHA-256 and records the expected Document or error family. The manifest lists the required [checked-in samples](samples/). Sample verification rejects missing and unexpected files. Generate the full set into a temporary directory. This keeps the large PNG, incompressible files and their boundary mutations outside Git.
 
 Run from the repository root. Use Python 3.14.5 with zlib 1.2.12 for byte reproduction and FFmpeg for independent decoding of the filtered Earth PNG. The Earth preparation uses Chromium 145.0.7632.6 from the repository's locked Playwright. The source is [The Blue Marble, NASA/Apollo 17 crew, 1972](https://commons.wikimedia.org/wiki/File:The_Earth_seen_from_Apollo_17.jpg), identified as public domain in the United States.
 
@@ -16,6 +16,7 @@ node "$fixtures/prepare-earth.mjs" "$work/earth.jpg" "$work/earth.png"
 python3 -B "$fixtures/generate.py" "$work/corpus" --earth-png "$work/earth.png"
 python3 -B "$fixtures/verify.py" "$work/corpus"
 python3 -B "$fixtures/verify.py" "$fixtures/samples" --samples
+python3 -B "$fixtures/test_samples.py"
 ```
 
 If the Chromium binary is missing, install it with `bun run playwright install chromium` after installing the locked dependencies. The preparation script checks the JPEG SHA-256 and archived RGBA digest. The generator requires the exact 19,039,344-byte PNG and its pinned digest. A different browser build or compression library can change encoded bytes. Use the manifest to detect drift.
@@ -28,7 +29,7 @@ The Earth Cels, dimensions, opacity and placement match [WEB-005](../../../docs/
 - Compute `metadataSha256` over compact UTF-8 JSON with recursively sorted keys, literal Unicode and the fields in the Document projection excluding the transport-only `bufferCount` and per-Layer `cels`. Reference metadata stays under its Layer. Use the same numeric representations as the sample manifest for this projection.
 - Compute `celGridRgbaSha256` over the full raw Cel bytes in bottom-first Pixel Layer order and declared Frame order, including zero Cels and all repeated values. The empty grid hashes zero bytes. `distinctBuffers` describes the encoded nonzero pool. Hash the exact retained PNG separately from its decoded row-major RGBA.
 - For an error, assert the `family` and use `reason` to locate the intended failing invariant. The reason names belong to this corpus. The malformed payload cases use updated outer sizes and CRC unless their purpose is to test framing or integrity. `base` names the valid control. The checksum mutations include a deliberate valid remap behind a stale CRC. The verifier also repairs that CRC privately to confirm the payload would otherwise be accepted with changed pixels.
-- `png-ancillary-expansion` supplies an explicit 1 MiB decoded zTXt test budget. The source is a 3×2 PNG with a valid compressed comment that expands to 1 MiB + 1. This case requires budget injection. The contract leaves production ancillary budgets to resource verification.
+- `png-ancillary-expansion` supplies an explicit 1 MiB decoded zTXt test budget. The source is a 3×2 PNG with a valid compressed comment that expands to 1 MiB + 1. This case requires budget injection. The fixture verifier also uses 1 MiB when no override is supplied, as exercised by the valid `png-ztext-default-budget` fixture. The contract leaves production ancillary budgets to resource verification.
 - `json-depth-16` reaches shape validation and fails for the unknown probe field. `json-depth-17` and `json-tokens-over-limit` fail during preflight. The latter has 100,001 array scalars, enough to exceed the cap regardless of punctuation accounting. Exact token-boundary acceptance requires the shared parser to define its counting unit.
 
 The offline verifier imports no generator or product code. It compares pinned bytes, identifies the first failing invariant, reconstructs the ordered Document projection and independently checks the worked example, WEB-002 and the historical Earth inputs. Some caps constrain each other. Since `K ≤ N`, a canonical `U > 64 MiB` also implies `C > 64 MiB`. The corpus separately exercises a full 64 MiB logical grid with zero, one, 255 and 256 stored buffers, and one surplus byte in a stream whose metadata declares the maximum allowed output. Likewise, the reference pixel and decoded-byte caps coincide for RGBA8.

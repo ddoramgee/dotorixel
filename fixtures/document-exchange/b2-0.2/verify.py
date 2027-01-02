@@ -194,6 +194,7 @@ def check_metadata(meta):
     pixels, references = [], []
     highest_automatic = 0
     for layer in layers:
+        typed(layer, (dict,))
         common = "id kind name visible opacity automatic"
         kind = typed(layer.get("kind"), (str,))
         require(kind in ("pixel", "reference"), UNSUPPORTED, "unknown-kind")
@@ -253,6 +254,23 @@ def check_metadata(meta):
     return b, k, reference
 
 
+def check_ztxt(content, options):
+    keyword, separator, payload = content.partition(b"\0")
+    require(separator and 1 <= len(keyword) <= 79 and keyword == keyword.strip(b" ")
+            and b"  " not in keyword and all(32 <= byte <= 126 or 161 <= byte for byte in keyword)
+            and payload[:1] == b"\0" and len(payload) > 1, MALFORMED, "png-ztext")
+    # Default only for the fixture reader. Individual probes may inject a smaller budget.
+    budget = options.get("decodedZtxtBudgetBytes", MIB)
+    inflater = zlib.decompressobj()
+    try:
+        text = inflater.decompress(payload[1:], budget + 1)
+    except zlib.error as exc:
+        raise Failure(MALFORMED, "png-ztext") from exc
+    require(len(text) <= budget, LIMIT, "png-ancillary-budget")
+    require(inflater.eof and not inflater.unused_data and not inflater.unconsumed_tail,
+            MALFORMED, "png-ztext")
+
+
 def read_png(data, ref, options):
     require(bool(data) == bool(ref), INVALID, "png-presence")
     if not ref:
@@ -274,14 +292,13 @@ def read_png(data, ref, options):
             require(content[8:] == b"\x08\x06\0\0\0", MALFORMED, "png-mode")
             require((width, height) == (ref["naturalWidth"], ref["naturalHeight"]), INVALID, "png-dimensions")
             dimensions = width, height
+        elif kind == b"IHDR":
+            raise Failure(MALFORMED, "png-duplicate-ihdr")
         require(kind not in (b"acTL", b"fcTL", b"fdAT"), MALFORMED, "png-animation")
         if kind == b"IDAT":
             idat.append(content)
         if kind == b"zTXt":
-            _, compressed = content.split(b"\0\0", 1)
-            budget = options["decodedZtxtBudgetBytes"]
-            text = zlib.decompressobj().decompress(compressed, budget + 1)
-            require(len(text) <= budget, LIMIT, "png-ancillary-budget")
+            check_ztxt(content, options)
         if kind == b"IEND":
             require(size == 0, MALFORMED, "png-iend")
             require(end == len(data), MALFORMED, "png-trailing")
@@ -290,7 +307,7 @@ def read_png(data, ref, options):
     else:
         raise Failure(MALFORMED, "png-truncated")
 
-    assert dimensions and idat
+    require(dimensions is not None and idat, MALFORMED, "png-missing-idat")
     width, height = dimensions
     stride = width * 4 + 1
     stream = zlib.decompressobj()
@@ -497,8 +514,11 @@ def main():
     cases = pinned["fixtures"]
     if args.samples:
         files = {file.name for file in args.directory.glob("*.b2")}
-        cases = {key: case for key, case in cases.items() if case["file"] in files}
-        assert cases and files == {case["file"] for case in cases.values()}
+        cases = {key: cases[key] for key in pinned["samples"]}
+        required = {case["file"] for case in cases.values()}
+        missing = sorted(required - files)
+        unexpected = sorted(files - required)
+        assert not missing and not unexpected, f"Sample set mismatch. Missing {missing}, unexpected {unexpected}"
     else:
         assert json.loads((args.directory / "manifest.json").read_bytes()) == pinned, "Fixture manifest drift"
         assert {case["file"] for case in cases.values()} == {path.name for path in args.directory.glob("*.b2")}

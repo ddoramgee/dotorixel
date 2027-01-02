@@ -1,7 +1,7 @@
 // Reproduce the WEB-005 input PNG from the pinned public-domain source JPEG.
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 
 const [jpegPath, pngPath] = process.argv.slice(2);
 if (!jpegPath || !pngPath) throw new Error('Usage: node prepare-earth.mjs earth.jpg earth.png');

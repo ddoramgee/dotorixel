@@ -16,6 +16,13 @@ A = "00000000-0000-0000-0000-000000000000"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 EARTH_PNG_SHA = "78e7dc04afd6d53ac8803636070cce100d1b39ac6a6e65e3dd53249c777f6d8d"
 ROOT = Path(__file__).resolve().parent
+SAMPLE_KEYS = (
+    "all-null", "blink", "blink-edited", "checksum-vector", "crc-bit", "crc-duration",
+    "crc-length-transfer", "crc-remapped-cel", "crc-title", "missing-pixel-automatic",
+    "names-auto-reference", "names-custom-reference", "pixel-automatic-true",
+    "reference-automatic-number", "reference-only", "seed", "seed-edited", "shared",
+    "shared-edited", "shared-renamed", "unknown-version",
+)
 
 
 def uuid(number):
@@ -40,6 +47,10 @@ def rgba(width, height, pixels):
 
 def chunk(kind, data):
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def add_ztxt(image, content):
+    return image[:33] + chunk(b"zTXt", content) + image[33:]
 
 
 def png(width, height, rgba_rows=None, before_idat=b"", exact_size=None):
@@ -335,6 +346,12 @@ def examples(pack, earth):
                automatic=True)], frames=frames, ref_png=small_png, ref_rgba_sha=digest(ref_pixels)),
                detailed=True)
 
+    # This valid zTXt uses the verifier's default budget without a manifest override.
+    annotated_png = add_ztxt(small_png, b"Comment\0\0" + zlib.compress(b"Reference"))
+    pack.valid("png-ztext-default-budget", drawing(
+        "Underlay", 1, 1, [reference_layer("Reference", 3, 2)], ref_png=annotated_png,
+        ref_rgba_sha=digest(ref_pixels)))
+
     if earth:
         photo = earth.read_bytes()
         assert len(photo) == 19_039_344 and digest(photo) == EARTH_PNG_SHA, "Different Earth PNG"
@@ -417,6 +434,7 @@ def metadata_errors(pack):
          ("layers", 0, "automatic"), 3),
         ("automatic-number-zero", "names-auto-reference", INVALID, "automatic-number",
          ("layers", 1, "automatic"), 0),
+        ("non-object-layer", "shared", MALFORMED, "wrong-type", ("layers", 0), False),
         ("unknown-layer-kind", "shared", UNSUPPORTED, "unknown-kind", ("layers", 0, "kind"), "vector"),
         ("unknown-field", "shared", UNSUPPORTED, "unknown-field", ("selection",), None),
         ("missing-title", "shared", MALFORMED, "missing-field", ("name",), DELETE),
@@ -644,6 +662,8 @@ def payload_errors(pack):
     pack.metadata("png-ihdr-mismatch", "reference-only", INVALID, "png-dimensions",
                   ("layers", 0, "naturalWidth"), 4)
     for key, data, reason in (
+        ("png-duplicate-ihdr", lambda data: data[:33] + data[8:33] + data[33:], "png-duplicate-ihdr"),
+        ("png-missing-idat", lambda data: data[:33] + data[-12:], "png-missing-idat"),
         ("png-bad-crc", lambda data: data[:-1] + bytes([data[-1] ^ 1]), "png-crc"),
         ("png-truncated-chunk", lambda data: data[:-2], "png-truncated"),
         ("png-trailing", lambda data: data + b"\0", "png-trailing"),
@@ -662,13 +682,21 @@ def payload_errors(pack):
         image = drawing("PNG limits", 1, 1, [reference_layer("Underlay", width, height)],
                         ref_png=png(width, height))
         pack.invalid(key, base, LIMIT, reason, lambda _: image.encode())
-    def ancillary_expansion(parts):
-        comment = b"Comment\0\0" + zlib.compress(b"x" * (MIB + 1), 9)
-        image = parts.reference[:33] + chunk(b"zTXt", comment) + parts.reference[33:]
-        return replace(parts, reference=image)
-
+    prefix = b"Comment\0\0"
+    compressed = zlib.compress(b"Reference")
+    for key, content in (
+        ("structure", b"Comment"),
+        ("keyword", b"\0\0" + compressed),
+        ("method", b"Comment\0\1" + compressed),
+        ("compression", prefix + b"broken"),
+        ("truncated", prefix + compressed[:-1]),
+        ("trailing", prefix + compressed + b"\0"),
+    ):
+        pack.invalid(f"png-ztext-{key}", "reference-only", MALFORMED, "png-ztext",
+                     lambda parts: replace(parts, reference=add_ztxt(parts.reference, content)))
+    oversize = prefix + zlib.compress(b"x" * (MIB + 1), 9)
     pack.invalid("png-ancillary-expansion", "reference-only", LIMIT, "png-ancillary-budget",
-                 ancillary_expansion)
+                 lambda parts: replace(parts, reference=add_ztxt(parts.reference, oversize)))
     pack.cases["png-ancillary-expansion"]["requires"] = {"decodedZtxtBudgetBytes": MIB}
     pack.metadata("png-zero-width", "png-min", INVALID, "png-dimension-value",
                   ("layers", 0, "naturalWidth"), 0)
@@ -676,7 +704,9 @@ def payload_errors(pack):
 
 def manifest_bytes(cases):
     lines = [f'    {json.dumps(key)}: {json_bytes(value).decode()}' for key, value in sorted(cases.items())]
-    return ('{\n  "version": "B2 0.2",\n  "fixtures": {\n' + ",\n".join(lines) + '\n  }\n}\n').encode()
+    samples = json.dumps(SAMPLE_KEYS)
+    return (f'{{\n  "version": "B2 0.2",\n  "samples": {samples},\n  "fixtures": {{\n'
+            + ",\n".join(lines) + '\n  }\n}\n').encode()
 
 
 def main():
