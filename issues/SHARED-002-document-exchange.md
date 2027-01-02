@@ -37,4 +37,4 @@ This closes the Web 1.2 decision only. WEB-005 exercised restore, edit and resav
 
 ## Notes
 
-2026-12-31 · The [proposed ADR amendment](../docs/decisions/single-document-exchange.en.md#status) keeps the three parts and ownership intact. [SHARED-003](SHARED-003-document-validation.md) will evaluate B2 first, mapping each Cel by ID to `null` or an index into the distinct buffers in one gzip stream. B1 remains the dense control and alternative. The [adoption checks](../docs/notes/document-validation-draft.en.md#before-adopting-b2) remain open.
+2027-01-02 · The [SHARED-003 prototype decision](../docs/decisions/single-document-exchange.en.md#status) keeps the accepted three parts and ownership intact. [SHARED-003](SHARED-003-document-validation.md) selects experimental B2 0.2 for the first validation prototype and B1 for benchmark comparison. The [product approval checks](../docs/notes/document-validation-draft.en.md#before-product-approval) remain open.

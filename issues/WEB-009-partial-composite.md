@@ -13,7 +13,7 @@ Build an isolated comparison of current rendering, surface reuse, a single dirty
 
 ## Investigation
 
-This study follows [WEB-007](WEB-007-rendering.md) and [WEB-008](WEB-008-checker-pattern.md) ahead of Web 1.3 policy review. Keep product limits and storage unchanged and SHARED-003 on hold.
+This study followed [WEB-007](WEB-007-rendering.md) and [WEB-008](WEB-008-checker-pattern.md) ahead of the [SHARED-003 design review](SHARED-003-document-validation.md). This investigation retained the existing product limits and storage.
 
 ## Acceptance criteria
 

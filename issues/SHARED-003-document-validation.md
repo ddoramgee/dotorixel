@@ -1,24 +1,24 @@
 ---
 title: Design validation before opening a portable Document
-status: needs-info
+status: needs-triage
 created: 2026-12-27
 track: web
 ---
 
 ## Web 1.3 — design review
 
-Web reserves SHARED-003 as the sole allocator for this Web-led contract affecting both Web and Apple. SHARED-002 was the last allocation across known refs, worktrees and the shared log. Apple has no active item. This draft depends on [SHARED-002](SHARED-002-document-exchange.md) and [WEB-005](WEB-005-json-roundtrip.md).
+Web owns this shared contract for Web and Apple. It builds on the accepted [SHARED-002 decision](SHARED-002-document-exchange.md) and [WEB-005 comparison](WEB-005-json-roundtrip.md).
 
-## Review requested
+## Decision for the first validation prototype
 
-The [local comparisons](../docs/notes/document-validation-draft.en.md#why-try-b2-first) motivate testing B2 first under the [proposed ADR amendment](../docs/decisions/single-document-exchange.en.md#status). Retain B1 as a control and alternative. Review the [header and JSON checksum](../docs/notes/document-validation-draft.en.md#candidate-framing-and-integrity), [canonical mapping](../docs/notes/document-validation-draft.en.md#b2-cel-mapping), PNG handling, naming counter exhaustion and error categories. Resolve [65,535 ms Frames and Reference-only Documents](../docs/notes/document-validation-draft.en.md#unresolved-compatibility) without silent repair.
+The 2027-01-02 review at main `0d3be05` selects experimental B2 0.2 for the first validation prototype. B1 is the benchmark control. The [ADR](../docs/decisions/single-document-exchange.en.md#status) preserves the single-Document file and ownership decision from Web 1.2. The [header and JSON checksum](../docs/notes/document-validation-draft.en.md#prototype-framing-and-integrity) detects accidental changes before parsing. The [canonical Cel mapping](../docs/notes/document-validation-draft.en.md#canonical-representation) preserves transparent RGB and independent edits. Accept [reference-only Documents](../docs/notes/document-validation-draft.en.md#reference-only-documents-and-png-preservation) and preserve compliant original PNG bytes.
 
-Evaluate [encoded file, inflated buffer, logical grid and peak memory limits](../docs/notes/document-validation-draft.en.md#proposed-limits-for-review) separately. The 32 and 64 MiB comparisons and 320 MiB estimate remain provisional.
+Apply the [initial profile](../docs/notes/document-validation-draft.en.md#initial-validation-profile) to reads and writes, including 1–256 px per axis, 1–60,000 ms and separate checks for encoded file, inflated buffers and logical grid. Report 65,535 ms as profile excess. Determine [device admission](../docs/notes/document-validation-draft.en.md#device-admission-and-reservations) separately. Use [WEB-013](../docs/research/web-013.md) for [expansion checks](../docs/notes/document-validation-draft.en.md#before-expanding-canvas-support). Larger canvases remain a follow-up goal.
 
-Larger canvases are a follow-up development goal. Review [dimension representation and reader support](../docs/notes/document-validation-draft.en.md#canvas-dimensions-and-reader-support) separately from format versioning. Keep 256 px per axis as the current product ceiling. Use [WEB-013](../docs/research/web-013.md) to check that older readers distinguish unsupported sizes from corruption and preserve originals, other tabs and pending saves. The [expansion checks](../docs/notes/document-validation-draft.en.md#before-expanding-canvas-support) leave the next size and timing open.
+## Acceptance and handoff
 
-Use the [acceptance cases](../docs/notes/document-validation-draft.en.md#acceptance-cases-for-later-implementation) with [WEB-002](WEB-002-artwork-preservation.md) and check the Earth reference against proposed limits. Verify independent edits after sharing and reject corrupted mappings without touching the source, workspace or pending auto-save. Share agreed rules and versioned examples with Apple before A09/A10. Bidirectional exchange remains Web 1.6 after 1.5 and A10.
+Start with the [shared fixture plan](../docs/notes/document-validation-draft.en.md#shared-fixture-plan), including [WEB-002](WEB-002-artwork-preservation.md) and Earth. Require the same Document and error outcomes in Web and Apple, independent first edits, PNG byte retention through local persistence and unchanged source, workspace and scheduled saves on failure, cancellation or stale completion. Share versioned examples and errors with Apple before A09/A10. Bidirectional product exchange remains Web 1.6 after 1.5 and A10.
 
 ## Status
 
-Design review pending. No product schema, implementation, tests or versioned fixtures have been delivered. Review the [conditions for adoption](../docs/notes/document-validation-draft.en.md#before-adopting-b2) when authorized. Implementation requires separate approval. Keep 1.3 open until validation and failure isolation have been implemented and verified.
+Design review recorded on `ddoramgee/web/shared003-contract`. Implementation and fixture work await separate authorization. Keep [Web 1.3](../tasks/todo.md#1-portable-artwork-files-milestone-4) open until validation and failure isolation have been implemented and verified. The [product approval checks](../docs/notes/document-validation-draft.en.md#before-product-approval) and release remain pending.

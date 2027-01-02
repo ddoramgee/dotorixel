@@ -17,4 +17,4 @@ Compare 256² and 320×180 on isolated builds for [SHARED-003](SHARED-003-docume
 
 ## Handoff
 
-[Independent proposals](../docs/research/web-013.md#policy-review) · [Archive and recovery](../docs/research/web-013.md#archive) · [Remaining checks](../tasks/todo.md#canvas-memory-and-size-limits). Investigation complete. Keep 256 px per axis. SHARED-003 policy review and implementation require separate authorization. Coordinate shared Rust changes with Apple and verify native memory pressure, duplicate isolation, reference lifetime, undo and durable saves separately.
+[Independent proposals](../docs/research/web-013.md#policy-review) · [Archive and recovery](../docs/research/web-013.md#archive) · [Remaining checks](../tasks/todo.md#canvas-memory-and-size-limits). Investigation complete. Keep 256 px per axis. The [SHARED-003 prototype decision](SHARED-003-document-validation.md) is recorded and implementation requires separate authorization. Coordinate shared Rust changes with Apple and verify native memory pressure, duplicate isolation, reference lifetime, undo and durable saves separately.
