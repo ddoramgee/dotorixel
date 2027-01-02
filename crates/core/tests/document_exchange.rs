@@ -39,7 +39,6 @@ fn checked_in_samples_match_the_manifest() {
     compare_cases(&manifest, &path, names);
 }
 
-/// Run after generating and independently verifying the corpus in the fixture README.
 #[test]
 #[ignore = "requires a regenerated B2 0.2 corpus at B2_FIXTURE_CORPUS"]
 fn full_corpus_matches_the_manifest() {
@@ -150,7 +149,7 @@ fn compare_document(candidate: &DocumentCandidate, expected: &Value) -> Result<(
             "id": layer.id.to_string(),
             "name": layer.name,
             "visible": layer.visible,
-            "opacity": fixture_number(layer.opacity),
+            "opacity": project_number_with_integer_tokens(layer.opacity),
             "automatic": marker,
         });
         let mut cell_oracle = serde_json::Map::new();
@@ -180,8 +179,10 @@ fn compare_document(candidate: &DocumentCandidate, expected: &Value) -> Result<(
                 projection["naturalWidth"] = json!(reference.natural_width());
                 projection["naturalHeight"] = json!(reference.natural_height());
                 projection["placement"] = json!({
-                    "x": fixture_number(placement.x()), "y": fixture_number(placement.y()),
-                    "scale": fixture_number(placement.scale()), "rotation": placement.rotation(),
+                    "x": project_number_with_integer_tokens(placement.x()),
+                    "y": project_number_with_integer_tokens(placement.y()),
+                    "scale": project_number_with_integer_tokens(placement.scale()),
+                    "rotation": placement.rotation(),
                 });
                 let png = candidate
                     .reference_png
@@ -269,9 +270,7 @@ fn equal(label: &str, actual: &Value, expected: &Value) -> Result<(), String> {
     }
 }
 
-fn fixture_number(value: f32) -> Value {
-    // Successful fixtures use exactly representable values and integer tokens
-    // for whole numbers in the pinned Python projection.
+fn project_number_with_integer_tokens(value: f32) -> Value {
     if value.fract() == 0.0 {
         json!(value as i64)
     } else {
@@ -376,8 +375,6 @@ fn working_headroom_failure_is_retryable() {
         working_memory_bytes: 0,
         ..ReadLimits::default()
     };
-    // Discover the peak along the successive reservations for this exact input.
-    // Each newly reported reservation rejects a one-byte-short retry.
     loop {
         match read_b2_with(SHARED, limits, || false) {
             Ok(_) => break,
@@ -558,9 +555,9 @@ fn international_text_rejects_invalid_utf8_and_nul_in_both_encodings() {
 
 #[test]
 fn compressed_international_text_checks_utf8_across_fragments_and_shares_the_budget() {
+    const INFLATER_OUTPUT_BOUNDARY: usize = 32 * 1024;
     let pixels = miniz_oxide::deflate::compress_to_vec_zlib(&[0; 26], 0);
-    // The four-byte code point straddles the decoder's 32 KiB output boundary.
-    let mut text = vec![b'a'; 32 * 1024 - 1];
+    let mut text = vec![b'a'; INFLATER_OUTPUT_BOUNDARY - 1];
     text.extend("🌰x".as_bytes());
     let compressed = international_text(&text);
     let other = international_text(b"end");
@@ -584,8 +581,8 @@ fn compressed_international_text_checks_utf8_across_fragments_and_shares_the_bud
     );
 
     // A character cannot continue into the next, independently compressed chunk.
-    let lead = international_text(&text[..32 * 1024]);
-    let continuation = international_text(&text[32 * 1024..]);
+    let lead = international_text(&text[..INFLATER_OUTPUT_BOUNDARY]);
+    let continuation = international_text(&text[INFLATER_OUTPUT_BOUNDARY..]);
     let png = reference_png(&[
         (&lead, b"iTXt"),
         (&continuation, b"iTXt"),

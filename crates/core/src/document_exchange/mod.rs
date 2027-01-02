@@ -221,7 +221,7 @@ pub fn read_b2_with(
     stage.checkpoint()?;
     let live = [
         bytes.len(),
-        metadata.working_bytes,
+        metadata.metadata_and_cel_map_bytes,
         metadata.reference_bytes,
     ];
     let pool = compression::read_gzip(sections.gzip, &metadata, &live, &stage)?;
@@ -303,29 +303,32 @@ pub fn read_b2_with(
 
 fn reserve_pixel_work(
     input_bytes: usize,
-    png_bytes: usize,
+    encoded_png_bytes: usize,
     metadata: &metadata::Metadata,
     stage: &Stage<'_>,
 ) -> Result<()> {
     let live = [
         input_bytes,
-        metadata.working_bytes,
+        metadata.metadata_and_cel_map_bytes,
         metadata.reference_bytes,
     ];
+    let cel_pool_during_reconstruction = metadata.inflated_bytes;
     stage.reserve(&[
         live[0],
         live[1],
         live[2],
-        metadata.inflated_bytes,
+        cel_pool_during_reconstruction,
         compression::pool_workspace(metadata),
     ])?;
-    // The encoded PNG copy is made after releasing the inflated Cel pool.
+    let png_copy_after_pool_release = encoded_png_bytes;
+    let peak_bytes_alongside_logical_grid =
+        cel_pool_during_reconstruction.max(png_copy_after_pool_release);
     stage.reserve(&[
         live[0],
         live[1],
         live[2],
         metadata.logical_bytes,
-        metadata.inflated_bytes.max(png_bytes),
+        peak_bytes_alongside_logical_grid,
     ])
 }
 
@@ -359,7 +362,6 @@ fn read_sections<'a>(bytes: &'a [u8], stage: &Stage<'_>) -> Result<Sections<'a>>
     }
     stage.capped(json, MIB as u64, "json-byte-limit")?;
     stage.capped(png, (32 * MIB) as u64, "png-encoded-limit")?;
-    // The sum of three u32 lengths and the header fits in u64.
     let total = HEADER_SIZE as u64 + json + png + gzip;
     stage.capped(
         total.max(bytes.len() as u64),

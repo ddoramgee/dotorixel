@@ -1,6 +1,3 @@
-//! A bounded JSON syntax pass followed by a duplicate-rejecting parse.
-//! Numeric tokens remain borrowed so type and range checks precede rounding.
-
 use std::borrow::Cow;
 use std::mem::size_of;
 
@@ -8,6 +5,7 @@ use super::{Result, Stage};
 
 const MAX_DEPTH: u64 = 16;
 const MAX_TOKENS: u64 = 100_000;
+const VECTOR_GROWTH_AND_REALLOCATION_FACTOR: usize = 3;
 
 pub(super) enum Value<'a> {
     Null,
@@ -59,9 +57,10 @@ pub(super) fn parse<'a>(
             stage.checkpoint()?;
         }
     }
-    // Account for geometric vector growth (including reallocation overlap)
-    // and one decoded copy of escaped strings. Whitespace costs only input bytes.
-    let parse_bytes = tokens as usize * 3 * size_of::<(Cow<'_, str>, Value<'_>)>() + escaped_bytes;
+    let parse_bytes = tokens as usize
+        * VECTOR_GROWTH_AND_REALLOCATION_FACTOR
+        * size_of::<(Cow<'_, str>, Value<'_>)>()
+        + escaped_bytes;
     stage.reserve(&[input_bytes, parse_bytes])?;
     lexer.remaining = raw;
     let mut parser = Parser {

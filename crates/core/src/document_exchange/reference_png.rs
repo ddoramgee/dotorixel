@@ -42,7 +42,7 @@ pub(super) fn read(
         return Err(stage.invalid("png-dimensions"));
     }
 
-    let live = [input_bytes, metadata.working_bytes];
+    let live = [input_bytes, metadata.metadata_and_cel_map_bytes];
     let idat = inspect_chunks(bytes, chunks, live, stage)?;
     super::reserve_pixel_work(input_bytes, bytes.len(), metadata, stage)?;
     stage.reserve(&[
@@ -174,7 +174,7 @@ fn inspect_chunks<'a>(
                     )?;
                     if !inflater.is_done()
                         || used != compressed.len()
-                        || text.is_some_and(|text| text.pending_len != 0)
+                        || text.is_some_and(|text| !text.is_complete())
                     {
                         return Err(stage.malformed(reason));
                     }
@@ -234,29 +234,35 @@ fn ancillary_stream<'a>(
     Ok((reason, Some(compressed)))
 }
 
-/// Validate decoded UTF-8 without buffering the ancillary payload.
 #[derive(Default)]
 struct InternationalText {
-    pending: [u8; 4],
-    pending_len: usize,
+    incomplete_prefix: Option<IncompleteUtf8Prefix>,
+}
+
+struct IncompleteUtf8Prefix {
+    bytes: [u8; 4],
+    len: usize,
 }
 
 impl InternationalText {
+    fn is_complete(&self) -> bool {
+        self.incomplete_prefix.is_none()
+    }
+
     fn read(&mut self, mut bytes: &[u8]) -> std::result::Result<(), ()> {
         if bytes.contains(&0) {
             return Err(());
         }
-        if self.pending_len != 0 {
-            // A pending suffix has passed UTF-8 prefix validation.
-            let width = self.pending[0].leading_ones() as usize;
-            let take = bytes.len().min(width - self.pending_len);
-            self.pending[self.pending_len..self.pending_len + take].copy_from_slice(&bytes[..take]);
-            self.pending_len += take;
-            if self.pending_len < width {
+        if let Some(prefix) = &mut self.incomplete_prefix {
+            let width = prefix.bytes[0].leading_ones() as usize;
+            let take = bytes.len().min(width - prefix.len);
+            prefix.bytes[prefix.len..prefix.len + take].copy_from_slice(&bytes[..take]);
+            prefix.len += take;
+            if prefix.len < width {
                 return Ok(());
             }
-            std::str::from_utf8(&self.pending[..width]).map_err(|_| ())?;
-            self.pending_len = 0;
+            std::str::from_utf8(&prefix.bytes[..width]).map_err(|_| ())?;
+            self.incomplete_prefix = None;
             bytes = &bytes[take..];
         }
         if let Err(error) = std::str::from_utf8(bytes) {
@@ -264,8 +270,12 @@ impl InternationalText {
                 return Err(());
             }
             let suffix = &bytes[error.valid_up_to()..];
-            self.pending[..suffix.len()].copy_from_slice(suffix);
-            self.pending_len = suffix.len();
+            let mut prefix = IncompleteUtf8Prefix {
+                bytes: [0; 4],
+                len: suffix.len(),
+            };
+            prefix.bytes[..prefix.len].copy_from_slice(suffix);
+            self.incomplete_prefix = Some(prefix);
         }
         Ok(())
     }

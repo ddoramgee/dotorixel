@@ -18,6 +18,8 @@ const DOCUMENT_FIELDS: &[&str] = &[
     "bufferCount",
 ];
 const LAYER_FIELDS: &[&str] = &["id", "kind", "name", "automatic", "visible", "opacity"];
+const METADATA_BYTES_PER_LAYER_OR_FRAME: usize = 256;
+const MAPPING_BYTES_PER_LOGICAL_CEL: usize = 256;
 
 pub(super) struct Metadata {
     pub width: u32,
@@ -33,8 +35,7 @@ pub(super) struct Metadata {
     pub logical_bytes: usize,
     pub inflated_bytes: usize,
     pub reference_bytes: usize,
-    /// Upper bound for metadata, Cel maps and other reconstruction tables.
-    pub working_bytes: usize,
+    pub metadata_and_cel_map_bytes: usize,
 }
 
 pub(super) struct LayerMetadata {
@@ -83,10 +84,9 @@ pub(super) fn read(raw: &[u8], input_bytes: usize, stage: &Stage<'_>) -> Result<
     }
     stage.capped(raw_frames.len() as u64, 512, "frame-limit")?;
 
-    // Keep names, typed rows, Frame data and fallible hash-map reservations
-    // in the bound. The parse tree is released before any pixel allocation.
-    let structure_bytes = raw.len() + 256 * (raw_frames.len() + raw_layers.len());
-    stage.reserve(&[input_bytes, parse_bytes, structure_bytes])?;
+    let metadata_bytes =
+        raw.len() + METADATA_BYTES_PER_LAYER_OR_FRAME * (raw_frames.len() + raw_layers.len());
+    stage.reserve(&[input_bytes, parse_bytes, metadata_bytes])?;
     let name = read_name(root.get("name"), stage)?;
     let mut frames = stage.vec(raw_frames.len())?;
     for frame in raw_frames {
@@ -135,8 +135,7 @@ pub(super) fn read(raw: &[u8], input_bytes: usize, stage: &Stage<'_>) -> Result<
             return Err(stage.malformed("wrong-type"));
         };
         let opacity = number(layer.get("opacity"), stage)?;
-        let decimal = Decimal::new(opacity);
-        if !decimal.is_zero() && (decimal.is_negative || decimal.exceeds_one()) {
+        if !OpacityDecimal::new(opacity).is_in_unit_interval() {
             return Err(stage.invalid("opacity-value"));
         }
         let opacity = float(opacity);
@@ -198,7 +197,6 @@ pub(super) fn read(raw: &[u8], input_bytes: usize, stage: &Stage<'_>) -> Result<
         (u32::MAX - 1).into(),
         "counter-exhausted",
     )?;
-    // Products are widened after the preceding dimensional and count checks.
     let cel_bytes = u64::from(width) * u64::from(height) * 4;
     let logical_cels = (pixel_rows.len() as u64) * (frames.len() as u64);
     stage.capped(logical_cels, 4096, "cel-limit")?;
@@ -210,8 +208,9 @@ pub(super) fn read(raw: &[u8], input_bytes: usize, stage: &Stage<'_>) -> Result<
     }
     let inflated_bytes = buffer_count * cel_bytes;
     stage.capped(inflated_bytes, MAX_BYTES as u64, "inflated-byte-limit")?;
-    let working_bytes = structure_bytes + 256 * logical_cels as usize;
-    stage.reserve(&[input_bytes, parse_bytes, working_bytes])?;
+    let metadata_and_cel_map_bytes =
+        metadata_bytes + MAPPING_BYTES_PER_LOGICAL_CEL * logical_cels as usize;
+    stage.reserve(&[input_bytes, parse_bytes, metadata_and_cel_map_bytes])?;
     let mut next = 0;
     for (index, cells) in pixel_rows {
         let cells = array(cells, stage)?;
@@ -271,7 +270,7 @@ pub(super) fn read(raw: &[u8], input_bytes: usize, stage: &Stage<'_>) -> Result<
         logical_bytes: logical_bytes as usize,
         inflated_bytes: inflated_bytes as usize,
         reference_bytes,
-        working_bytes,
+        metadata_and_cel_map_bytes,
     })
 }
 
@@ -393,7 +392,6 @@ fn number<'a>(value: &'a Value<'a>, stage: &Stage<'_>) -> Result<&'a str> {
 
 fn integer(value: &Value<'_>, min: u32, reason: &'static str, stage: &Stage<'_>) -> Result<u32> {
     let token = number(value, stage)?;
-    // Signed zero denotes zero but fractions and exponents have non-integer syntax.
     let parsed = if token == "-0" {
         Some(0)
     } else {
@@ -420,16 +418,14 @@ fn float(token: &str) -> f32 {
     token.parse().expect("checked number syntax")
 }
 
-/// Decimal magnitude, normalized without allocating or rounding. Only the
-/// comparisons against zero and one are needed for the opacity contract.
-struct Decimal {
+struct OpacityDecimal {
     is_negative: bool,
     first_nonzero: Option<u8>,
     has_nonzero_tail: bool,
     first_nonzero_power: i64,
 }
 
-impl Decimal {
+impl OpacityDecimal {
     fn new(token: &str) -> Self {
         let is_negative = token.starts_with('-');
         let unsigned = token.trim_start_matches('-');
@@ -456,8 +452,8 @@ impl Decimal {
         }
     }
 
-    fn is_zero(&self) -> bool {
-        self.first_nonzero.is_none()
+    fn is_in_unit_interval(&self) -> bool {
+        self.first_nonzero.is_none() || (!self.is_negative && !self.exceeds_one())
     }
 
     fn exceeds_one(&self) -> bool {

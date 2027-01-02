@@ -7,8 +7,10 @@ use super::metadata::Metadata;
 use super::{Result, Stage, little_u32};
 
 pub(super) const CHUNK_BYTES: usize = 32 * 1024;
-// Allow room for the state, its initializer and the output chunk.
-pub(super) const INFLATE_WORKSPACE: usize = 2 * size_of::<InflateState>() + CHUNK_BYTES;
+const INFLATE_STATE_BYTES: usize = size_of::<InflateState>();
+const INFLATE_INITIALIZER_BYTES: usize = INFLATE_STATE_BYTES;
+pub(super) const INFLATE_WORKSPACE: usize =
+    INFLATE_STATE_BYTES + INFLATE_INITIALIZER_BYTES + CHUNK_BYTES;
 
 pub(super) struct Inflater {
     decoder: Vec<InflateState>,
@@ -27,8 +29,6 @@ impl Inflater {
         })
     }
 
-    /// Consume as much of one input fragment as possible, or stop at the
-    /// stream boundary. Probe for one surplus byte without extending storage.
     pub fn feed(
         &mut self,
         mut input: &[u8],
@@ -42,7 +42,8 @@ impl Inflater {
         let mut scratch = [0; CHUNK_BYTES];
         while !self.done {
             stage.checkpoint()?;
-            let output_len = remaining.saturating_add(1).min(scratch.len());
+            let remaining_with_surplus_probe = remaining.saturating_add(1);
+            let output_len = remaining_with_surplus_probe.min(scratch.len());
             let result = inflate(
                 &mut self.decoder[0],
                 &input[..input.len().min(CHUNK_BYTES)],
@@ -233,7 +234,7 @@ mod tests {
         let sections = read_sections(bytes, &stage).unwrap();
         let metadata = metadata::read(sections.json, bytes.len(), &stage).unwrap();
         stage.at = ValidationStage::Gzip;
-        let live = [bytes.len(), metadata.working_bytes, 0];
+        let live = [bytes.len(), metadata.metadata_and_cel_map_bytes, 0];
         let read = |budget| {
             let stage = Stage {
                 limits: ReadLimits {
