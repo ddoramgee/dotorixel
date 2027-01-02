@@ -21,4 +21,4 @@ Start with the [shared fixture plan](../docs/notes/document-validation-draft.en.
 
 ## Status
 
-Design review recorded on `ddoramgee/web/shared003-contract`. Implementation and fixture work await separate authorization. Keep [Web 1.3](../tasks/todo.md#1-portable-artwork-files-milestone-4) open until validation and failure isolation have been implemented and verified. The [product approval checks](../docs/notes/document-validation-draft.en.md#before-product-approval) and release remain pending.
+Design review recorded on `ddoramgee/web/shared003-contract`. Web prepared the [versioned B2 0.2 fixture pack](../fixtures/document-exchange/b2-0.2/README.md) on `ddoramgee/web/shared003-fixtures` with pinned bytes, Document and error oracles, and an independent reader for fixture checks. The same pack is ready for Rust, Web and Apple adapter verification after implementation authorization. Keep [Web 1.3](../tasks/todo.md#1-portable-artwork-files-milestone-4) open until validation and failure isolation have been implemented and verified. The [product approval checks](../docs/notes/document-validation-draft.en.md#before-product-approval) and release remain pending.
