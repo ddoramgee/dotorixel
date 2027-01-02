@@ -66,3 +66,15 @@ Both targets matched shared Upper/B and empty blink Light/A first edits against 
 - `cargo fmt --check`, `cargo clippy -p dotorixel-apple --all-targets -- -D warnings` and `bun run check` passed after generating WASM and Paraglide outputs.
 
 A01 stays next. A10, SHARED-003 and Web 1.3 remain open. No workspace publication, storage, restart, live editing failure isolation or cross-platform round trip was attempted.
+
+### PR #417 diagnostic coverage
+
+The reader now requires the caller to choose a working budget. Only tests opt into unlimited core reservations. The Swift read size still includes one overflow probe at the 64 MiB boundary.
+
+The [manifest](../fixtures/document-exchange/b2-0.2/manifest.json) supplies family and reason. The Apple test separately derives the remaining fields from the [validation order and profile](../docs/notes/document-validation-draft.en.md#initial-validation-profile) and [fixture mutations](../fixtures/document-exchange/b2-0.2/generate.py).
+
+- Header covers identity, section lengths, encoded caps and checksum. Metadata covers JSON and Document invariants, including natural reference dimensions. Reference PNG covers presence, IHDR agreement, chunk checks and ancillary expansion. Gzip covers member integrity, output length and pool contents. No pinned invalid case first fails during reconstruction.
+- The 24 profile cases were independently checked using little-endian header fields, JSON values and decoded zTXt. The wrapped lengths sum to 2³² plus the 28-byte header. Token preflight stops at 100,001. The two names occupy 1,025 and 1,026 UTF-8 bytes. The oversized grids declare 17 × 241 Cels and 256 × 256 × 4 × 4 × 65 bytes respectively.
+- The [diagnostic contract](../crates/core/src/document_exchange/mod.rs) carries actual and maximum for fixed limits and both dimensions only for axis violations. The streaming [ancillary budget](../crates/core/src/document_exchange/reference_png.rs) reports exhaustion without a numeric pair even though the fixture expands to 1 MiB + 1. Expect 23 numeric pairs and seven dimension pairs. Assert absence everywhere else.
+- A local negative control temporarily changed the observed stage for `crc-bit`, added a maximum to `crc-title`, removed the width for `canvas-320x180` and the actual duration for `duration-65535`, and changed the height for `png-height-over-limit`. All five failed their respective checks. The two sample mutations also failed in the sample run. All mutations were removed before verification.
+- After removing the mutations, the same macOS exclusions and build override yielded 793 passing tests. Swift matched the 21 samples and all 180 regenerated inputs, including 21 header, 87 metadata, 17 reference PNG and 12 gzip errors. The iPad simulator passed the five B2 tests with 21 samples. The independent verifier rechecked both packs. Rust workspace tests, Apple Clippy, formatting, markdownlint and the repository check passed. The opt-in Rust corpus was not rerun for this Swift change.

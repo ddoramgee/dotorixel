@@ -11,7 +11,7 @@ struct B2ReaderTests {
 
     @Test func independentDocument() async throws {
         let url = root.appending(path: "samples/blink.b2")
-        let result = try await B2Reader.shared.read(url)
+        let result = try await B2Reader.shared.read(url, workingBytes: .max)
         #expect(result.name == "깜박임")
         #expect(result.document.frames().map(\.durationMs) == [80, 160, 240])
     }
@@ -37,8 +37,8 @@ struct B2ReaderTests {
         let cases = try #require(manifest["fixtures"] as? [String: Object])
         for name in ["shared", "blink"] {
             let url = root.appending(path: "samples/\(name).b2")
-            let result = try await B2Reader.shared.read(url)
-            let sibling = try await B2Reader.shared.read(url)
+            let result = try await B2Reader.shared.read(url, workingBytes: .max)
+            let sibling = try await B2Reader.shared.read(url, workingBytes: .max)
             if name == "shared" {
                 try result.document.setPixel(x: 0, y: 0, color: Color(r: 9, g: 0, b: 0, a: 0))
             } else {
@@ -56,7 +56,7 @@ struct B2ReaderTests {
     @Test func namesAcrossLocales() async throws {
         for mode in ["auto", "custom"] {
             let url = root.appending(path: "samples/names-\(mode)-reference.b2")
-            let result = try await B2Reader.shared.read(url)
+            let result = try await B2Reader.shared.read(url, workingBytes: .max)
             func names(_ language: String) -> [String] {
                 result.document.layers().map { layer in
                     result.origins[layer.id]?.automaticName?.display(in: Locale(identifier: language)) ?? layer.name
@@ -100,10 +100,10 @@ struct B2ReaderTests {
         )) { try input.finish() }
         let task = Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            return try await B2Reader.shared.read(url)
+            return try await B2Reader.shared.read(url, workingBytes: .max)
         }
         await #expect(throws: CancellationError.self) { try await task.value }
-        let retry = try await B2Reader.shared.read(url)
+        let retry = try await B2Reader.shared.read(url, workingBytes: .max)
         #expect(retry.name == "Shared")
     }
 
@@ -137,16 +137,19 @@ struct B2ReaderTests {
         for name in names {
             let expected = try #require(cases[name]?["expected"] as? Object)
             do {
-                let candidate = try await B2Reader.shared.read(directory.appending(path: name + ".b2"))
+                let candidate = try await B2Reader.shared.read(directory.appending(path: name + ".b2"), workingBytes: .max)
                 try compare(candidate, expected, name)
                 print("B2 \(name) document")
             } catch let B2Error.Validation(family, stage, reason, actual, maximum, width, height) {
-                if name == "canvas-320x180" {
-                    #expect(width == 320 && height == 180)
-                    #expect(actual == 320 && maximum == 256)
-                }
+                let expectedReason = try #require(expected["reason"] as? String, "\(name)")
+                let diagnostic = FixtureDiagnostic(name: name, reason: expectedReason)
+                #expect(stage == diagnostic.stage, "\(name)")
+                #expect(actual == diagnostic.actual, "\(name)")
+                #expect(maximum == diagnostic.maximum, "\(name)")
+                #expect(width == diagnostic.width, "\(name)")
+                #expect(height == diagnostic.height, "\(name)")
                 #expect(expected["family"] as? String == family.label, "\(name) \(stage)")
-                #expect(expected["reason"] as? String == reason, "\(name) \(stage)")
+                #expect(expectedReason == reason, "\(name) \(stage)")
                 print("B2 \(name) \(family.label) \(stage) \(reason)")
             } catch {
                 Issue.record("\(name) \(error)")
@@ -254,5 +257,69 @@ private extension B2ErrorFamily {
         case .temporaryResource: "Temporary resource"
         case .cancelled: "Cancelled"
         }
+    }
+}
+
+private struct FixtureDiagnostic {
+    let stage: B2ValidationStage
+    var actual: UInt64?
+    var maximum: UInt64?
+    var width: UInt32?
+    var height: UInt32?
+
+    init(name: String, reason: String) {
+        switch reason {
+        case "signature", "version", "header-length", "empty-json", "empty-gzip", "section-length",
+             "header-json-checksum", "encoded-limit", "json-byte-limit", "png-encoded-limit":
+            stage = .header
+        case "png-animation", "png-ancillary-budget", "png-crc", "png-dimensions", "png-duplicate-ihdr",
+             "png-missing-idat", "png-presence", "png-trailing", "png-truncated", "png-ztext":
+            stage = .referencePng
+        case "gzip-crc", "gzip-isize", "gzip-trailing", "gzip-truncated", "inflate-short",
+             "inflate-surplus", "duplicate-buffer", "stored-zero":
+            stage = .gzip
+        default:
+            stage = .metadata
+        }
+
+        let mib: UInt64 = 1 << 20
+        let lastNumber = UInt64(UInt32.max)
+        switch name {
+        case "canvas-width-257": axes(257, 1, maximum: 256)
+        case "canvas-height-257": axes(1, 257, maximum: 256)
+        case "canvas-320x180": axes(320, 180, maximum: 256)
+        case "canvas-320x256": axes(320, 256, maximum: 256)
+        case "canvas-u32-product": axes(.max, .max, maximum: 256)
+        case "png-width-over-limit": axes(8193, 1, maximum: 8192)
+        case "png-height-over-limit": axes(1, 8193, maximum: 8192)
+        case "png-area-over-limit": limit(4096 * 4097, maximum: 16 * mib)
+        case "png-encoded-over-limit": limit(32 * mib + 1, maximum: 32 * mib)
+        case "encoded-over-limit": limit(64 * mib + 1, maximum: 64 * mib)
+        case "wrapped-lengths": limit(28 + lastNumber + 1, maximum: 64 * mib)
+        case "json-over-limit": limit(mib + 1, maximum: mib)
+        case "json-depth-17": limit(17, maximum: 16)
+        case "json-tokens-over-limit": limit(100_001, maximum: 100_000)
+        case "duration-60001": limit(60_001, maximum: 60_000)
+        case "duration-65535": limit(65_535, maximum: 60_000)
+        case "counter-exhausted": limit(lastNumber, maximum: lastNumber - 1)
+        case "name-over-limit": limit(341 * 3 + 2, maximum: 1024)
+        case "layer-name-over-limit": limit(342 * 3, maximum: 1024)
+        case "layers-over-limit": limit(65, maximum: 64)
+        case "frames-over-limit": limit(513, maximum: 512)
+        case "cels-over-limit": limit(17 * 241, maximum: 4096)
+        case "grid-over-limit": limit(256 * 256 * 4 * 4 * 65, maximum: 64 * mib)
+        default: break
+        }
+    }
+
+    private mutating func limit(_ value: UInt64, maximum: UInt64) {
+        actual = value
+        self.maximum = maximum
+    }
+
+    private mutating func axes(_ width: UInt32, _ height: UInt32, maximum: UInt64) {
+        self.width = width
+        self.height = height
+        limit(UInt64(max(width, height)), maximum: maximum)
     }
 }

@@ -1,4 +1,3 @@
-//! Experimental B2 intake. No access to a workspace or published document.
 use super::{AppleDocument, LayerKind, Uuid};
 use dotorixel_core::document_exchange::{
     ErrorFamily, LayerNameOrigin, ReadLimits, ValidationError, ValidationStage, read_b2_with,
